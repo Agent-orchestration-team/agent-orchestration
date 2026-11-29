@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { GeneratorRequestSchema, type DraftResponse, type GeneratorRequest } from './schema.js';
-import { validateDraft, type Validation, type Issue } from './validate.js';
+import type { Validation, Issue } from './validate.js';
+import { validateGeneratedCandidate, type OutputPortRepair } from './normalize.js';
 import { buildContext, PROMPT_VERSION, SYSTEM_PROMPT } from './prompt.js';
 import { GenerationError, type GenerationProvider, type Usage } from './provider.js';
 export const LimitsSchema = z.object({
@@ -23,7 +24,7 @@ export interface GenerationRecord {
   validation: Validation | null; human_review_required: boolean;
   error: { code: string; message: string } | null;
   stats: { model_calls: number; api_retries: number; repairs: number; usage: Usage; usage_complete: boolean };
-  attempts: { version: number; candidate: unknown; validation: Validation; changes: string[]; response_id: string | null }[];
+  attempts: { version: number; candidate: unknown; normalization?: OutputPortRepair; validation: Validation; changes: string[]; response_id: string | null }[];
 }
 function changes(previous: unknown, next: unknown, path = '$', result: string[] = []): string[] {
   if (JSON.stringify(previous) === JSON.stringify(next)) return result;
@@ -55,7 +56,7 @@ export async function generateWorkflow(raw: unknown, provider: GenerationProvide
       combined.throwIfAborted();
       record.stats.repairs = version;
       const previous = record.attempts.at(-1);
-      const context = buildContext(request, previous ? { previous_candidate: previous.candidate, validation_errors: previous.validation.errors, locked_intent: locked } : undefined);
+      const context = buildContext(request, previous ? { previous_candidate: previous.normalization ? record.response : previous.candidate, validation_errors: previous.validation.errors, locked_intent: locked } : undefined);
       if (context.length > limits.maxContextChars) throw new GenerationError('CONTEXT_LIMIT', '입력과 보정 문맥의 길이 한도를 초과했습니다. 자료 또는 요청을 줄이세요.');
       let reply;
       while (true) {
@@ -72,7 +73,7 @@ export async function generateWorkflow(raw: unknown, provider: GenerationProvide
         }
       }
       combined.throwIfAborted();
-      const checked = validateDraft(reply.value, request);
+      const checked = validateGeneratedCandidate(reply.value, request);
       if (checked.response?.status === 'draft') {
         if (locked) {
           const after = checked.response.intent;
@@ -89,7 +90,7 @@ export async function generateWorkflow(raw: unknown, provider: GenerationProvide
           locked.requirements = [...new Set([...locked.requirements, ...request.confirmed_requirements])];
         }
       }
-      record.attempts.push({ version, candidate: reply.value, validation: checked.validation, changes: previous ? changes(previous.candidate, reply.value) : [], response_id: reply.response_id });
+      record.attempts.push({ version, candidate: reply.value, ...(checked.normalization && { normalization: checked.normalization }), validation: checked.validation, changes: previous ? changes(previous.candidate, reply.value) : [], response_id: reply.response_id });
       record.response = checked.response; record.validation = checked.validation;
       if (checked.validation.passed && checked.response) {
         record.outcome = checked.response.status;

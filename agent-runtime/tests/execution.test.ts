@@ -19,6 +19,39 @@ test('텍스트 그래프 실행 및 최종 검토에 원본 직접 전달', asy
   }), signal());
   assert.equal(r.status, 'completed'); assert.equal(r.steps.length, 5); assert.ok(seen); assert.equal(r.output.report, '단계 결과');
 });
+test('후속 단계 입력이 모이는 정도에 맞춰 중간 결과 예산을 전달하고 원본은 그대로 검토한다', async () => {
+  let checkedWriter = false, checkedReview = false;
+  const result = await executeDraft(saved(), inputs, model('pass', prompt => {
+    if (prompt.node.id === 'write') {
+      checkedWriter = true;
+      // review consumes the original source, requirements and the written draft.
+      assert.equal(prompt.target_output_chars.result, 2000);
+    }
+    if (prompt.task.kind === 'final_review') {
+      checkedReview = true;
+      assert.equal(prompt.target_output_chars, undefined);
+      assert.equal(prompt.inputs.source, inputs.proposals);
+    }
+  }), signal());
+  assert.ok(checkedWriter && checkedReview);
+  assert.equal(result.status, 'completed');
+});
+
+test('커진 중간 결과는 절단하지 않고 검토 호출 전에 기존 문맥 한도로 차단한다', async () => {
+  let reviewed = false;
+  const result = await executeDraft(saved(), inputs, async (raw, sig) => {
+    const prompt = JSON.parse(raw);
+    if (prompt.task.kind === 'final_review') reviewed = true;
+    const reply = JSON.parse(await model()(raw, sig));
+    if (prompt.node.id === 'write') reply.outputs.result = '가'.repeat(10000);
+    return JSON.stringify(reply);
+  }, signal());
+  assert.equal(result.status, 'failed');
+  assert.equal(result.error, 'CONTEXT_LIMIT');
+  assert.equal(result.diagnostic?.node_id, 'review');
+  assert.equal(reviewed, false);
+});
+
 test('검토 수정 필요는 완료 출력 없이 중단', async () => {
   const r = await executeDraft(saved(), inputs, model('needs_revision'), signal());
   assert.equal(r.status, 'needs_review'); assert.deepEqual(r.output, {}); assert.equal(r.steps.at(-1)?.verdict, 'needs_revision');

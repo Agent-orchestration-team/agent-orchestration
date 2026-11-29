@@ -96,6 +96,13 @@ it.each([
   await screen.findByRole("heading", {name:"계획"});
   expect(screen.getByText("Workflow 생성 실패")).toBeVisible();
 });
+it("shows only trusted diagnostic labels when graph validation is exhausted", () => {
+  const result = validatePlan({ status:"failed", error:"VALIDATION_FAILED",
+    validationCodes:["INVALID_PREREQUISITE","BOUNDARY_COUNT","private test value"], message:"private test value" }, "live");
+  expect(result).toMatchObject({kind:"failed", message:expect.stringContaining("입력 선행 조건 참조")});
+  expect(JSON.stringify(result)).not.toMatch(/private test value|Provider 설정/);
+});
+
 it("classifies Provider and Runtime failures without exposing untrusted messages", () => {
   for(const error of ["CONFIG_INVALID","HTTP_401","RUNTIME_TIMEOUT"]) {
     const reply = validatePlan({status:"failed",error,message:"private test value"}, "live");

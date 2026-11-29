@@ -1,0 +1,155 @@
+{
+  "schema_version": "0.1",
+  "status": "draft",
+  "questions": [],
+  "intent": {
+    "goal": "문서 작성",
+    "deliverable": "검토된 문서",
+    "requirements": [],
+    "assumptions": []
+  },
+  "workflow": {
+    "name": "작성 절차",
+    "nodes": [
+      {
+        "id": "input",
+        "type": "input",
+        "name": "input",
+        "input_ports": [],
+        "output_ports": [
+          {
+            "name": "user_request",
+            "type": "text",
+            "required": true,
+            "fields": [],
+            "description": "user_request"
+          }
+        ],
+        "task": null
+      },
+      {
+        "id": "write_test_plan",
+        "type": "work_step",
+        "name": "write_test_plan",
+        "input_ports": [
+          {
+            "name": "user_request",
+            "type": "text",
+            "required": true,
+            "fields": [],
+            "description": "user_request"
+          }
+        ],
+        "output_ports": [
+          {
+            "name": "draft",
+            "type": "text",
+            "required": true,
+            "fields": [],
+            "description": "draft"
+          }
+        ],
+        "task": {
+          "kind": "work",
+          "purpose": "문서 처리",
+          "instructions": "요청에 맞게 작성하거나 검토한다.",
+          "completion_criteria": [
+            "문서 확인"
+          ],
+          "rationale": {
+            "kind": "model_proposal",
+            "reference_id": null,
+            "location": null,
+            "reason": "문서 처리에 필요하다."
+          },
+          "prerequisites": [],
+          "required_tools": [],
+          "missing_capabilities": [],
+          "requirement_refs": []
+        }
+      },
+      {
+        "id": "final_review",
+        "type": "work_step",
+        "name": "final_review",
+        "input_ports": [
+          {
+            "name": "user_request",
+            "type": "text",
+            "required": true,
+            "fields": [],
+            "description": "user_request"
+          },
+          {
+            "name": "draft",
+            "type": "text",
+            "required": true,
+            "fields": [],
+            "description": "draft"
+          }
+        ],
+        "output_ports": [
+          {
+            "name": "answer",
+            "type": "text",
+            "required": true,
+            "fields": [],
+            "description": "answer"
+          }
+        ],
+        "task": {
+          "kind": "final_review",
+          "purpose": "문서 처리",
+          "instructions": "요청에 맞게 작성하거나 검토한다.",
+          "completion_criteria": [
+            "문서 확인"
+          ],
+          "rationale": {
+            "kind": "model_proposal",
+            "reference_id": null,
+            "location": null,
+            "reason": "문서 처리에 필요하다."
+          },
+          "prerequisites": [],
+          "required_tools": [],
+          "missing_capabilities": [],
+          "requirement_refs": []
+        }
+      },
+      {
+        "id": "output",
+        "type": "output",
+        "name": "output",
+        "input_ports": [],
+        "output_ports": [],
+        "task": null
+      }
+    ],
+    "edges": [
+      {
+        "source_node": "input",
+        "source_port": "user_request",
+        "target_node": "write_test_plan",
+        "target_port": "user_request"
+      },
+      {
+        "source_node": "input",
+        "source_port": "user_request",
+        "target_node": "final_review",
+        "target_port": "user_request"
+      },
+      {
+        "source_node": "write_test_plan",
+        "source_port": "draft",
+        "target_node": "final_review",
+        "target_port": "draft"
+      },
+      {
+        "source_node": "final_review",
+        "source_port": "answer",
+        "target_node": "output",
+        "target_port": "answer"
+      }
+    ]
+  }
+}

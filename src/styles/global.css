@@ -205,3 +205,13 @@ td small { display: block; margin-top: 4px; }
 .agent-input { display: grid; gap: 8px; }
 .agent-record { overflow-wrap: anywhere; font-size: 12px; }
 .agent-task-panel, .agent-task-panel article { min-width: 0; overflow-wrap: anywhere; } .agent-task-panel article { grid-template-columns: minmax(0,1fr); }
+
+.workflow-execution { width: min(85%, 62ch); }
+.workflow-controls, .workflow-controls label { display: grid; gap: 8px; min-width: 0; }
+.workflow-controls textarea { width: 100%; min-width: 0; resize: vertical; background: var(--surface); color: inherit; border: 1px solid var(--border); border-radius: 8px; padding: 8px; font: inherit; }
+.workflow-controls button { justify-self: start; }
+.workflow-controls button:disabled { opacity: .55; cursor: not-allowed; }
+.workflow-confirm button + button { margin-inline-start: 8px; }
+.execution-result { min-width: 0; overflow-wrap: anywhere; }
+.execution-result details { margin-top: 8px; }
+.execution-result summary { cursor: pointer; }

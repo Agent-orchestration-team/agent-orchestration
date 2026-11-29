@@ -4,7 +4,7 @@ import type { PlanMode } from "../agent-task/requestPlan";
 
 const labels = {
   generating: "Workflow를 생성하고 있습니다…",
-  generated: "Workflow 계획 생성 완료 · 실행 전",
+  generated: "Workflow 계획 생성 완료",
   needs_clarification: "추가 설명 필요",
   failed: "Workflow 생성 실패",
 };

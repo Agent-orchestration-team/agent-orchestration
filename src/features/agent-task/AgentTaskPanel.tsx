@@ -1,10 +1,13 @@
+import { validationFailureMessage } from '../workflow-chat/workflowReply';
 import { requestPlan } from './requestPlan';
 import { useRef, useState } from 'react';
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { requestRun } from './requestRun';
+import { isTauri } from '@tauri-apps/api/core';
 import MarkdownContent from '../../components/markdown/MarkdownContent';
 
 type Reply = {
   taskId?: string; runId?: string; mode?: 'demo' | 'live'; status: string; markdown?: string;
+  validationCodes?: unknown;
   inputs?: { name: string; description: string; required: boolean }[];
   draft?: string | null; review?: string | null; error?: string | null; message?: string;
   issues?: { detail: string }[]; recordPath?: string;
@@ -25,13 +28,15 @@ export default function AgentTaskPanel({ hidden = false }: { hidden?: boolean })
   const active = useRef(false);
   async function call(action: 'plan' | 'run') {
     if (active.current) return;
+    const taskId = plan?.taskId;
+    if (action === 'run' && !taskId) return;
     if (!isTauri()) { setError('입력·AI 실행은 데스크톱 앱에서 사용할 수 있습니다. CMD에서 pnpm tauri dev로 실행하세요.'); return; }
     active.current = true; setError(''); setBusy(action === 'plan' ? '계획 생성 중…' : '계획 실행 및 최종 검토 중…');
     if (action === 'plan') { setPlan(null); setInputs({}); }
     setResult(null);
     try {
       const reply = action === 'plan' ? await requestPlan<Reply>(request, mode)
-        : await invoke<Reply>('agent_task', { payload: { action, taskId: plan?.taskId, inputs } });
+        : await requestRun<Reply>(taskId!, inputs);
       if (action === 'plan') setPlan(reply); else setResult(reply);
     } catch (e) { setError(typeof e === 'string' ? e : '앱과 Runtime 연결을 확인하세요.'); }
     finally { active.current = false; setBusy(''); }
@@ -54,7 +59,7 @@ export default function AgentTaskPanel({ hidden = false }: { hidden?: boolean })
     {error && <p role="alert">{error}</p>}
     {plan && <article>
       <h2>계획</h2><p role="status">{statusLabel[plan.status] ?? plan.status}</p>
-      {plan.error && <p role="alert">{plan.error} {plan.message}</p>}
+      {plan.error && <p role="alert">{plan.error} {plan.error === 'VALIDATION_FAILED' ? validationFailureMessage(plan.validationCodes) : plan.message}</p>}
       {plan.markdown && <MarkdownContent content={plan.markdown} />}
       {plan.status === 'draft' && <>
         {(plan.inputs ?? []).map(p => <label className="agent-input" key={p.name}>{p.description || p.name} {p.required ? '(필수)' : '(선택)'}

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { ChatEntry } from "../chatEntry";
 import SubmissionResult from "./SubmissionResult";
 
-export default function ChatConversation({ entries, hidden }: { entries: ChatEntry[]; hidden?: boolean }) {
+export default function ChatConversation({ entries, hidden, renderExecution }: { entries: ChatEntry[]; hidden?: boolean; renderExecution?: (entry: ChatEntry) => React.ReactNode }) {
   const viewport = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const latest = entries[entries.length - 1];
@@ -18,7 +18,7 @@ export default function ChatConversation({ entries, hidden }: { entries: ChatEnt
         follow.current = currentTarget.scrollHeight - currentTarget.scrollTop - currentTarget.clientHeight < 40;
       }}>
       <ol>{entries.map(entry => (
-        <SubmissionResult key={entry.request.requestId} entry={entry} latest={entry === latest} />
+        <SubmissionResult key={entry.request.requestId} entry={entry} latest={entry === latest}>{renderExecution?.(entry)}</SubmissionResult>
       ))}</ol>
     </div>
   );

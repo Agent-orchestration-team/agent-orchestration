@@ -13,6 +13,10 @@ test('desktop demo persists plan, waits for explicit run, then saves final answe
   await assert.rejects(readFile(join(root,plan.taskId,'answer.md')));
   const result=await desktopTask({action:'run',taskId:plan.taskId,inputs:{}},{root,env:{}});
   assert.equal(JSON.parse(await readFile(result.recordPath,'utf8')).id,result.runId);
+  assert.equal(result.artifacts.length,1);
+  assert.equal(result.artifacts[0].name,'answer.md');
+  assert.equal(result.artifacts[0].path,join(root,plan.taskId,'runs',result.runId,'answer.md'));
+  assert.equal(await readFile(result.artifacts[0].path,'utf8'),result.markdown);
   assert.equal(result.status,'completed');assert.match(result.markdown,/고정 응답/);
   assert.equal(JSON.parse(await readFile(result.recordPath,'utf8')).status,'completed');
   await assert.rejects(desktopTask({action:'run',taskId:plan.taskId,inputs:{user_request:'덮어쓰기'}},{root,env:{}}));
@@ -42,7 +46,7 @@ test('missing required material returns readiness failure before model execution
    v.workflow.edges.push({source_node:'input',source_port:'source',target_node:review.id,target_port:'source2'});
    return r;
   }}});
-  assert.equal(plan.status,'draft');assert.equal(plan.inputs[0].name,'source');
+  assert.equal(plan.status,'draft');assert.equal(plan.inputs[0].name,'source');assert.equal(plan.inputs[0].type,'text');assert.deepEqual(plan.blockers,[]);
   const result=await desktopTask({action:'run',taskId:plan.taskId,inputs:{}},{root,env:{}});
   assert.equal(result.error,'MISSING_INPUT');assert.equal(result.markdown,'');
  }finally{await rm(root,{recursive:true,force:true});}

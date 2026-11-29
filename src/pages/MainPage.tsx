@@ -1,3 +1,6 @@
+import { requestRun } from "../features/agent-task/requestRun";
+import { validateRun, type RunResult } from "../features/workflow-chat/executionReply";
+import { WorkflowExecution, emptyForm, inputProblem, type ExecutionForm } from "../features/workflow-chat/WorkflowExecution";
 import { workflows } from "./workspaceDemo";
 import { requestPlan, type PlanMode } from "../features/agent-task/requestPlan";
 import { bridgeFailure, validatePlan, type WorkflowReply } from "../features/workflow-chat/workflowReply";
@@ -17,14 +20,16 @@ export default function MainPage({ hidden = false }: { hidden?: boolean }) {
   const entries = state.status === "sending" ? [...history, createChatEntry(state)] : history;
 
   const [mode, setMode] = useState<"core" | PlanMode>("demo");
-  const activePlan = useRef(false);
+  const activeRequest = useRef(false);
+  const submittedTasks = useRef(new Set<string>());
   const last = history[history.length - 1];
-  const sending = state.status === "sending" || last?.workflow?.kind === "generating";
+  const sending = state.status === "sending" || last?.workflow?.kind === "generating"
+    || history.some(entry => entry.workflow && entry.execution?.attempt && !entry.execution.attempt.result);
 
   async function submit(request: UserInputRequest) {
-    if (activePlan.current || sending) return;
+    if (activeRequest.current || sending) return;
     if (mode !== "core") {
-      activePlan.current = true;
+      activeRequest.current = true;
       const turn = { request, mode, createdAt: Date.now(), workflow: { kind: "generating" } } as const;
       setHistory(history => [...history, turn]);
       let workflow: WorkflowReply;
@@ -33,7 +38,7 @@ export default function MainPage({ hidden = false }: { hidden?: boolean }) {
       } catch (error) {
         workflow = bridgeFailure(error);
       } finally {
-        activePlan.current = false;
+        activeRequest.current = false;
       }
       setHistory(history => history.map(entry =>
         entry.request.requestId === request.requestId ? { ...turn, workflow } : entry));
@@ -45,6 +50,40 @@ export default function MainPage({ hidden = false }: { hidden?: boolean }) {
     });
   }
 
+  function renderExecution(entry: ChatEntry) {
+    if (!("mode" in entry) || entry.workflow.kind !== "generated") return null;
+    const plan = entry.workflow;
+    const planMode = entry.mode;
+    const form = entry.execution ?? emptyForm;
+    const id = entry.request.requestId;
+    function change(next: ExecutionForm) {
+      setHistory(turns => turns.map(turn => turn.request.requestId === id && turn.workflow && !turn.execution?.attempt
+        ? { ...turn, execution: next } : turn));
+    }
+    async function approve() {
+      if (!form.confirming || activeRequest.current || sending || submittedTasks.current.has(plan.taskId)
+        || inputProblem(plan, form.inputs)) return;
+      const attemptId = crypto.randomUUID();
+      const inputs = Object.fromEntries(Object.entries(form.inputs).filter(([, value]) => value.trim()));
+      activeRequest.current = true;
+      submittedTasks.current.add(plan.taskId);
+      change({ ...form, confirming: false, attempt: { id: attemptId } });
+      let result: RunResult;
+      try {
+        result = validateRun(await requestRun(plan.taskId, inputs), plan.taskId, planMode);
+      } catch (reason) {
+        result = bridgeFailure(reason);
+      } finally {
+        activeRequest.current = false;
+      }
+      setHistory(turns => turns.map(turn => turn.request.requestId === id && turn.workflow
+        && turn.execution?.attempt?.id === attemptId
+        ? { ...turn, execution: { ...turn.execution, attempt: { id: attemptId, result } } } : turn));
+    }
+    return <WorkflowExecution plan={plan} mode={entry.mode} form={form}
+      busy={sending || submittedTasks.current.has(plan.taskId)} onChange={change} onApprove={approve} />;
+  }
+
   return (
     <main className={`page ${entries.length ? "chat-page" : "home-page"}`} hidden={hidden}>
       {entries.length === 0 ? <div className="welcome">
@@ -53,7 +92,7 @@ export default function MainPage({ hidden = false }: { hidden?: boolean }) {
         <h1>어떤 일을 함께 해볼까요?</h1>
         <p>업무 목적을 알려 주세요. 요청 모드를 선택하고 메시지를 전송하세요.</p>
         <div role="status" />
-      </div> : <ChatConversation entries={entries} hidden={hidden} />}
+      </div> : <ChatConversation entries={entries} hidden={hidden} renderExecution={renderExecution} />}
       <div className="composer">
         <UserInputRequestForm onRequest={submit} sending={sending} modeControl={
           <select aria-label="요청 모드" value={mode} disabled={sending}

@@ -1,7 +1,7 @@
 import { WorkflowMessage } from "../../workflow-chat/WorkflowMessage";
 import type { ChatEntry } from "../chatEntry";
 
-export default function SubmissionResult({ entry, latest }: { entry: ChatEntry; latest: boolean }) {
+export default function SubmissionResult({ entry, latest, children }: { entry: ChatEntry; latest: boolean; children?: React.ReactNode }) {
   const { request } = entry;
   const size = `${Array.from(request.rawText).length}자 · ${request.rawText.split("\n").length}줄`;
   return (
@@ -17,6 +17,7 @@ export default function SubmissionResult({ entry, latest }: { entry: ChatEntry; 
           <small>{size}</small>
         </div>
       </div>}
+      {children}
     </li>
   );
 }
