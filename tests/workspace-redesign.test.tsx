@@ -11,6 +11,7 @@ const rail = () => within(screen.getByRole("navigation", { name: "주 탐색" })
 const go = (name: string) => fireEvent.click(rail().getByRole("button", { name }));
 const input = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "업무 요청" });
 function submit(text: string) {
+  fireEvent.change(screen.getByRole("combobox", { name: "요청 모드" }), { target: { value: "core" } });
   let resolve!: (value: unknown) => void;
   let reject!: () => void;
   ipc.mockReturnValueOnce(new Promise((ok, fail) => { resolve = ok; reject = fail; }));

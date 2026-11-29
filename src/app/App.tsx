@@ -13,7 +13,7 @@ export default function App() {
   return (
     <AppLayout route={route} navigate={navigate} {...theme}>
       {route.page === "home" && <div className="row agent-mode-tabs">
-        <button aria-pressed={!agentMode} onClick={() => setAgentMode(false)}>입력 수신 확인</button>
+        <button aria-pressed={!agentMode} onClick={() => setAgentMode(false)}>업무 채팅</button>
         <button aria-pressed={agentMode} onClick={() => setAgentMode(true)}>AI 계획·실행</button>
       </div>}
       <MainPage hidden={route.page !== "home" || agentMode} />

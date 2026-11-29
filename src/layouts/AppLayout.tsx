@@ -59,7 +59,7 @@ export default function AppLayout({ children, route, navigate, theme, toggleThem
       <div className="workspace">
         <header className="app-header">
           <div className="breadcrumb"><span>개인 워크스페이스</span><span aria-hidden="true">/</span><strong>{pageNames[route.page]}</strong></div>
-          <div className="row"><span className="workspace-state">User Input PoC</span>
+          <div className="row"><span className="workspace-state">Demo 버전</span>
             <button className="theme-toggle" onClick={toggleTheme}
               aria-label={theme === "light" ? "현재 라이트 모드 · 다크 모드로 전환" : "현재 다크 모드 · 라이트 모드로 전환"}>
               <WorkspaceIcon name={theme === "light" ? "moon" : "sun"} />

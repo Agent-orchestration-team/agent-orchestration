@@ -1,16 +1,17 @@
 import { WorkspaceIcon } from "../../../layouts/WorkspaceIcon";
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { useUserInput } from "../hooks/useUserInput";
 
 export type InputExample = { id: string; name: string; description: string; color: string };
 
 type UserInputFormProps = {
+  modeControl?: ReactNode;
   sending?: boolean;
   examples?: readonly InputExample[];
   onSubmitText: (text: string) => void;
 };
 
-export default function UserInputForm({ onSubmitText, sending = false, examples }: UserInputFormProps) {
+export default function UserInputForm({ onSubmitText, sending = false, examples, modeControl }: UserInputFormProps) {
   const { value, setValue, isValid, validationMessage, handleSubmit } = useUserInput(onSubmitText);
 
   const input = useRef<HTMLTextAreaElement>(null);
@@ -39,7 +40,7 @@ export default function UserInputForm({ onSubmitText, sending = false, examples 
         <p id="input-guidance">{validationMessage}</p>
       )}
       <div className="composer-actions">
-        <span className="muted">Rust Core 수신 확인</span>
+        {modeControl ?? <span className="muted">Rust Core 수신 확인</span>}
         <button className="primary" type="submit" disabled={sending || !isValid}>전송</button>
       </div>
     </form>

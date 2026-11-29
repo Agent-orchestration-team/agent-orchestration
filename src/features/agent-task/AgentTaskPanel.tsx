@@ -1,3 +1,4 @@
+import { requestPlan } from './requestPlan';
 import { useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import MarkdownContent from '../../components/markdown/MarkdownContent';
@@ -29,8 +30,8 @@ export default function AgentTaskPanel({ hidden = false }: { hidden?: boolean })
     if (action === 'plan') { setPlan(null); setInputs({}); }
     setResult(null);
     try {
-      const payload = action === 'plan' ? { action, request, mode } : { action, taskId: plan?.taskId, inputs };
-      const reply = await invoke<Reply>('agent_task', { payload });
+      const reply = action === 'plan' ? await requestPlan<Reply>(request, mode)
+        : await invoke<Reply>('agent_task', { payload: { action, taskId: plan?.taskId, inputs } });
       if (action === 'plan') setPlan(reply); else setResult(reply);
     } catch (e) { setError(typeof e === 'string' ? e : '앱과 Runtime 연결을 확인하세요.'); }
     finally { active.current = false; setBusy(''); }

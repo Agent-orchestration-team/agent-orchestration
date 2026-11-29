@@ -52,6 +52,7 @@ it("MD-T06 raw HTML, unsafe URLs and external images are inert", () => {
 it("MD-T07 user Markdown stays literal through submission and navigation", async () => {
   vi.mocked(invoke).mockResolvedValueOnce({status:"received", requestId:"mismatch", receivedText:"unused"});
   const { container } = render(<App />);
+  fireEvent.change(screen.getByRole("combobox", { name: "요청 모드" }), { target: { value: "core" } });
   const raw = "  ### 제목\n**그대로** <img src=x>  ";
   fireEvent.change(screen.getByRole("textbox", {name:"업무 요청"}), {target:{value:raw}});
   fireEvent.click(screen.getByRole("button", {name:"전송"}));
