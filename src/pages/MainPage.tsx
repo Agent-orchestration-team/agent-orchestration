@@ -1,3 +1,5 @@
+import { ActivityContext } from "../app/workSession";
+import type { ComposerActions } from "../features/user-input/components/UserInputForm";
 import { requestRun } from "../features/agent-task/requestRun";
 import { validateRun, type RunResult } from "../features/workflow-chat/executionReply";
 import { WorkflowExecution, emptyForm, inputProblem, type ExecutionForm } from "../features/workflow-chat/WorkflowExecution";
@@ -5,7 +7,7 @@ import { desktopWorkspace } from "../features/workspace/query";
 import { workflows, type WorkspaceRoute } from "./workspaceDemo";
 import { requestPlan, type PlanMode } from "../features/agent-task/requestPlan";
 import { bridgeFailure, validatePlan, type WorkflowReply } from "../features/workflow-chat/workflowReply";
-import { useRef, useState } from "react";
+import { useContext, useRef, useState, type RefObject } from "react";
 import { createChatEntry, type ChatEntry } from "../features/user-input/chatEntry";
 import type { UserInputRequest } from "../features/user-input/userInputRequest";
 import { WorkspaceIcon } from "../layouts/WorkspaceIcon";
@@ -14,7 +16,10 @@ import UserInputRequestForm from "../features/user-input/components/UserInputReq
 
 import ChatConversation from "../features/user-input/components/ChatConversation";
 
-export default function MainPage({ hidden = false, navigate, onSaved }: { hidden?: boolean; navigate?:(route:WorkspaceRoute)=>void; onSaved?:()=>void }) {
+export default function MainPage({ hidden = false, navigate, onSaved, composer }: { hidden?: boolean; composer?: RefObject<ComposerActions | null>; navigate?:(route:WorkspaceRoute, origin?: string)=>void; onSaved?:()=>void }) {
+  const localComposer = useRef<ComposerActions>(null);
+  const actions = composer ?? localComposer;
+  const report = useContext(ActivityContext);
   const { state, send } = useTransmission();
 
   const [history, setHistory] = useState<ChatEntry[]>([]);
@@ -27,29 +32,45 @@ export default function MainPage({ hidden = false, navigate, onSaved }: { hidden
   const sending = state.status === "sending" || last?.workflow?.kind === "generating"
     || history.some(entry => entry.workflow && entry.execution?.attempt && !entry.execution.attempt.result);
 
-  async function submit(request: UserInputRequest) {
+  function submit(request: UserInputRequest) {
     if (activeRequest.current || sending) return;
+    const id = request.requestId;
+    const event = { id, owner: "chat" as const, title: request.rawText, anchor: "turn-" + id };
     if (mode !== "core") {
       activeRequest.current = true;
       const turn = { request, mode, createdAt: Date.now(), workflow: { kind: "generating" } } as const;
       setHistory(history => [...history, turn]);
-      let workflow: WorkflowReply;
-      try {
-        workflow = validatePlan(await requestPlan(request.rawText, mode), mode);
-      } catch (error) {
-        workflow = bridgeFailure(error);
-      } finally {
-        activeRequest.current = false;
-        onSaved?.();
+      report({ ...event, status: "계획 생성 중", pending: true });
+      async function generate() {
+        let workflow: WorkflowReply;
+        try {
+          workflow = validatePlan(await requestPlan(request.rawText, turn.mode), turn.mode);
+        } catch (error) {
+          workflow = bridgeFailure(error);
+        } finally {
+          activeRequest.current = false;
+          onSaved?.();
+        }
+        setHistory(history => history.map(entry => entry.request.requestId === id ? { ...turn, workflow } : entry));
+        report({ ...event, pending: false, status: workflow.kind === "generated" ? "계획 생성 완료"
+          : workflow.kind === "needs_clarification" ? "추가 설명 필요" : "계획 생성 실패" });
+        return workflow.kind === "generated";
       }
-      setHistory(history => history.map(entry =>
-        entry.request.requestId === request.requestId ? { ...turn, workflow } : entry));
-      return;
+      return { requestId: id, completed: generate() };
     }
-    void send(request, result => {
-      const entry = createChatEntry(result);
-      setHistory(previous => [...previous, entry]);
+    let accepted = false;
+    const completed = new Promise<boolean>(resolve => {
+      void send(request, result => {
+        const entry = createChatEntry(result);
+        setHistory(previous => [...previous, entry]);
+        report({ ...event, pending: false, status: entry.notice.message });
+        resolve(entry.notice.kind === "received");
+      }, () => {
+        accepted = true;
+        report({ ...event, pending: true, status: "Core 수신 확인 중" });
+      });
     });
+    if (accepted) return { requestId: id, completed };
   }
 
   function renderExecution(entry: ChatEntry) {
@@ -70,6 +91,8 @@ export default function MainPage({ hidden = false, navigate, onSaved }: { hidden
       activeRequest.current = true;
       submittedTasks.current.add(plan.taskId);
       change({ ...form, confirming: false, attempt: { id: attemptId } });
+      const event = { id: attemptId, owner: "chat" as const, title: entry.request.rawText, anchor: "execution-" + attemptId };
+      report({ ...event, pending: true, status: "실행 중" });
       let result: RunResult;
       try {
         result = validateRun(await requestRun(plan.taskId, inputs), plan.taskId, planMode);
@@ -79,16 +102,19 @@ export default function MainPage({ hidden = false, navigate, onSaved }: { hidden
         activeRequest.current = false;
         onSaved?.();
       }
+      report({ ...event, pending: false, status: result.message });
       setHistory(turns => turns.map(turn => turn.request.requestId === id && turn.workflow
         && turn.execution?.attempt?.id === attemptId
         ? { ...turn, execution: { ...turn.execution, attempt: { id: attemptId, result } } } : turn));
     }
-    return <WorkflowExecution plan={plan} mode={entry.mode} form={form}
+    return <WorkflowExecution title={entry.request.rawText} plan={plan} mode={entry.mode} form={form}
       busy={sending || submittedTasks.current.has(plan.taskId)} onChange={change} onApprove={approve} />;
   }
 
   return (
     <main className={`page ${entries.length ? "chat-page" : "home-page"}`} hidden={hidden}>
+      {entries.length > 0 && <h1 className="sr-only">업무 채팅</h1>}
+      {entries.length > 0 && <button className="compose-jump" onClick={() => document.getElementById("user-input")?.focus()}>요청 작성으로 이동</button>}
       {entries.length === 0 ? <div className="welcome">
         <span className="brand-mark"><WorkspaceIcon name="workspace" /></span>
         <div className="eyebrow">FROM INTENT TO IMPACT</div>
@@ -100,17 +126,19 @@ export default function MainPage({ hidden = false, navigate, onSaved }: { hidden
         const taskId=reply && "taskId" in reply ? reply.taskId : undefined;
         const result = "execution" in entry ? entry.execution?.attempt?.result : undefined;
         const runId = result?.runId;
-        return <>{renderExecution(entry)}{desktopWorkspace()&&navigate&&taskId&&<div className="row">
-          <button onClick={()=>navigate({page:"preview",taskId})}>저장된 계획 보기</button>
-          {runId&&<button onClick={()=>navigate({page:"run",taskId,runId})}>저장된 실행 보기</button>}
+        const origin = "turn-" + entry.request.requestId;
+        const failed = reply ? reply.kind === "failed" || reply.kind === "needs_clarification" : "notice" in entry && !["sending", "received"].includes(entry.notice.kind);
+        return <div id={origin} tabIndex={-1}>{failed && <button onClick={() => actions.current?.load(entry.request.rawText)}>원문 불러오기</button>}{renderExecution(entry)}{desktopWorkspace()&&navigate&&taskId&&<div className="row">
+          <button onClick={()=>navigate({page:"preview",taskId},origin)}>저장된 계획 보기</button>
+          {runId&&<button onClick={()=>navigate({page:"run",taskId,runId},origin)}>저장된 실행 보기</button>}
           {runId && result?.artifacts?.map(({name}) => {
             if (name!=="answer.md" && name!=="draft.md" && name!=="review.md") return null;
-            return <button key={name} onClick={()=>navigate({page:"artifact",taskId,runId,name})}>{name} 보기</button>;
+            return <button key={name} onClick={()=>navigate({page:"artifact",taskId,runId,name},origin)}>{name} 보기</button>;
           })}
-        </div>}</>;
+        </div>}</div>;
       }} />}
       <div className="composer">
-        <UserInputRequestForm onRequest={submit} sending={sending} modeControl={
+        <UserInputRequestForm actions={actions} scope={mode} onRequest={submit} sending={sending} modeControl={
           <select aria-label="요청 모드" value={mode} disabled={sending}
             onChange={event => {
               const next = event.target.value;

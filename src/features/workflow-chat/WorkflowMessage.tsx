@@ -14,7 +14,7 @@ export function WorkflowMessage({ requestId, reply, mode, latest }: { requestId:
     <span className="speaker">{mode === "demo" ? "Workflow Demo · 고정 예시" : "Workflow Live · 실제 AI"}</span>
     <div className="bubble" data-kind={reply.kind}>
       <p role={latest ? "status" : undefined}>{labels[reply.kind]}</p>
-      {"markdown" in reply && <MarkdownContent content={reply.markdown} />}
+      {"markdown" in reply && <details open><summary>계획 전문</summary><MarkdownContent content={reply.markdown} /></details>}
       {reply.kind === "needs_clarification" && <p>답변과 원래 요청을 함께 입력해 새 계획을 요청하세요.</p>}
       {reply.kind === "failed" && <p>{reply.message}</p>}
       {"taskId" in reply && reply.taskId && <small>계획 ID: {reply.taskId}</small>}

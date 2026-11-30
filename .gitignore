@@ -47,3 +47,7 @@ scaffold/
 .DS_Store
 Thumbs.db
 Desktop.ini
+# Local design skill and upstream reference snapshots
+/.agents/vendor/supanova-design-skill/
+/.agents/vendor/taste-skill/
+/.agents/skills/orchestration-design/

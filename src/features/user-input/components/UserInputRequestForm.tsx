@@ -1,16 +1,17 @@
 import { createUserInputRequest, type UserInputRequest } from "../userInputRequest";
-import UserInputForm, { type InputExample } from "./UserInputForm";
+import UserInputForm, { type ComposerActions, type InputExample } from "./UserInputForm";
 
-import type { ReactNode } from "react";
+import type { SubmissionReceipt } from "../hooks/useUserInput";
+import type { ReactNode, Ref } from "react";
 
-type Props = { modeControl?: ReactNode; onRequest: (request: UserInputRequest) => void; sending?: boolean; examples?: readonly InputExample[] };
+type Props = { scope?: string; actions?: Ref<ComposerActions>; modeControl?: ReactNode; onRequest: (request: UserInputRequest) => SubmissionReceipt | void; sending?: boolean; examples?: readonly InputExample[] };
 
-export default function UserInputRequestForm({ onRequest, sending = false, examples, modeControl }: Props) {
+export default function UserInputRequestForm({ onRequest, sending = false, examples, modeControl, actions, scope }: Props) {
   function handleSubmittedText(rawText: string) {
     if (sending) return;
     const request = createUserInputRequest(rawText);
-    if (request) onRequest(request);
+    if (request) return onRequest(request);
   }
 
-  return <UserInputForm modeControl={modeControl} examples={examples} sending={sending} onSubmitText={handleSubmittedText} />;
+  return <UserInputForm scope={scope} actions={actions} modeControl={modeControl} examples={examples} sending={sending} onSubmitText={handleSubmittedText} />;
 }

@@ -22,13 +22,14 @@ export function useTransmission() {
     active.current = null;
   }, []);
 
-  async function send(request: UserInputRequest, onFinish?: (result: FinishedTransmission) => void) {
+  async function send(request: UserInputRequest, onFinish?: (result: FinishedTransmission) => void, onAccepted?: () => void) {
     if (active.current) return;
     setState({ status: "sending", request });
     const deadline = performance.now() + waitMs;
     const timeout = { status: "unconfirmed", request, code: "RESPONSE_UNCONFIRMED" } as const;
     const pending = { timer: setTimeout(() => finish(timeout), waitMs) };
     active.current = pending;
+    onAccepted?.();
 
     function finish(result: FinishedTransmission) {
       if (active.current !== pending) return;

@@ -56,7 +56,7 @@ export function decode(value: unknown, q: Query): Page {
     "taskId" in q && value.items.length !== 1) throw Error("INVALID_RESPONSE");
   return { items: value.items, warnings: value.warnings };
 }
-type State = { key: string; page?: Page; error?: string };
+type State = { key: string; queryKey?: string; page?: Page; error?: string };
 export function useWorkspace(query: Query | null, revision: number) {
   const key = JSON.stringify(query);
   const token = revision + " " + key;
@@ -68,7 +68,7 @@ export function useWorkspace(query: Query | null, revision: number) {
     const load = async () => {
       try {
         const page = decode(await invoke("workspace_query", { request }), request);
-        if (active) setState({ key: token, page });
+        if (active) setState({ key: token, queryKey: key, page });
       } catch (error) {
         const code = typeof error === "string" ? error : error instanceof Error ? error.message : "";
         if (active) setState({ key: token, error: ["MISSING", "SIZE_LIMIT", "ENTRY_LIMIT", "RESPONSE_LIMIT", "INVALID_RECORD", "INVALID_RESPONSE", "UNSAFE_ENTRY", "UNREADABLE", "INVALID_TEXT", "INVALID_ID"].includes(code) ? code : "QUERY_FAILED" });
@@ -77,5 +77,7 @@ export function useWorkspace(query: Query | null, revision: number) {
     void load();
     return () => { active = false };
   }, [key, token]);
-  return state.key === token ? state : { key: token };
+  if (state.key === token) return state;
+  // Keep the same loaded view mounted while refreshing. A new query never displays its predecessor.
+  return state.queryKey === key && state.page ? { key: token, page: state.page } : { key: token };
 }
