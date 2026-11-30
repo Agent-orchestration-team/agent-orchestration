@@ -19,10 +19,12 @@
 .markdown-content pre code { padding: 0; font-size: 13px; background: transparent; white-space: inherit; }
 .markdown-content hr { border: 0; border-top: 1px solid var(--border); margin: 1.5em 0; }
 .markdown-table-scroll { max-width: 100%; min-width: 0; overflow-x: auto; margin: 1em 0; }
-.markdown-content table { border-collapse: collapse; width: 100%; font-size: .9em; }
-.markdown-content :is(th,td) { min-width: 8rem; padding: 10px 12px; border: 1px solid var(--border); white-space: normal; overflow-wrap: anywhere; }
+.markdown-content table { border-collapse: collapse; width: max-content; min-width: min(100%, 18rem); max-width: 100%; font-size: .9em; }
+.markdown-content :is(th,td) { min-width: 0; padding: 10px 12px; border: 1px solid var(--border); white-space: normal; overflow-wrap: anywhere; }
 .markdown-content th { font-size: inherit; font-weight: 650; color: var(--text); background: var(--tint); }
 .markdown-content tr:nth-child(even) { background: var(--hover); }
 .markdown-content .contains-task-list { list-style: none; }
 .markdown-content .task-list-item input { margin-inline: -1.3em .5em; }
 .markdown-image { color: var(--muted); font-size: .9em; }
+
+.markdown-content table:has(th:nth-child(5)) :is(th,td) { min-width: 7rem; }
