@@ -151,6 +151,7 @@ describe("I-101 사용자 제출 동작 감지", () => {
   it("TC-I-101-01 메인 화면에서 유효한 입력을 제출하면 FE 확인 정보가 갱신된다", async () => {
     const user = userEvent.setup();
     render(<App />);
+    await user.selectOptions(screen.getByRole("combobox", { name: "요청 모드" }), "core");
     await user.type(textbox(), "abc");
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
     await user.click(submitButton());

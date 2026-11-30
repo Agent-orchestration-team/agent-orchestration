@@ -7,6 +7,7 @@ import { validateDraft } from '../src/generator/validate.js';
 import { generateWorkflow } from '../src/generator/generate.js';
 import { DEMO_REQUEST, sampleDraft, demoProvider } from '../src/generator/demo.js';
 import { createOpenAIProvider, GenerationError, type GenerationProvider } from '../src/generator/provider.js';
+import { runTask } from '../src/task/session.js';
 import { buildContext, SYSTEM_PROMPT } from '../src/generator/prompt.js';
 const input = () => structuredClone(DEMO_REQUEST);
 const draft = () => sampleDraft();
@@ -27,6 +28,118 @@ function sequence(values: (unknown | Error)[]): GenerationProvider {
 }
 function apiPayload(value: unknown = draft()) { return { id: 'resp_test', status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(value) }] }], usage: { input_tokens: 12, output_tokens: 34, total_tokens: 46 } }; }
 const callInput = () => ({ system: SYSTEM_PROMPT, context: buildContext(input()), maxOutputTokens: 8192, signal: new AbortController().signal });
+
+async function missingOutputFixture(): Promise<DraftResponse> {
+  return JSON.parse(await readFile('tests/fixtures/missing-output-input.json', 'utf8'));
+}
+const fixtureRequest = GeneratorRequestSchema.parse({request:'검토한 문서를 작성해줘.', execution_input_mode:'request'});
+
+test('실패 기록의 마지막 edge로 유일한 Output 입력 선언을 복원하고 원본과 검증 이력을 보존한다', async () => {
+  const raw = await missingOutputFixture();
+  const first = validateDraft(raw, fixtureRequest);
+  assert.deepEqual(new Set(first.validation.errors.map(e=>e.code)), new Set([
+    'OUTPUT_PORTS','INVALID_REFERENCE','NON_SEQUENTIAL_GRAPH','BOUNDARY_ORDER','REVIEW_NOT_LAST',
+  ]));
+  const record = await generateWorkflow(fixtureRequest, sequence([raw]), {maxRepairs:0});
+  assert.equal(record.stats.model_calls, 1);
+  assert.equal(record.outcome, 'draft');
+  assert.equal(record.stats.repairs, 0);
+  assert.deepEqual(record.attempts[0]!.candidate, raw);
+  assert.deepEqual(record.attempts[0]!.normalization?.original_errors, first.validation.errors);
+  const expected = structuredClone(raw);
+  node(expected,'output').input_ports = [structuredClone(node(expected,'final_review').output_ports[0]!)];
+  assert.deepEqual(record.response, expected);
+  assert.ok(validateDraft(record.response, fixtureRequest).validation.passed);
+  const valid = await generateWorkflow(fixtureRequest, sequence([expected]), {maxRepairs:0});
+  assert.deepEqual(valid.response, expected);
+  assert.equal(valid.attempts[0]!.normalization, undefined);
+});
+
+test('이미 선언된 edge의 별칭을 보존하고 실제 노드 이름에 독립적으로 동작한다', async () => {
+  const raw = await missingOutputFixture();
+  const edge = raw.workflow!.edges.at(-1)!;
+  node(raw,'output').id = edge.target_node = 'deliver';
+  node(raw,'final_review').output_ports[0]!.name = edge.source_port = 'checked_text';
+  edge.target_port = 'report';
+  const r = await generateWorkflow(fixtureRequest, sequence([raw]), {maxRepairs:0});
+  assert.equal(r.outcome, 'draft');
+  assert.equal(node(r.response!,'deliver').input_ports[0]!.name,'report');
+  assert.deepEqual(r.response!.workflow!.edges,raw.workflow!.edges);
+});
+
+test('모호한 연결, 잘못된 참조, 형식 및 순서 오류는 로컬 복구 대상이 아니다', async () => {
+  const edits: ((d:DraftResponse)=>void)[] = [
+    d => { d.workflow!.edges.at(-1)!.source_node = 'absent'; },
+    d => { d.workflow!.edges.at(-1)!.source_port = 'absent'; },
+    d => { d.workflow!.edges.pop(); },
+    d => { node(d,'final_review').output_ports[0]!.required = false; },
+    d => { d.workflow!.edges.push({...d.workflow!.edges.at(-1)!,target_port:'another'}); },
+    d => { node(d,'output').input_ports.push({...node(d,'final_review').output_ports[0]!,type:'file_ref'}); },
+    d => { d.workflow!.edges.push({source_node:'final_review',source_port:'answer',target_node:'write_test_plan',target_port:'user_request'}); },
+    d => { const e=d.workflow!.edges.at(-1)!; e.source_node='write_test_plan'; e.source_port='draft'; },
+  ];
+  for (const edit of edits) {
+    const raw=await missingOutputFixture(); edit(raw);
+    const result=await generateWorkflow(fixtureRequest,sequence([raw]),{maxRepairs:0});
+    assert.equal(result.outcome,'failed');
+    assert.equal(result.error?.code,'VALIDATION_FAILED');
+    assert.equal(result.validation?.passed,false);
+    assert.equal(result.attempts[0]!.normalization, undefined);
+    let calls = 0;
+    await assert.rejects(runTask(result, {}, async () => { calls++; return ''; }, new AbortController().signal));
+    assert.equal(calls, 0);
+  }
+});
+
+test('중간 결과를 input 선행 조건에 중복 선언하면 정확한 보정 위치와 출처를 모델에 전달한다', async () => {
+  const candidate = draft();
+  const review = node(candidate, 'review');
+  review.task!.prerequisites = [
+    { kind: 'input', input_port: 'requirements', description: '사용자 조건' },
+    { kind: 'input', input_port: 'data', description: '직전 작업의 초안' },
+  ];
+  const corrected = structuredClone(candidate);
+  node(corrected, 'review').task!.prerequisites.pop();
+  const provider = sequence([candidate, corrected]);
+  const contexts: string[] = [];
+  const result = await generateWorkflow(input(), { ...provider, generate(call) {
+    contexts.push(call.context);
+    return provider.generate(call);
+  } });
+  assert.equal(result.outcome, 'draft');
+  assert.equal(contexts.length, 2);
+  const repair = JSON.parse(contexts[1]!).repair;
+  const issue = repair.validation_errors.find((e: { code: string }) => e.code === 'INVALID_PREREQUISITE');
+  assert.equal(issue.node_id, 'review');
+  assert.equal(issue.path, 'workflow.nodes.5.task.prerequisites.1.input_port');
+  assert.match(issue.message, /write\.result/);
+  assert.match(issue.message, /requirements/);
+  assert.deepEqual(repair.previous_candidate, candidate);
+  assert.deepEqual(result.response, corrected);
+  assert.ok(result.validation?.passed);
+});
+
+test('검토와 출력을 합치거나 존재하지 않는 출력으로 연결하면 보정 한도까지 실패한다', async () => {
+  const candidate = draft();
+  const review = node(candidate, 'review');
+  review.type = 'output';
+  candidate.workflow!.nodes.pop();
+  const result = await generateWorkflow(input(), sequence([candidate]), { maxRepairs: 1 });
+  assert.equal(result.error?.code, 'VALIDATION_FAILED');
+  assert.equal(result.stats.model_calls, 2);
+  const errors = result.validation!.errors;
+  assert.ok(errors.some(e => e.code === 'UNEXPECTED_TASK' && e.path.endsWith('.task')));
+  assert.ok(errors.some(e => e.code === 'MISSING_FINAL_REVIEW'));
+  assert.ok(errors.some(e => e.code === 'INVALID_REFERENCE' && e.message.includes('output.report')));
+});
+
+test('외부 자료가 누락되면 내부 edge 중복으로 분류하지 않는다', () => {
+  const candidate = draft();
+  node(candidate, 'review').task!.prerequisites = [{kind:'input', input_port:'external_evidence', description:'외부 원문'}];
+  const issue = validateDraft(candidate, input()).validation.errors.find(e => e.code === 'INVALID_PREREQUISITE')!;
+  assert.match(issue.message, /실제 외부 자료/);
+  assert.doesNotMatch(issue.message, /중복 prerequisite/);
+});
 
 test('완전한 순차 예시와 이전 데이터 전달, 의미 검토 경고', () => {
   const example = draft();

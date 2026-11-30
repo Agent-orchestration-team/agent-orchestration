@@ -2,9 +2,12 @@ import MarkdownContent from "../components/markdown/MarkdownContent";
 import { useState } from "react";
 import { WorkspaceIcon } from "../layouts/WorkspaceIcon";
 import { artifacts, runs, workflows, type WorkspaceRoute } from "./workspaceDemo";
+import StoredWorkspace from "./StoredWorkspace";
+import { desktopWorkspace, type Query } from "../features/workspace/query";
 import WorkflowPreview from "./WorkflowPreview";
 
 type Props = {
+  revision?: number;
   route: WorkspaceRoute;
   navigate: (route: WorkspaceRoute) => void;
   theme: "light" | "dark";
@@ -16,14 +19,14 @@ function DemoNotice() {
 function PageHeading({ title, description }: { title: string; description: string }) {
   return <div className="pagehead"><div><h1>{title}</h1><p>{description}</p></div></div>;
 }
-function WorkflowList({ navigate }: Pick<Props, "navigate">) {
-  const [tab, setTab] = useState("mine");
+function WorkflowList({ navigate, onStored }: Pick<Props, "navigate"> & {onStored?:()=>void}) {
+  const [tab, setTab] = useState(onStored?"guidance":"mine");
   const [query, setQuery] = useState("");
   const visible = workflows.filter(flow => (tab === "mine" || flow.id !== "compare") && flow.name.includes(query.trim()));
   return <>
     <PageHeading title="Workflows" description="업무 목적에 맞는 흐름을 탐색하고 단계 구성을 살펴보세요." /><DemoNotice />
     <div className="toolbar"><div className="tabs" aria-label="워크플로 분류">
-      <button aria-pressed={tab === "mine"} onClick={() => setTab("mine")}>My Workflows</button>
+      <button aria-pressed={tab === "mine"} onClick={() => onStored ? onStored() : setTab("mine")}>My Workflows</button>
       <button aria-pressed={tab === "guidance"} onClick={() => setTab("guidance")}>Guidance demos</button>
     </div><input aria-label="워크플로 검색" placeholder="Workflow 검색" value={query} onChange={event => setQuery(event.target.value)} /></div>
     <div className="cards">{visible.map(flow => <article className="card" key={flow.id}>
@@ -113,10 +116,23 @@ function Settings({ theme, toggleTheme }: Pick<Props, "theme" | "toggleTheme">) 
     </section>
   </>;
 }
-export default function WorkspacePages({ route, navigate, theme, toggleTheme }: Props) {
+export default function WorkspacePages({ route, navigate, theme, toggleTheme, revision=0 }: Props) {
+  const [guidance,setGuidance]=useState(false);
+  let query:Query|null=null;
+  if("taskId" in route) {
+    if(route.page==="preview") query={action:"get_workflow",taskId:route.taskId};
+    if(route.page==="run") query={action:"get_run",taskId:route.taskId,runId:route.runId};
+    if(route.page==="artifact") query={action:"get_artifact",taskId:route.taskId,runId:route.runId,name:route.name};
+  } else if(desktopWorkspace()){
+    if(route.page==="workflows"&&!guidance) query={action:"list_workflows"};
+    if(route.page==="runs") query={action:"list_runs"};
+    if(route.page==="artifacts") query={action:"list_artifacts"};
+  }
+  if(query) return <main className="content-page"><StoredWorkspace key={JSON.stringify(query)} query={query} revision={revision} navigate={navigate} onGuidance={()=>setGuidance(true)}/></main>;
+  if("taskId" in route)return null;
   let content;
   switch (route.page) {
-    case "workflows": content = <WorkflowList navigate={navigate} />; break;
+    case "workflows": content = <WorkflowList navigate={navigate} onStored={desktopWorkspace()?()=>setGuidance(false):undefined} />; break;
     case "preview": content = <WorkflowPreview key={route.workflow} workflow={route.workflow} />; break;
     case "runs": content = <RunList navigate={navigate} />; break;
     case "run": content = <RunDetail key={route.run} index={route.run} navigate={navigate} />; break;

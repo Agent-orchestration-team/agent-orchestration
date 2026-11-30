@@ -27,7 +27,12 @@ function submit(text: string) {
   };
 }
 
-beforeEach(() => { ipc.mockReset(); vi.useFakeTimers(); render(<MainPage />); });
+beforeEach(() => {
+  ipc.mockReset();
+  vi.useFakeTimers();
+  render(<MainPage />);
+  fireEvent.change(screen.getByRole("combobox", { name: "요청 모드" }), { target: { value: "core" } });
+});
 afterEach(() => vi.useRealTimers());
 
 it("CHAT-01 shows the submitted user bubble immediately", () => {

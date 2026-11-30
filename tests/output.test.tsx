@@ -28,6 +28,7 @@ afterEach(() => vi.useRealTimers());
 
 it("O-100/101 shows submitted text literally and waits for the matching receipt", async () => {
   render(<MainPage />);
+  fireEvent.change(screen.getByRole("combobox", { name: "요청 모드" }), { target: { value: "core" } });
   const rawText = "  한글 😀\n<img src=x>  ";
   const pending = submit(rawText);
   const snapshot = screen.getByText((_, el) => el?.tagName === "P" && el.textContent === rawText);
@@ -43,6 +44,7 @@ it("O-100/101 shows submitted text literally and waits for the matching receipt"
 
 it.each(["INVALID_INPUT", "INVALID_REQUEST_ID", "INPUT_TOO_LONG"])("O-102 confirmed refusal %s", async errorCode => {
   render(<MainPage />);
+  fireEvent.change(screen.getByRole("combobox", { name: "요청 모드" }), { target: { value: "core" } });
   const pending = submit("A");
   await act(async () => pending.resolve({
     status: "rejected", requestId: pending.received.requestId, errorCode, message: "Core 상세 사유",
@@ -57,6 +59,7 @@ it.each(["INVALID_INPUT", "INVALID_REQUEST_ID", "INPUT_TOO_LONG"])("O-102 confir
 it.each(["RESPONSE_INVALID", "RESPONSE_MISMATCH", "RESPONSE_TEXT_MISMATCH", "IPC_ERROR"])(
   "O-103 displays %s and allows a fresh submission", async code => {
     render(<MainPage />);
+    fireEvent.change(screen.getByRole("combobox", { name: "요청 모드" }), { target: { value: "core" } });
     const pending = submit("A");
     await act(async () => {
       switch (code) {
@@ -77,6 +80,7 @@ it.each(["RESPONSE_INVALID", "RESPONSE_MISMATCH", "RESPONSE_TEXT_MISMATCH", "IPC
 
 it("O-103 timeout releases submission and ignores A after B succeeds", async () => {
   render(<MainPage />);
+  fireEvent.change(screen.getByRole("combobox", { name: "요청 모드" }), { target: { value: "core" } });
   const a = submit("A");
   act(() => vi.advanceTimersByTime(10_000));
   expect(notice()).toHaveTextContent("RESPONSE_UNCONFIRMED");
@@ -90,6 +94,7 @@ it("O-103 timeout releases submission and ignores A after B succeeds", async () 
 
 it("O-102 frontend validation explains the block before submission", () => {
   render(<MainPage />);
+  fireEvent.change(screen.getByRole("combobox", { name: "요청 모드" }), { target: { value: "core" } });
   edit("😀");
   expect(button()).toBeDisabled();
   expect(input()).toHaveAccessibleDescription(/글자나 숫자/);

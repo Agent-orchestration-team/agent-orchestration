@@ -105,6 +105,7 @@ it.each(["received", "rejected", "error", "unconfirmed"])("MT-T204-01 %s 종료 
   const reply = deferred();
   ipc.mockReturnValueOnce(reply.promise).mockReturnValueOnce(deferred().promise);
   render(<MainPage />);
+  fireEvent.change(screen.getByRole("combobox", { name: "요청 모드" }), { target: { value: "core" } });
   const input = screen.getByRole<HTMLTextAreaElement>("textbox");
   const button = screen.getByRole("button", { name: "전송" });
   fireEvent.change(input, { target: { value: "A" } });

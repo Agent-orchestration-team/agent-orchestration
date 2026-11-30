@@ -88,6 +88,7 @@ describe("Workspace", () => {
   it("UI-015 테마 전환 후에도 원래 입력을 제출", async () => {
     const user = userEvent.setup();
     render(<App />);
+    await user.selectOptions(screen.getByRole("combobox", { name: "요청 모드" }), "core");
     const input = screen.getByRole("textbox");
     await user.type(input, " A!");
     await user.click(toggle());

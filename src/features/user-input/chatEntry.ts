@@ -1,3 +1,6 @@
+import type { UserInputRequest } from "./userInputRequest";
+import type { PlanMode } from "../agent-task/requestPlan";
+import type { WorkflowReply } from "../workflow-chat/workflowReply";
 import type { TransmissionState } from "./hooks/useTransmission";
 import { validateCoreResponse } from "./validateCoreResponse";
 
@@ -31,4 +34,7 @@ export function createChatEntry(state: Exclude<TransmissionState, { status: "idl
   return { request: state.request, notice: describe(state) };
 }
 
-export type ChatEntry = ReturnType<typeof createChatEntry>;
+import type { ExecutionForm } from "../workflow-chat/WorkflowExecution";
+
+export type ChatEntry = (ReturnType<typeof createChatEntry> & { workflow?: never })
+  | { request: UserInputRequest; mode: PlanMode; createdAt: number; workflow: WorkflowReply; execution?: ExecutionForm };

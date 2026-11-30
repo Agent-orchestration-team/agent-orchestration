@@ -24,16 +24,17 @@ export function validateDraft(value: unknown, request: GeneratorRequest): { resp
   const byId = new Map(nodes.map(n => [n.id, n]));
   if (byId.size !== nodes.length) issue('DUPLICATE_NODE', 'Node ID가 중복되었습니다.');
   const inputs = nodes.filter(n => n.type === 'input'), outputs = nodes.filter(n => n.type === 'output');
-  if (inputs.length !== 1 || outputs.length !== 1) issue('BOUNDARY_COUNT', 'Input과 Output Node가 각각 1개여야 합니다.');
+  if (inputs.length !== 1 || outputs.length !== 1) issue('BOUNDARY_COUNT', `input ${inputs.length}개, output ${outputs.length}개입니다. 각각 1개의 독립 노드를 선언하고 검토 작업의 출력을 output에 연결하세요.`, null, 'workflow.nodes');
   if (request.execution_input_mode === 'request' && !inputs[0]?.output_ports.some(p => p.name === 'user_request' && p.type === 'text' && p.required)) issue('REQUEST_INPUT_MISSING', '자연어 실행 모드는 필수 text 입력 user_request가 필요합니다.');
   const graph = new Map(nodes.map(n => [n.id, new Set<string>()]));
   const incoming = new Map<string, number>();
   const connected = new Map<string, number>();
   const edgeKeys = new Set<string>();
-  for (const n of nodes) {
+  for (const [index, n] of nodes.entries()) {
+    const nodePath = `workflow.nodes.${index}`;
     incoming.set(n.id, 0);
     if (n.type === 'work_step' && !n.task) issue('MISSING_TASK', '작업 Node에 task가 필요합니다.', n.id);
-    if (n.type !== 'work_step' && n.task !== null) issue('UNEXPECTED_TASK', 'Input/Output의 task는 null이어야 합니다.', n.id);
+    if (n.type !== 'work_step' && n.task !== null) issue('UNEXPECTED_TASK', 'Input/Output의 task는 null이어야 합니다. 최종 검토는 별도 work_step에 두고 그 뒤에 task=null인 output을 연결하세요.', n.id, nodePath + '.task');
     if (n.type === 'input' && (n.input_ports.length || !n.output_ports.length)) issue('INPUT_PORTS', 'Input은 입력 포트 없이 출력 포트를 가져야 합니다.', n.id);
     if (n.type === 'output' && (n.output_ports.length || !n.input_ports.some(p => p.required))) issue('OUTPUT_PORTS', 'Output은 필수 입력 포트가 필요하며 출력 포트는 없습니다.', n.id);
     if (n.type === 'work_step' && (!n.input_ports.some(p => p.required) || !n.output_ports.length)) issue('WORK_PORTS', '작업은 필수 입력과 출력 포트가 필요합니다.', n.id);
@@ -46,11 +47,18 @@ export function validateDraft(value: unknown, request: GeneratorRequest): { resp
     }
     const task = n.task;
     if (!task) continue;
-    for (const pre of task.prerequisites) {
+    for (const [i, pre] of task.prerequisites.entries()) {
+      const path = `${nodePath}.task.prerequisites.${i}.input_port`;
       if (pre.kind === 'input') {
-        if (!pre.input_port || !inputs[0]?.output_ports.some(p => p.name === pre.input_port && p.required))
-          issue('INVALID_PREREQUISITE', 'input 선행 조건은 Input의 필수 출력 포트를 참조해야 합니다.', n.id);
-      } else if (pre.input_port !== null) issue('INVALID_PREREQUISITE', 'human/tool 선행 조건의 input_port는 null이어야 합니다.', n.id);
+        const allowed = inputs[0]?.output_ports.filter(port => port.required).map(port => port.name) ?? [];
+        if (pre.input_port && allowed.includes(pre.input_port)) continue;
+        const upstream = edges.find(edge => edge.target_node === n.id && edge.target_port === pre.input_port
+          && byId.get(edge.source_node)?.type === 'work_step');
+        const hint = upstream
+          ? `${upstream.source_node}.${upstream.source_port}에서 오는 중간 결과입니다. 해당 edge와 입력 포트를 유지하고 중복 prerequisite 항목을 제거하세요.`
+          : '실제 외부 자료는 최상위 Input의 필수 출력 포트로 선언하고 연결하세요.';
+        issue('INVALID_PREREQUISITE', `허용되는 Input 포트: ${allowed.join(', ') || '(없음)'}. ${hint}`, n.id, path);
+      } else if (pre.input_port !== null) issue('INVALID_PREREQUISITE', 'human/tool 선행 조건의 input_port는 null이어야 합니다.', n.id, path);
     }
     for (const ref of task.requirement_refs) if (!r.intent.requirements.includes(ref)) issue('UNKNOWN_REQUIREMENT', 'requirement_refs는 intent.requirements의 원문을 참조해야 합니다.', n.id);
     for (const tool of task.required_tools) {
@@ -62,7 +70,7 @@ export function validateDraft(value: unknown, request: GeneratorRequest): { resp
     const why = task.rationale;
     if (why.kind === 'model_proposal') {
       if (why.reference_id !== null || why.location !== null) issue('FABRICATED_REFERENCE', '모델 제안은 Reference ID와 위치를 null로 설정합니다.', n.id);
-    } else if (!request.guidance.some(g => g.id === why.reference_id && g.location === why.location)) issue('UNKNOWN_REFERENCE', '제공된 Reference의 ID와 위치만 참조할 수 있습니다.', n.id);
+    } else if (!request.guidance.some(g => g.id === why.reference_id && g.location === why.location)) issue('UNKNOWN_REFERENCE', request.guidance.length ? '제공된 Reference의 ID와 위치만 참조할 수 있습니다.' : 'guidance가 비어 있습니다. rationale.kind=model_proposal, reference_id=null, location=null로 설계 근거를 설명하세요.', n.id, nodePath + '.task.rationale');
   }
   for (const [i, e] of edges.entries()) {
     const source = byId.get(e.source_node), target = byId.get(e.target_node);
@@ -70,7 +78,7 @@ export function validateDraft(value: unknown, request: GeneratorRequest): { resp
     const key = JSON.stringify(e);
     if (edgeKeys.has(key)) issue('DUPLICATE_EDGE', '중복 연결입니다.', null, `workflow.edges.${i}`);
     edgeKeys.add(key);
-    if (!source || !target || !a || !b) { issue('INVALID_REFERENCE', '존재하지 않는 Node 또는 Port 참조입니다.', null, `workflow.edges.${i}`); continue; }
+    if (!source || !target || !a || !b) { issue('INVALID_REFERENCE', `연결 ${e.source_node}.${e.source_port} → ${e.target_node}.${e.target_port}의 양 끝을 nodes와 대조하세요. 누락된 Node 또는 Port가 있습니다.`, null, `workflow.edges.${i}`); continue; }
     const inputKey = `${target.id}.${b.name}`;
     connected.set(inputKey, (connected.get(inputKey) ?? 0) + 1);
     if (!graph.get(source.id)!.has(target.id)) { graph.get(source.id)!.add(target.id); incoming.set(target.id, incoming.get(target.id)! + 1); }

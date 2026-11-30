@@ -8,6 +8,7 @@ import {sampleDraft} from '../generator/demo.js';
 import {previewGeneration} from '../generator/preview.js';
 import {atomicWrite} from '../execution/store.js';
 import {reportMarkdown,pendingArtifacts,redactSecrets} from '../execution/report.js';
+import {assessReadiness} from '../execution/readiness.js';
 import {runModel} from '../run.js';
 import {backend,providerId,PREFIXES} from '../providers/config.js';
 
@@ -41,8 +42,13 @@ export async function desktopTask(raw:unknown,options:{root?:string;env?:NodeJS.
   const markdown=result.outcome==='failed'?'':previewGeneration(result,{user_request:req.request}).markdown;
   await atomicWrite(resolve(dir,'plan.md'),clean(markdown));
   const ports=result.response?.workflow?.nodes.find(n=>n.type==='input')?.output_ports??[];
-  const inputs=ports.filter(p=>p.name!=='user_request').map(p=>({name:p.name,description:p.description,required:p.required}));
-  return JSON.parse(encode({taskId:id,mode:req.mode,status:result.outcome,markdown,inputs,error:result.error?.code??null,recordPath:resolve(dir,'record.json')}));
+  const inputs=ports.filter(p=>p.name!=='user_request').map(p=>({name:p.name,description:p.description,required:p.required,type:p.type}));
+  const workflow=result.response?.workflow;
+  const blockers=workflow ? [...new Set(assessReadiness(workflow,{user_request:req.request}).issues
+    .filter(issue=>issue.code!=='MISSING_INPUT').map(issue=>issue.code))] : [];
+  const validationCodes=result.error?.code==='VALIDATION_FAILED'
+    ? [...new Set(result.validation?.errors.map(issue=>issue.code))] : undefined;
+  return JSON.parse(encode({validationCodes,blockers,taskId:id,mode:req.mode,status:result.outcome,markdown,inputs,error:result.error?.code??null,recordPath:resolve(dir,'record.json')}));
  }
  const dir=resolve(root,req.taskId),recordPath=resolve(dir,'record.json');
  if((await stat(recordPath)).size>2_000_000)throw Error('RECORD_LIMIT');
@@ -61,8 +67,13 @@ export async function desktopTask(raw:unknown,options:{root?:string;env?:NodeJS.
  const runId=result.id;
  const runDir=resolve(dir,'runs',runId);
  const answer=reportMarkdown(result),pending=pendingArtifacts(result);
+ const artifacts: {name:string;path:string}[]=[];
  for(const [name,value] of Object.entries({'answer.md':answer,'draft.md':pending.draft,'review.md':pending.review})){
-  if(value)await atomicWrite(resolve(runDir,name),clean(value));
+  if(value){
+   const path=resolve(runDir,name);
+   await atomicWrite(path,clean(value));
+   artifacts.push({name,path});
+  }
  }
- return JSON.parse(encode({taskId:req.taskId,runId,mode:session.mode,status:result.status,markdown:answer??'',draft:pending.draft,review:pending.review,error:result.error??null,issues:result.readiness?.issues??[],recordPath:resolve(runDir,'execution.json')}));
+ return JSON.parse(encode({artifacts,taskId:req.taskId,runId,mode:session.mode,status:result.status,markdown:answer??'',draft:pending.draft,review:pending.review,error:result.error??null,issues:result.readiness?.issues??[],recordPath:resolve(runDir,'execution.json')}));
 }
