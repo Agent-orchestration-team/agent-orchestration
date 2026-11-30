@@ -17,7 +17,7 @@ const statusLabel: Record<string, string> = {
   needs_clarification: '추가 설명 필요 — 아래 질문을 반영해 요청을 다시 작성하세요',
   needs_review: '검토 필요 — 초안과 검토 의견을 확인하세요', failed: '작업 실패', blocked: '실행 준비 필요',
 };
-export default function AgentTaskPanel({ hidden = false }: { hidden?: boolean }) {
+export default function AgentTaskPanel({ hidden = false, onSaved }: { hidden?: boolean; onSaved?:()=>void }) {
   const [request, setRequest] = useState('AI 에이전트와 워크플로우의 차이를 예시와 함께 설명해줘. 웹 검색 없이 답변해줘.');
   const [mode, setMode] = useState<'demo' | 'live'>('demo');
   const [plan, setPlan] = useState<Reply | null>(null);
@@ -39,7 +39,7 @@ export default function AgentTaskPanel({ hidden = false }: { hidden?: boolean })
         : await requestRun<Reply>(taskId!, inputs);
       if (action === 'plan') setPlan(reply); else setResult(reply);
     } catch (e) { setError(typeof e === 'string' ? e : '앱과 Runtime 연결을 확인하세요.'); }
-    finally { active.current = false; setBusy(''); }
+    finally { active.current = false; setBusy(''); onSaved?.(); }
   }
   function invalidate() { setPlan(null); setResult(null); setInputs({}); setError(''); }
   const missing = plan?.inputs?.some(p => p.required && !inputs[p.name]?.trim());

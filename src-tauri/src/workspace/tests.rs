@@ -1,0 +1,373 @@
+use super::*;
+use std::{
+    fs,
+    path::PathBuf,
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
+const TASK: &str = "00000000-0000-4000-8000-000000000001";
+const RUN: &str = "00000000-0000-4000-8000-000000000002";
+const OTHER: &str = "00000000-0000-4000-8000-000000000003";
+static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
+struct Fixture(PathBuf);
+impl Fixture {
+    fn new() -> Self {
+        let root = std::env::temp_dir().join(format!(
+            "agent-wdi-{}-{}-{}",
+            NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed),
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(root.join("agent-runtime")).unwrap();
+        Self(root)
+    }
+    fn task(&self) -> PathBuf {
+        self.0.join("agent-runtime/.local/desktop-tasks").join(TASK)
+    }
+    fn run(&self, id: &str) -> PathBuf {
+        self.task().join("runs").join(id)
+    }
+    fn ask(&self, a: Value) -> Result<Value> {
+        query(
+            &self.0,
+            serde_json::from_value(a).map_err(|_| "INVALID_QUERY")?,
+        )
+    }
+    fn list(&self, action: &str) -> Value {
+        self.ask(json!({"action":action})).unwrap()
+    }
+    fn detail(&self, action: &str) -> Result<Value> {
+        let mut q = json!({"action":action,"taskId":TASK});
+        if action != "get_workflow" {
+            q["runId"] = json!(RUN)
+        }
+        if action == "get_artifact" {
+            q["name"] = json!("answer.md")
+        }
+        self.ask(q)
+    }
+    fn populate(&self) {
+        let task = self.task();
+        fs::create_dir_all(&task).unwrap();
+        let flow = json!({"name":"저장 계획","nodes":[{"id":"review","name":"검토","type":"work_step"}],"edges":[]});
+        let mut rec = json!({"request":{"request":"합성 요청"},"response":{"intent":{"goal":"목표"},"workflow":flow},"outcome":"draft","started_at":"2026-11-01T00:00:00Z"});
+        fs::write(task.join("record.json"), rec.to_string()).unwrap();
+        fs::write(task.join("session.json"), r#"{"mode":"demo"}"#).unwrap();
+        fs::write(task.join("plan.md"), "# 실제 저장 계획").unwrap();
+        rec["response"]["workflow"]["name"] = json!("실행 당시 계획");
+        for (id, status) in [(RUN, "completed"), (OTHER, "needs_review")] {
+            let dir = self.run(id);
+            fs::create_dir_all(&dir).unwrap();
+            let verdict = if id == RUN { "pass" } else { "needs_revision" };
+            let exec = json!({"id":id,"status":status,"updated_at":"2026-11-01T00:01:00Z","steps":[{"node_id":"review","attempt":1,"outputs":{"answer":"결과"},"verdict":verdict,"issues":[]}],"output":{"answer":"최종"},"error":null,"snapshot":{"version":1,"generation":rec}});
+            fs::write(dir.join("execution.json"), exec.to_string()).unwrap();
+            let (name, body) = if id == RUN {
+                ("answer.md", "# 결과\n\n본문 😀")
+            } else {
+                ("review.md", "# 수정 필요")
+            };
+            fs::write(dir.join(name), body).unwrap();
+        }
+    }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let temp = std::env::temp_dir().canonicalize().unwrap();
+        let root = self.0.canonicalize().unwrap();
+        assert_eq!(root.parent(), Some(temp.as_path()));
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+fn contents(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    for item in fs::read_dir(root).unwrap() {
+        let p = item.unwrap().path();
+        if p.is_dir() {
+            files.extend(contents(&p))
+        } else {
+            files.insert(p.clone(), fs::read(p).unwrap());
+        }
+    }
+    files
+}
+#[test]
+fn all_six_queries_snapshot_relations_review_and_immutable_files() {
+    let f = Fixture::new();
+    f.populate();
+    let original = contents(&f.0);
+    let workflows = f.list("list_workflows");
+    assert_eq!(workflows["items"][0]["taskId"], TASK);
+    assert!(workflows["items"][0].get("markdown").is_none());
+    let detail = f.detail("get_workflow").unwrap();
+    let rows = detail["items"].as_array().unwrap();
+    let plan = rows.iter().find(|r| r["kind"] == "workflow").unwrap();
+    assert_eq!(plan["markdown"], "# 실제 저장 계획");
+    assert_eq!(plan["goal"], "목표");
+    assert_eq!(rows.len(), 3);
+    let runs = f.list("list_runs");
+    assert_eq!(runs["items"].as_array().unwrap().len(), 2);
+    assert!(
+        runs["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["taskId"] == TASK
+                && r.get("steps").is_none()
+                && r["title"] == "실행 당시 계획")
+    );
+    assert_eq!(
+        f.detail("get_run").unwrap()["items"][0]["steps"][0]["verdict"],
+        "pass"
+    );
+    let review = f
+        .ask(json!({"action":"get_run","taskId":TASK,"runId":OTHER}))
+        .unwrap();
+    assert_eq!(review["items"][0]["steps"][0]["verdict"], "needs_revision");
+    let list = f.list("list_artifacts");
+    assert_eq!(list["items"].as_array().unwrap().len(), 2);
+    assert!(
+        list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i.get("markdown").is_none())
+    );
+    let artifact = f.detail("get_artifact").unwrap();
+    assert_eq!(
+        artifact["items"][0]["markdown"],
+        fs::read_to_string(f.run(RUN).join("answer.md")).unwrap()
+    );
+    assert_eq!(artifact["items"][0]["runId"], RUN);
+    assert_eq!(workflows, f.list("list_workflows"));
+    assert_eq!(original, contents(&f.0));
+}
+#[test]
+fn missing_partial_malformed_legacy_and_size_limits() {
+    let f = Fixture::new();
+    assert_eq!(f.list("list_runs")["items"], json!([]));
+    assert!(!f.task().exists());
+    f.populate();
+    let t = f.task();
+    fs::remove_file(t.join("plan.md")).unwrap();
+    fs::remove_file(t.join("session.json")).unwrap();
+    let page = f.detail("get_workflow").unwrap();
+    assert!(
+        page["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["file"] == "plan.md")
+    );
+    assert!(
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|x| x["mode"] == "unknown")
+    );
+    fs::write(t.join("session.json"), r#"{"mode":"live"}"#).unwrap();
+    assert_eq!(f.list("list_workflows")["items"][0]["mode"], "live");
+    fs::write(f.run(OTHER).join("execution.json"), "broken").unwrap();
+    let page = f.list("list_runs");
+    assert_eq!(page["items"].as_array().unwrap().len(), 1);
+    assert_eq!(page["warnings"][0]["code"], "INVALID_RECORD");
+    fs::remove_file(f.run(RUN).join("answer.md")).unwrap();
+    assert_eq!(f.list("list_artifacts")["items"], json!([]));
+    assert_eq!(f.detail("get_artifact"), Err("MISSING"));
+    fs::write(f.run(RUN).join("answer.md"), vec![255u8; 4]).unwrap();
+    assert_eq!(f.detail("get_artifact"), Err("INVALID_TEXT"));
+    fs::write(t.join("plan.md"), vec![b'A'; store::LIMIT + 1]).unwrap();
+    let page = f.detail("get_workflow").unwrap();
+    assert!(
+        page["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["code"] == "SIZE_LIMIT")
+    );
+    fs::write(t.join("record.json"), "broken").unwrap();
+    let orphan = f.detail("get_run").unwrap();
+    assert_eq!(orphan["items"][0]["hasWorkflow"], false);
+    assert_eq!(orphan["items"][0]["title"], "실행 당시 계획");
+}
+#[test]
+fn reject_invalid_identifiers_and_wrong_parent() {
+    let f = Fixture::new();
+    f.populate();
+    for q in [
+        json!({"action":"list_runs","path":"outside"}),
+        json!({"action":"get_workflow","taskId":"../other"}),
+        json!({"action":"get_run","taskId":TASK,"runId":"Z:\\other"}),
+        json!({"action":"get_artifact","taskId":TASK,"runId":RUN,"name":"../answer.md"}),
+    ] {
+        assert!(f.ask(q).is_err())
+    }
+    assert_eq!(
+        f.ask(json!({"action":"get_run","taskId":OTHER,"runId":RUN})),
+        Err("MISSING")
+    );
+    let dir = f.run(RUN);
+    let mut e: Value =
+        serde_json::from_slice(&fs::read(dir.join("execution.json")).unwrap()).unwrap();
+    e["id"] = json!(OTHER);
+    fs::write(dir.join("execution.json"), e.to_string()).unwrap();
+    assert_eq!(f.detail("get_run"), Err("INVALID_RECORD"));
+}
+#[test]
+fn readers_allow_atomic_replacement_and_enforce_the_response_budget() {
+    use std::io::Read;
+    let f = Fixture::new();
+    f.populate();
+    let task = f.task();
+    let dir = Dir::anchor(&task).unwrap();
+    let mut reader = dir.file("plan.md").unwrap();
+    fs::write(task.join("new-plan.md"), "새 계획").unwrap();
+    // Windows may temporarily defer replacement while the old file is open.
+    // Exercise the same bounded retry behavior as execution/store.ts.
+    std::thread::scope(|scope| {
+        let (started, wait) = std::sync::mpsc::channel();
+        let task = &task;
+        let writer = scope.spawn(move || {
+            for attempt in 0..=8 {
+                let result = fs::rename(task.join("new-plan.md"), task.join("plan.md"));
+                if attempt == 0 {
+                    started.send(()).unwrap();
+                }
+                match result {
+                    Ok(()) => return,
+                    Err(e)
+                        if cfg!(windows)
+                            && attempt < 8
+                            && matches!(e.raw_os_error(), Some(5 | 32 | 33)) =>
+                    {
+                        std::thread::sleep(std::time::Duration::from_millis(
+                            (25 << attempt).min(500),
+                        ))
+                    }
+                    Err(e) => panic!("fixture replacement failed: {e}"),
+                }
+            }
+        });
+        wait.recv().unwrap();
+        let mut old = String::new();
+        reader.read_to_string(&mut old).unwrap();
+        assert_eq!(old, "# 실제 저장 계획");
+        drop(reader);
+        drop(dir);
+        writer.join().unwrap();
+    });
+    assert_eq!(
+        content(&Dir::anchor(&task).unwrap(), "plan.md").unwrap(),
+        "새 계획"
+    );
+    fs::write(task.join("plan.md"), vec![b'x'; store::LIMIT]).unwrap();
+    assert_eq!(f.detail("get_workflow"), Err("RESPONSE_LIMIT"));
+}
+#[test]
+fn failed_generation_keeps_the_request_without_exposing_broken_graph_edges() {
+    let f = Fixture::new();
+    f.populate();
+    let path = f.task().join("record.json");
+    let mut record: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    record["outcome"] = json!("failed");
+    record["response"]["workflow"]["edges"] = json!([{"source_node":"absent","target_node":"review","source_port":"a","target_port":"b"}]);
+    fs::write(path, record.to_string()).unwrap();
+    let list = f.list("list_workflows");
+    assert_eq!(list["items"][0]["status"], "failed");
+    assert_eq!(list["warnings"][0]["code"], "REJECTED_GRAPH");
+    let details = f.detail("get_workflow").unwrap();
+    let w = details["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["kind"] == "workflow")
+        .unwrap();
+    assert!(w["graph"].is_null());
+    assert_eq!(w["request"], "합성 요청");
+}
+#[test]
+fn refuse_redirected_task_directory() {
+    let f = Fixture::new();
+    f.populate();
+    let external = Fixture::new();
+    external.populate();
+    let link = f.task().parent().unwrap().join(OTHER);
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:WDI_LINK -Target $env:WDI_FIXTURE | Out-Null"])
+            .env("WDI_LINK", &link)
+            .env("WDI_FIXTURE", external.task())
+            .output()
+            .unwrap()
+            .status;
+        assert!(status.success());
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(external.task(), &link).unwrap();
+    let reply = f.ask(json!({"action":"get_workflow","taskId":OTHER}));
+    #[cfg(windows)]
+    fs::remove_dir(&link).unwrap();
+    #[cfg(unix)]
+    fs::remove_file(&link).unwrap();
+    assert!(reply.is_err());
+}
+
+#[test]
+fn offline_desktop_writer_and_reader_share_new_records() {
+    use std::process::Command;
+    let f = Fixture::new();
+    assert_eq!(f.list("list_workflows")["items"], json!([]));
+    let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../agent-runtime");
+    let storage = f.0.join("agent-runtime/.local/desktop-tasks");
+    let script = r#"
+      import { desktopTask } from './src/task/desktop.ts';
+      const [root, action, id] = process.argv.slice(1);
+      globalThis.fetch = () => { throw Error('network disabled for demo verification'); };
+      const options = {root,env:{}};
+      const req = action === 'plan'
+        ? {action,request:'격리된 WDI 검증 계획',mode:'demo'}
+        : {action,taskId:id,inputs:{}};
+      const r = await desktopTask(req, options);
+      process.stdout.write(JSON.stringify({taskId:r.taskId,runId:r.runId,status:r.status}));
+    "#;
+    let write = |action: &str, id: &str| {
+        let output =
+            Command::new(std::env::var_os("AGENT_NODE_PATH").unwrap_or_else(|| "node".into()))
+                .current_dir(&runtime)
+                .args(["--import", "tsx", "--input-type=module", "-e", script])
+                .arg(&storage)
+                .arg(action)
+                .arg(id)
+                .output()
+                .expect("Node 24 required");
+        assert!(
+            output.status.success(),
+            "isolated desktop runtime failed; install Runtime dependencies first"
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let plan = write("plan", "");
+    assert_eq!(plan["status"], "draft");
+    let task = plan["taskId"].as_str().unwrap();
+    assert_eq!(f.list("list_workflows")["items"][0]["taskId"], task);
+    assert_eq!(f.list("list_runs")["items"], json!([]));
+    let run = write("run", task);
+    assert_eq!(run["status"], "completed");
+    let id = run["runId"].as_str().unwrap();
+    let original = contents(&f.0);
+    assert_eq!(f.list("list_runs")["items"][0]["runId"], id);
+    assert_eq!(f.list("list_artifacts")["items"][0]["name"], "answer.md");
+    let result = f
+        .ask(json!({"action":"get_artifact","taskId":task,"runId":id,"name":"answer.md"}))
+        .unwrap();
+    assert_eq!(
+        result["items"][0]["markdown"],
+        fs::read_to_string(storage.join(task).join("runs").join(id).join("answer.md")).unwrap()
+    );
+    assert_eq!(original, contents(&f.0));
+}

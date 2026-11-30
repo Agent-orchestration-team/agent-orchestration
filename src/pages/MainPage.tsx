@@ -1,7 +1,8 @@
 import { requestRun } from "../features/agent-task/requestRun";
 import { validateRun, type RunResult } from "../features/workflow-chat/executionReply";
 import { WorkflowExecution, emptyForm, inputProblem, type ExecutionForm } from "../features/workflow-chat/WorkflowExecution";
-import { workflows } from "./workspaceDemo";
+import { desktopWorkspace } from "../features/workspace/query";
+import { workflows, type WorkspaceRoute } from "./workspaceDemo";
 import { requestPlan, type PlanMode } from "../features/agent-task/requestPlan";
 import { bridgeFailure, validatePlan, type WorkflowReply } from "../features/workflow-chat/workflowReply";
 import { useRef, useState } from "react";
@@ -13,7 +14,7 @@ import UserInputRequestForm from "../features/user-input/components/UserInputReq
 
 import ChatConversation from "../features/user-input/components/ChatConversation";
 
-export default function MainPage({ hidden = false }: { hidden?: boolean }) {
+export default function MainPage({ hidden = false, navigate, onSaved }: { hidden?: boolean; navigate?:(route:WorkspaceRoute)=>void; onSaved?:()=>void }) {
   const { state, send } = useTransmission();
 
   const [history, setHistory] = useState<ChatEntry[]>([]);
@@ -39,6 +40,7 @@ export default function MainPage({ hidden = false }: { hidden?: boolean }) {
         workflow = bridgeFailure(error);
       } finally {
         activeRequest.current = false;
+        onSaved?.();
       }
       setHistory(history => history.map(entry =>
         entry.request.requestId === request.requestId ? { ...turn, workflow } : entry));
@@ -75,6 +77,7 @@ export default function MainPage({ hidden = false }: { hidden?: boolean }) {
         result = bridgeFailure(reason);
       } finally {
         activeRequest.current = false;
+        onSaved?.();
       }
       setHistory(turns => turns.map(turn => turn.request.requestId === id && turn.workflow
         && turn.execution?.attempt?.id === attemptId
@@ -92,7 +95,20 @@ export default function MainPage({ hidden = false }: { hidden?: boolean }) {
         <h1>어떤 일을 함께 해볼까요?</h1>
         <p>업무 목적을 알려 주세요. 요청 모드를 선택하고 메시지를 전송하세요.</p>
         <div role="status" />
-      </div> : <ChatConversation entries={entries} hidden={hidden} renderExecution={renderExecution} />}
+      </div> : <ChatConversation entries={entries} hidden={hidden} renderExecution={entry=>{
+        const reply=entry.workflow;
+        const taskId=reply && "taskId" in reply ? reply.taskId : undefined;
+        const result = "execution" in entry ? entry.execution?.attempt?.result : undefined;
+        const runId = result?.runId;
+        return <>{renderExecution(entry)}{desktopWorkspace()&&navigate&&taskId&&<div className="row">
+          <button onClick={()=>navigate({page:"preview",taskId})}>저장된 계획 보기</button>
+          {runId&&<button onClick={()=>navigate({page:"run",taskId,runId})}>저장된 실행 보기</button>}
+          {runId && result?.artifacts?.map(({name}) => {
+            if (name!=="answer.md" && name!=="draft.md" && name!=="review.md") return null;
+            return <button key={name} onClick={()=>navigate({page:"artifact",taskId,runId,name})}>{name} 보기</button>;
+          })}
+        </div>}</>;
+      }} />}
       <div className="composer">
         <UserInputRequestForm onRequest={submit} sending={sending} modeControl={
           <select aria-label="요청 모드" value={mode} disabled={sending}

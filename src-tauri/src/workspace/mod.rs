@@ -1,0 +1,461 @@
+mod store;
+#[cfg(test)]
+mod tests;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, path::Path};
+use store::{Dir, Result, content};
+
+const FILES: [&str; 3] = ["answer.md", "draft.md", "review.md"];
+#[derive(Deserialize)]
+#[serde(
+    tag = "action",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum Query {
+    ListWorkflows {},
+    GetWorkflow {
+        task_id: String,
+    },
+    ListRuns {},
+    GetRun {
+        task_id: String,
+        run_id: String,
+    },
+    ListArtifacts {},
+    GetArtifact {
+        task_id: String,
+        run_id: String,
+        name: String,
+    },
+}
+impl Query {
+    fn task(&self) -> Option<&str> {
+        match self {
+            Self::GetWorkflow { task_id }
+            | Self::GetRun { task_id, .. }
+            | Self::GetArtifact { task_id, .. } => Some(task_id),
+            _ => None,
+        }
+    }
+    fn run(&self) -> Option<&str> {
+        match self {
+            Self::GetRun { run_id, .. } | Self::GetArtifact { run_id, .. } => Some(run_id),
+            _ => None,
+        }
+    }
+    fn list(&self) -> bool {
+        self.task().is_none()
+    }
+}
+fn uuid(s: &str) -> bool {
+    s.len() == 36
+        && s.as_bytes()[14] == b'4'
+        && matches!(
+            s.as_bytes()[19].to_ascii_lowercase(),
+            b'8' | b'9' | b'a' | b'b'
+        )
+        && s.bytes().enumerate().all(|(i, c)| {
+            if [8, 13, 18, 23].contains(&i) {
+                c == b'-'
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        })
+}
+fn parse<T: serde::de::DeserializeOwned>(d: &Dir, name: &str) -> Result<T> {
+    serde_json::from_str(&content(d, name)?).map_err(|_| "INVALID_RECORD")
+}
+#[derive(Deserialize)]
+struct Request {
+    request: String,
+}
+#[derive(Deserialize)]
+struct Intent {
+    goal: String,
+}
+#[derive(Deserialize, Serialize)]
+struct Node {
+    id: String,
+    name: String,
+    #[serde(rename = "type")]
+    kind: String,
+}
+#[derive(Deserialize, Serialize)]
+struct Edge {
+    source_node: String,
+    target_node: String,
+    source_port: String,
+    target_port: String,
+}
+#[derive(Deserialize, Serialize)]
+struct Graph {
+    name: String,
+    nodes: Vec<Node>,
+    edges: Vec<Edge>,
+}
+#[derive(Deserialize)]
+struct Response {
+    intent: Intent,
+    workflow: Option<Graph>,
+}
+#[derive(Deserialize)]
+struct Record {
+    request: Request,
+    response: Option<Response>,
+    outcome: String,
+    started_at: String,
+    mode: Option<String>,
+}
+#[derive(Deserialize)]
+struct Session {
+    mode: String,
+}
+#[derive(Deserialize)]
+struct Generation {
+    response: Option<Response>,
+}
+#[derive(Deserialize)]
+struct Snapshot {
+    version: u8,
+    generation: Generation,
+}
+#[derive(Deserialize, Serialize)]
+struct Step {
+    node_id: String,
+    attempt: u32,
+    outputs: BTreeMap<String, String>,
+    verdict: Option<String>,
+    issues: Vec<String>,
+}
+#[derive(Deserialize)]
+struct Run {
+    id: String,
+    status: String,
+    updated_at: String,
+    steps: Vec<Step>,
+    output: BTreeMap<String, String>,
+    error: Option<String>,
+    snapshot: Option<Snapshot>,
+}
+fn valid_graph(graph: &Graph) -> bool {
+    let ids: std::collections::HashSet<_> = graph.nodes.iter().map(|n| n.id.as_str()).collect();
+    !graph.name.is_empty()
+        && !ids.is_empty()
+        && ids.len() == graph.nodes.len()
+        && graph.nodes.len() <= 30
+        && graph.edges.len() <= 200
+        && graph.nodes.iter().all(|n| {
+            !n.id.is_empty()
+                && !n.name.is_empty()
+                && matches!(n.kind.as_str(), "input" | "work_step" | "output")
+        })
+        && graph
+            .edges
+            .iter()
+            .all(|e| ids.contains(e.source_node.as_str()) && ids.contains(e.target_node.as_str()))
+}
+fn graph(response: &Option<Response>) -> Option<&Graph> {
+    response.as_ref()?.workflow.as_ref()
+}
+fn brief(s: &str) -> String {
+    s.chars().take(180).collect()
+}
+
+#[derive(Default)]
+struct Page {
+    items: Vec<Value>,
+    warnings: Vec<Value>,
+    size: usize,
+    reads: usize,
+}
+impl Page {
+    fn add(&mut self, item: Value) -> Result<()> {
+        self.size += serde_json::to_vec(&item)
+            .map_err(|_| "INVALID_RECORD")?
+            .len();
+        if self.size > 2_000_000 {
+            return Err("RESPONSE_LIMIT");
+        }
+        self.items.push(item);
+        Ok(())
+    }
+    fn warn(&mut self, task: &str, run: Option<&str>, file: &str, code: &str) {
+        if self.warnings.len() < 64 {
+            self.warnings
+                .push(json!({"taskId":task,"runId":run,"file":file,"code":code}));
+        } else if self.warnings.len() == 64 {
+            self.warnings.push(
+                json!({"taskId":task,"runId":null,"file":"workspace","code":"WARNING_LIMIT"}),
+            );
+        }
+    }
+    fn count(&mut self) -> Result<()> {
+        self.reads += 1;
+        if self.reads > 4096 {
+            Err("ENTRY_LIMIT")
+        } else {
+            Ok(())
+        }
+    }
+}
+fn ids(dir: &Dir) -> Result<Vec<String>> {
+    let mut names = dir.names()?;
+    names.retain(|v| uuid(v));
+    names.sort();
+    Ok(names)
+}
+
+fn visit_task(root: &Dir, task: &str, q: &Query, page: &mut Page) -> Result<()> {
+    page.count()?;
+    let folder = root.dir(task)?;
+    let read_record = || {
+        let r: Record = parse(&folder, "record.json")?;
+        let flow = graph(&r.response);
+        if !matches!(
+            r.outcome.as_str(),
+            "draft" | "needs_clarification" | "failed"
+        ) || r.started_at.is_empty()
+            || r.request.request.is_empty()
+            || (r.outcome == "draft" && flow.is_none())
+            || (r.outcome == "draft" && flow.is_some_and(|g| !valid_graph(g)))
+        {
+            return Err("INVALID_RECORD");
+        }
+        Ok(r)
+    };
+    let record = match read_record() {
+        Ok(r) => Some(r),
+        Err(code) => {
+            if matches!(q, Query::GetWorkflow { .. } | Query::ListWorkflows {}) {
+                return Err(code);
+            }
+            page.warn(task, None, "record.json", code);
+            None
+        }
+    };
+    let candidate = record.as_ref().and_then(|r| graph(&r.response));
+    // A failed generation can legitimately retain its rejected candidate for diagnosis.
+    if candidate.is_some_and(|g| !valid_graph(g)) {
+        page.warn(task, None, "record.json", "REJECTED_GRAPH");
+    }
+    let flow = candidate.filter(|g| valid_graph(g));
+    let title = brief(
+        flow.map(|g| g.name.as_str())
+            .or_else(|| record.as_ref().map(|r| r.request.request.as_str()))
+            .unwrap_or(task),
+    );
+    let session = parse::<Session>(&folder, "session.json");
+    if let Err(code) = session.as_ref() {
+        page.warn(task, None, "session.json", code);
+    }
+    let mode = session
+        .ok()
+        .map(|s| s.mode)
+        .or_else(|| record.as_ref().and_then(|r| r.mode.clone()));
+    let mode = match mode.as_deref() {
+        Some("demo") => "demo",
+        Some("live") => "live",
+        _ => "unknown",
+    };
+    if let Some(record) = record
+        .as_ref()
+        .filter(|_| matches!(q, Query::ListWorkflows {} | Query::GetWorkflow { .. }))
+    {
+        let mut item = json!({"kind":"workflow","taskId":task,"title":title,"status":record.outcome,"time":record.started_at,"mode":mode});
+        if matches!(q, Query::ListWorkflows {}) {
+            return page.add(item);
+        }
+        item["request"] = json!(record.request.request);
+        item["goal"] = json!(record.response.as_ref().map(|r| &r.intent.goal));
+        item["graph"] = json!(flow);
+        match content(&folder, "plan.md") {
+            Ok(md) => item["markdown"] = json!(md),
+            Err(code) => {
+                item["markdown"] = Value::Null;
+                page.warn(task, None, "plan.md", code)
+            }
+        }
+        page.add(item)?;
+    }
+    let runs = match folder.dir("runs") {
+        Ok(d) => d,
+        Err("MISSING") if q.run().is_none() => return Ok(()),
+        Err(code) => return Err(code),
+    };
+    let run_ids = match q.run() {
+        Some(id) => vec![id.to_owned()],
+        None => ids(&runs)?,
+    };
+    for id in run_ids {
+        page.count()?;
+        let result = visit_run(&runs, task, &id, &title, mode, record.is_some(), q, page);
+        if let Err(code) = result {
+            if q.run().is_some() || matches!(code, "RESPONSE_LIMIT" | "ENTRY_LIMIT") {
+                return Err(code);
+            }
+            page.warn(task, Some(&id), "execution.json", code);
+        }
+    }
+    Ok(())
+}
+fn visit_run(
+    runs: &Dir,
+    task: &str,
+    id: &str,
+    title: &str,
+    mode: &str,
+    has_workflow: bool,
+    q: &Query,
+    page: &mut Page,
+) -> Result<()> {
+    let dir = runs.dir(id)?;
+    let run: Run = parse(&dir, "execution.json")?;
+    if run.id != id
+        || run.updated_at.is_empty()
+        || !matches!(
+            run.status.as_str(),
+            "checked" | "running" | "completed" | "needs_review" | "failed" | "cancelled"
+        )
+        || run.steps.iter().any(|s| {
+            s.node_id.is_empty()
+                || s.attempt == 0
+                || !matches!(s.verdict.as_deref(), None | Some("pass" | "needs_revision"))
+        })
+    {
+        return Err("INVALID_RECORD");
+    }
+    let snapshot = run
+        .snapshot
+        .as_ref()
+        .and_then(|s| graph(&s.generation.response));
+    if run.snapshot.as_ref().is_some_and(|s| s.version != 1)
+        || snapshot.is_some_and(|g| !valid_graph(g))
+    {
+        return Err("INVALID_RECORD");
+    }
+    let title = snapshot
+        .map(|g| brief(&g.name))
+        .unwrap_or_else(|| title.to_owned());
+    let mut artifacts = Vec::new();
+    for name in FILES {
+        let expected = match name {
+            "answer.md" => run.status == "completed",
+            "draft.md" => {
+                run.status != "completed"
+                    && run.status != "running"
+                    && run.steps.iter().any(|s| s.verdict.is_none())
+            }
+            _ => {
+                run.status != "completed"
+                    && run.status != "running"
+                    && run.steps.iter().any(|s| s.verdict.is_some())
+            }
+        };
+        let metadata = dir
+            .file(name)
+            .and_then(|f| f.metadata().map_err(|_| "UNREADABLE"));
+        match metadata {
+            Ok(m) if m.len() <= store::LIMIT as u64 => artifacts.push(name),
+            Err("MISSING") if !expected => (),
+            other => {
+                let code = other.err().unwrap_or("SIZE_LIMIT");
+                if matches!(q, Query::GetArtifact{name: requested,..} if requested == name) {
+                    return Err(code);
+                }
+                page.warn(task, Some(id), name, code);
+            }
+        }
+    }
+    let base = json!({"taskId":task,"runId":id,"title":title,"hasWorkflow":has_workflow,"status":run.status,"time":run.updated_at,"mode":mode});
+    if !matches!(q, Query::ListArtifacts {} | Query::GetArtifact { .. }) {
+        let mut row = base.clone();
+        row["kind"] = json!("run");
+        row["files"] = json!(artifacts);
+        if matches!(q, Query::GetRun { .. }) {
+            row["steps"] = json!(run.steps);
+            row["graph"] = json!(snapshot);
+            row["output"] = json!(run.output);
+            row["error"] = json!(run.error);
+        }
+        page.add(row)?;
+    }
+    if matches!(q, Query::ListArtifacts {} | Query::GetArtifact { .. }) {
+        for name in artifacts {
+            let mut row = base.clone();
+            row["kind"] = json!("artifact");
+            row["name"] = json!(name);
+            if let Query::GetArtifact { name: wanted, .. } = q {
+                if wanted != name {
+                    continue;
+                }
+                row["markdown"] = json!(content(&dir, name)?);
+            }
+            page.add(row)?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn query(project: &Path, q: Query) -> Result<Value> {
+    if q.task().is_some_and(|s| !uuid(s))
+        || q.run().is_some_and(|s| !uuid(s))
+        || matches!(&q,Query::GetArtifact{name,..} if !FILES.contains(&name.as_str()))
+    {
+        return Err("INVALID_ID");
+    }
+    let mut page = Page::default();
+    let read = (|| {
+        let anchor = Dir::anchor(project)?;
+        let runtime = anchor.dir("agent-runtime")?;
+        let local = runtime.dir(".local")?;
+        let root = local.dir("desktop-tasks")?;
+        let tasks = match q.task() {
+            Some(id) => vec![id.to_owned()],
+            None => ids(&root)?,
+        };
+        for task in tasks {
+            if let Err(code) = visit_task(&root, &task, &q, &mut page) {
+                if !q.list() || matches!(code, "RESPONSE_LIMIT" | "ENTRY_LIMIT") {
+                    return Err(code);
+                }
+                page.warn(&task, None, "record.json", code);
+            }
+        }
+        Ok(())
+    })();
+    if let Err(code) = read {
+        if !(code == "MISSING" && q.list()) {
+            return Err(code);
+        }
+    }
+    if !q.list() && page.items.is_empty() {
+        return Err("MISSING");
+    }
+    page.items
+        .sort_by(|a, b| b["time"].as_str().cmp(&a["time"].as_str()));
+    let reply = json!({"items":page.items,"warnings":page.warnings});
+    if serde_json::to_vec(&reply)
+        .map_err(|_| "INVALID_RECORD")?
+        .len()
+        > store::LIMIT
+    {
+        return Err("RESPONSE_LIMIT");
+    }
+    Ok(reply)
+}
+#[tauri::command]
+pub async fn workspace_query(request: Query) -> Result<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        query(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .ok_or("ROOT")?,
+            request,
+        )
+    })
+    .await
+    .map_err(|_| "QUERY_FAILED")?
+}

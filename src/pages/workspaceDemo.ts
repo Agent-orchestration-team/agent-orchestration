@@ -18,6 +18,9 @@ export const artifacts = [
 ] as const;
 
 export type WorkspaceRoute =
+  | { page: "preview"; taskId: string }
+  | { page: "run"; taskId: string; runId: string }
+  | { page: "artifact"; taskId: string; runId: string; name: import("../features/workspace/query").FileName }
   | { page: "home" | "workflows" | "runs" | "artifacts" | "settings" }
   | { page: "preview"; workflow: number }
   | { page: "run" | "review"; run: number }

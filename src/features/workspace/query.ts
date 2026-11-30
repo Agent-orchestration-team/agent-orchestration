@@ -1,0 +1,81 @@
+import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
+import { object, taskIdPattern } from "../workflow-chat/workflowReply";
+
+export const desktopWorkspace = () => "__TAURI_INTERNALS__" in window;
+export type FileName = "answer.md" | "draft.md" | "review.md";
+export type Query =
+  | { action: "list_workflows" | "list_runs" | "list_artifacts" }
+  | { action: "get_workflow"; taskId: string }
+  | { action: "get_run"; taskId: string; runId: string }
+  | { action: "get_artifact"; taskId: string; runId: string; name: FileName };
+export type Graph = {
+  name: string; nodes: { id: string; name: string; type: string }[];
+  edges: { source_node: string; target_node: string; source_port: string; target_port: string }[]
+};
+type Step = { node_id: string; attempt: number; outputs: Record<string, string>; issues: string[]; verdict: null | string };
+type Summary = { taskId: string; title: string; time: string; status: string; mode: "live" | "demo" | "unknown" };
+export type Workflow = Summary & { kind: "workflow"; request?: string; goal?: string | null; graph?: Graph | null; markdown?: string | null };
+export type Run = Summary & { kind: "run"; runId: string; hasWorkflow: boolean; files: FileName[]; steps?: Step[]; output?: Record<string, string>; graph?: Graph | null; error?: string | null };
+export type Artifact = Summary & { kind: "artifact"; runId: string; name: FileName; markdown?: string };
+type Item = Workflow | Run | Artifact;
+type Warning = { code: string; taskId: string; runId: string | null; file: string };
+type Page = { items: Item[]; warnings: Warning[] };
+const string = (v: unknown): v is string => typeof v === "string";
+const id = (v: unknown): v is string => string(v) && taskIdPattern.test(v);
+const filename = (v: unknown): v is FileName => v === "answer.md" || v === "draft.md" || v === "review.md";
+const nullable = (v: unknown) => v === null || string(v);
+const mapping = (v: unknown) => object(v) && !Array.isArray(v) && Object.values(v).every(string);
+function graph(v: unknown) {
+  if (object(v) && Array.isArray(v.nodes) && Array.isArray(v.edges)) {
+    const ids = new Set(v.nodes.map(n => object(n) ? n.id : null));
+    if (ids.size !== v.nodes.length || v.edges.some(e => !object(e) || !ids.has(e.source_node) || !ids.has(e.target_node))) return false;
+  }
+  return v === null || (object(v) && string(v.name) && Array.isArray(v.nodes) && v.nodes.every(n => object(n) && string(n.id) && string(n.name) && ["input", "work_step", "output"].includes(String(n.type)))
+    && Array.isArray(v.edges) && v.edges.every(e => object(e) && [e.source_node, e.target_node, e.source_port, e.target_port].every(string)));
+}
+function step(v: unknown) {
+  return object(v) && string(v.node_id) && typeof v.attempt === "number" && Number.isInteger(v.attempt) && v.attempt > 0
+    && mapping(v.outputs) && Array.isArray(v.issues) && v.issues.every(string) && (v.verdict === null || v.verdict === "pass" || v.verdict === "needs_revision");
+}
+function item(v: unknown, q: Query): v is Item {
+  if (!object(v) || !id(v.taskId) || !string(v.title) || !string(v.time) || !string(v.status) || !["demo", "live", "unknown"].includes(String(v.mode))) return false;
+  if ("taskId" in q && v.taskId !== q.taskId) return false;
+  if (v.kind === "workflow") return ["list_workflows", "get_workflow"].includes(q.action) && ["draft", "failed", "needs_clarification"].includes(v.status)
+    && (q.action !== "get_workflow" || (string(v.request) && nullable(v.goal) && nullable(v.markdown) && graph(v.graph)));
+  if (!id(v.runId) || ("runId" in q && v.runId !== q.runId) || !["checked", "completed", "running", "needs_review", "failed", "cancelled"].includes(v.status)) return false;
+  if (v.kind === "artifact") return ["list_artifacts", "get_artifact"].includes(q.action) && filename(v.name)
+    && (q.action !== "get_artifact" || (v.name === q.name && string(v.markdown)));
+  return v.kind === "run" && typeof v.hasWorkflow === "boolean" && ["get_workflow", "list_runs", "get_run"].includes(q.action) && Array.isArray(v.files) && v.files.every(filename)
+    && (q.action !== "get_run" || (Array.isArray(v.steps) && v.steps.every(step) && graph(v.graph) && mapping(v.output) && nullable(v.error)));
+}
+export function decode(value: unknown, q: Query): Page {
+  if (!object(value) || !Array.isArray(value.items) || !value.items.every(v => item(v, q)) || !Array.isArray(value.warnings)
+    || !value.warnings.every(w => object(w) && id(w.taskId) && (w.runId === null || id(w.runId)) && string(w.file) && string(w.code))) throw Error("INVALID_RESPONSE");
+  if (q.action === "get_workflow" ? value.items.filter(v => v.kind === "workflow").length !== 1 :
+    "taskId" in q && value.items.length !== 1) throw Error("INVALID_RESPONSE");
+  return { items: value.items, warnings: value.warnings };
+}
+type State = { key: string; page?: Page; error?: string };
+export function useWorkspace(query: Query | null, revision: number) {
+  const key = JSON.stringify(query);
+  const token = revision + " " + key;
+  const [state, setState] = useState<State>({ key: "" });
+  useEffect(() => {
+    if (key === "null") return;
+    let active = true;
+    const request = JSON.parse(key) as Query;
+    const load = async () => {
+      try {
+        const page = decode(await invoke("workspace_query", { request }), request);
+        if (active) setState({ key: token, page });
+      } catch (error) {
+        const code = typeof error === "string" ? error : error instanceof Error ? error.message : "";
+        if (active) setState({ key: token, error: ["MISSING", "SIZE_LIMIT", "ENTRY_LIMIT", "RESPONSE_LIMIT", "INVALID_RECORD", "INVALID_RESPONSE", "UNSAFE_ENTRY", "UNREADABLE", "INVALID_TEXT", "INVALID_ID"].includes(code) ? code : "QUERY_FAILED" });
+      }
+    };
+    void load();
+    return () => { active = false };
+  }, [key, token]);
+  return state.key === token ? state : { key: token };
+}
