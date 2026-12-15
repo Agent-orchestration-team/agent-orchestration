@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { validateCoreResponse } from "../src/features/user-input/validateCoreResponse";
+import { validateCoreResponse } from "../src/domain/coreResponse";
 
 const request = { requestId: "local-id", rawText: "한글" };
 const received = { requestId: request.requestId, status: "received", receivedText: request.rawText };

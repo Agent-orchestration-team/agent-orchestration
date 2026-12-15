@@ -1,0 +1,229 @@
+import { useEffect, useMemo } from "react";
+import {
+  ReactFlow,
+  Handle,
+  Position,
+  MarkerType,
+  Controls,
+  type NodeProps,
+  type Node,
+  type NodeChange,
+  applyNodeChanges,
+  useUpdateNodeInternals,
+} from "@xyflow/react";
+import { GripVertical, FileInput, Sparkles, FileOutput, ShieldCheck } from "lucide-react";
+import { Status } from "./ui";
+import type { Graph as Plan, GraphNode } from "../domain/workspace";
+import type { Positions } from "../app/store";
+
+type PortPlacement = { id: string; position: Position };
+type StepData = {
+  node: GraphNode;
+  status?: string;
+  index: number;
+  inputs: PortPlacement[];
+  outputs: PortPlacement[];
+};
+
+/** Folded left-to-right layout in bands of three columns, as in the prototype canvas. */
+export function defaultPositions(graph: Plan): Positions {
+  const levels = new Map<string, number>();
+  for (let pass = 0; pass < graph.nodes.length; pass++)
+    for (const node of graph.nodes) {
+      const previous = graph.edges.filter(edge => edge.target_node === node.id);
+      if (!previous.length) levels.set(node.id, 0);
+      else if (previous.every(edge => levels.has(edge.source_node)))
+        levels.set(node.id, Math.min(graph.nodes.length, Math.max(...previous.map(edge => levels.get(edge.source_node)!)) + 1));
+    }
+  const positions: Positions = {};
+  const counts = new Map<number, number>();
+  for (const node of graph.nodes) {
+    const level = levels.get(node.id) ?? 0;
+    const row = counts.get(level) ?? 0;
+    const band = Math.floor(level / 3);
+    const column = band % 2 === 0 ? level % 3 : 2 - (level % 3);
+    positions[node.id] = { x: column * 235 + 30, y: band * 345 + row * 160 + 25 };
+    counts.set(level, row + 1);
+  }
+  return positions;
+}
+
+/** Work Step numbers count work steps only; Input and Output keep their role names. */
+export function stepLabel(graph: Plan, node: GraphNode) {
+  if (node.type !== "work_step") return node.type.toUpperCase();
+  const index = graph.nodes.filter(item => item.type === "work_step").indexOf(node) + 1;
+  return `${node.task?.kind === "final_review" ? "REVIEW" : "WORK STEP"} ${String(index).padStart(2, "0")}`;
+}
+
+export function nodeSummary(node: GraphNode) {
+  return node.task?.purpose ?? (node.type === "input" ? "업무 요청과 실행 자료" : node.type === "output" ? "검토된 결과물 전달" : "");
+}
+
+function portNames(graph: Plan, node: GraphNode, type: "input" | "output") {
+  const declared = (type === "input" ? node.input_ports : node.output_ports)?.map(port => port.name) ?? [];
+  const linked = graph.edges
+    .filter(edge => (type === "input" ? edge.target_node : edge.source_node) === node.id)
+    .map(edge => (type === "input" ? edge.target_port : edge.source_port));
+  return [...new Set([...declared, ...linked])];
+}
+
+function Step({ id, data, selected }: NodeProps<Node<StepData>>) {
+  const updateNodeInternals = useUpdateNodeInternals();
+  const portLayout = [...data.inputs, ...data.outputs].map(port => `${port.id}:${port.position}`).join("|");
+  useEffect(() => {
+    updateNodeInternals(id);
+  }, [id, portLayout, updateNodeInternals]);
+  const review = data.node.task?.kind === "final_review";
+  const Icon = data.node.type === "input" ? FileInput : data.node.type === "output" ? FileOutput : review ? ShieldCheck : Sparkles;
+  function handles(ports: PortPlacement[], type: "source" | "target") {
+    return ports.map(port => {
+      const sameSide = [...data.inputs, ...data.outputs].filter(other => other.position === port.position);
+      const offset = `${((sameSide.indexOf(port) + 1) / (sameSide.length + 1)) * 100}%`;
+      return <Handle key={`${type}:${port.id}`} id={port.id} type={type} position={port.position} style={{ top: offset }} />;
+    });
+  }
+  return (
+    <div className={`graph-step ${data.node.type} ${selected ? "selected" : ""}`}>
+      <div className="step-head">
+        <Icon size={15} />
+        <span>{data.index ? `${review ? "REVIEW" : "WORK STEP"} ${String(data.index).padStart(2, "0")}` : data.node.type.toUpperCase()}</span>
+        <GripVertical size={13} />
+      </div>
+      <div className="step-body">
+        <strong>{data.node.name}</strong>
+        <p>{nodeSummary(data.node)}</p>
+        {data.status && <Status value={data.status} />}
+      </div>
+      {handles(data.inputs, "target")}
+      {handles(data.outputs, "source")}
+    </div>
+  );
+}
+const nodeTypes = { step: Step };
+
+export function Graph({
+  graph,
+  positions,
+  statuses = {},
+  running = false,
+  selected,
+  onSelect,
+  onMove,
+  list = false,
+}: {
+  graph: Plan;
+  positions: Positions;
+  statuses?: Record<string, string>;
+  running?: boolean;
+  selected?: string;
+  onSelect(id?: string): void;
+  onMove?(positions: Positions): void;
+  list?: boolean;
+}) {
+  const nodes = useMemo(() => {
+    let work = 0;
+    return graph.nodes.map(node => {
+      const position = positions[node.id] ?? { x: 100, y: 100 };
+      // Face the connected column. Equal-column branches route along the right side,
+      // leaving intermediate cards clear in the folded default layout.
+      function ports(type: "input" | "output"): PortPlacement[] {
+        return portNames(graph, node, type).map(port => {
+          const neighbours = graph.edges
+            .filter(edge =>
+              type === "input"
+                ? edge.target_node === node.id && edge.target_port === port
+                : edge.source_node === node.id && edge.source_port === port,
+            )
+            .map(edge => positions[type === "input" ? edge.source_node : edge.target_node])
+            .filter(point => !!point);
+          if (!neighbours.length) return { id: port, position: type === "input" ? Position.Left : Position.Right };
+          const dx = neighbours.reduce((sum, point) => sum + point.x - position.x, 0) / neighbours.length;
+          return { id: port, position: dx <= -188 ? Position.Left : Position.Right };
+        });
+      }
+      return {
+        id: node.id,
+        type: "step",
+        position,
+        selected: selected === node.id,
+        data: {
+          node,
+          index: node.type === "work_step" ? ++work : 0,
+          status: statuses[node.id],
+          inputs: ports("input"),
+          outputs: ports("output"),
+        },
+      };
+    });
+  }, [graph, positions, statuses, selected]);
+  if (list)
+    return (
+      <div className="step-list">
+        {graph.nodes.map((node, i) => (
+          <button key={node.id} className={`list-step ${selected === node.id ? "active" : ""}`} onClick={() => onSelect(node.id)}>
+            <span className="step-index">{String(i + 1).padStart(2, "0")}</span>
+            <div>
+              <strong>{node.name}</strong>
+              <p>{nodeSummary(node) || stepLabel(graph, node)}</p>
+            </div>
+            {statuses[node.id] && <Status value={statuses[node.id]} />}
+          </button>
+        ))}
+      </div>
+    );
+  const change = (changes: NodeChange[]) => {
+    if (!onMove) return;
+    const moved = applyNodeChanges(changes, nodes);
+    const next = { ...positions };
+    for (const node of moved) next[node.id] = node.position;
+    if (changes.some(item => item.type === "position")) onMove(next);
+  };
+  return (
+    <ReactFlow
+      nodes={nodes}
+      edges={graph.edges.map((edge, index) => {
+        const id = `${edge.source_node}:${edge.source_port}>${edge.target_node}:${edge.target_port}:${index}`;
+        const isSelected = selected === `edge:${id}`;
+        const color = isSelected ? "#7350a6" : "#aaa39a";
+        const sourceSide = nodes.find(node => node.id === edge.source_node)?.data.outputs.find(port => port.id === edge.source_port)?.position;
+        const targetSide = nodes.find(node => node.id === edge.target_node)?.data.inputs.find(port => port.id === edge.target_port)?.position;
+        // Same-side ports need an outside lane to clear other cards in that column.
+        const sameSide = sourceSide !== undefined && sourceSide === targetSide;
+        return {
+          id,
+          source: edge.source_node,
+          sourceHandle: edge.source_port,
+          target: edge.target_node,
+          targetHandle: edge.target_port,
+          type: sameSide ? "smoothstep" : "default",
+          pathOptions: sameSide ? { borderRadius: 16, offset: 28 } : { curvature: 0.25 },
+          animated: running,
+          selected: isSelected,
+          markerEnd: { type: MarkerType.ArrowClosed, color, width: 22, height: 22, markerUnits: "userSpaceOnUse" },
+          style: {
+            stroke: color,
+            strokeWidth: isSelected ? 2.25 : 1.75,
+            strokeLinecap: "round",
+            strokeLinejoin: "round",
+            vectorEffect: "non-scaling-stroke",
+          },
+        };
+      })}
+      nodeTypes={nodeTypes}
+      fitView
+      fitViewOptions={{ padding: 0.15, maxZoom: 0.88 }}
+      minZoom={0.2}
+      maxZoom={1.6}
+      nodesDraggable={Boolean(onMove)}
+      nodesConnectable={false}
+      onNodesChange={change}
+      onNodeClick={(_event, node) => onSelect(node.id)}
+      onPaneClick={() => onSelect(undefined)}
+      onEdgeClick={(_event, edge) => onSelect(`edge:${edge.id}`)}
+      deleteKeyCode={null}
+      proOptions={{ hideAttribution: true }}
+    >
+      <Controls showInteractive={false} />
+    </ReactFlow>
+  );
+}

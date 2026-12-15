@@ -1,72 +1,12 @@
-import { act, renderHook } from "@testing-library/react";
-import type { FormEvent } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useUserInput } from "../src/features/user-input/hooks/useUserInput";
-import { isValidUserInput } from "../src/features/user-input/isValidUserInput";
-import { createUserInputRequest, type UserInputRequest } from "../src/features/user-input/userInputRequest";
+import { isValidUserInput } from "../src/domain/userInput";
+import { createUserInputRequest } from "../src/domain/userInputRequest";
 
 const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const first = "00000000-0000-4000-8000-000000000001";
 const second = "00000000-0000-4000-8000-000000000002";
 afterEach(() => vi.restoreAllMocks());
 
-function setupHook() {
-  const requests: UserInputRequest[] = [];
-  const { result } = renderHook(() => useUserInput(text => {
-    const request = createUserInputRequest(text);
-    if (request) requests.push(request);
-  }));
-  const edit = (text: string) => act(() => result.current.setValue(text));
-  const submit = () => act(() => result.current.handleSubmit({ preventDefault() {} } as FormEvent<HTMLFormElement>));
-  return { result, requests, edit, submit };
-}
-
-describe("D-000 입력 상태", () => {
-  it("DT-001 빈 초기값", () => expect(setupHook().result.current.value).toBe(""));
-  it.each([
-    ["DT-002 한글 입력", "한글"],
-    ["DT-003 영문·숫자 입력", "abc123"],
-    ["DT-004 기존 값 수정", "수정된 값"],
-    ["DT-005 전체 삭제", ""],
-  ])("%s", (_, text) => {
-    const { result, edit } = setupHook();
-    edit("이전 값");
-    edit(text);
-    expect(result.current.value).toBe(text);
-    expect(result.current.isValid).toBe(text !== "");
-  });
-});
-
-describe("D-001 스냅샷", () => {
-  it("DT-006 A 제출", () => {
-    const { edit, submit, requests } = setupHook();
-    edit("A");
-    submit();
-    expect(requests[0].rawText).toBe("A");
-  });
-  it("DT-007 A 제출 후 B 편집", () => {
-    const { edit, submit, requests } = setupHook();
-    edit("A");
-    submit();
-    edit("B");
-    expect(requests.map(r => r.rawText)).toEqual(["A"]);
-  });
-  it("DT-008 A와 B 연속 제출", () => {
-    const { edit, submit, requests } = setupHook();
-    edit("A");
-    submit();
-    edit("B");
-    submit();
-    expect(requests.map(r => r.rawText)).toEqual(["A", "B"]);
-  });
-  it("DT-009 제출 직전 수정", () => {
-    const { edit, submit, requests } = setupHook();
-    edit("초안");
-    edit("최종");
-    submit();
-    expect(requests[0].rawText).toBe("최종");
-  });
-});
 
 describe("D-002 원문", () => {
   it.each([

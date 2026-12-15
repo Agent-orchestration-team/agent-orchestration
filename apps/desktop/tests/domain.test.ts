@@ -1,0 +1,138 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { validatePlan } from "../src/domain/plan";
+import { inputProblem, validateRun } from "../src/domain/run";
+import { decode } from "../src/domain/workspace";
+import { composeRequest, readTextFiles } from "../src/domain/attachments";
+import { pathOf, routeOf } from "../src/app/routes";
+import { requestProblem } from "../src/app/store";
+import { defaultPositions, stepLabel } from "../src/components/Graph";
+import { nodeStatuses } from "../src/features/Run";
+import { planInputs } from "../src/features/Workflow";
+import fixture from "../src/platform/browserDemo.fixture.json";
+import type { Graph } from "../src/domain/workspace";
+
+const taskId = "11111111-aaaa-4aaa-8aaa-111111111111";
+const runId = "33333333-aaaa-4aaa-8aaa-333333333333";
+const folder = "/tasks/" + taskId + "/runs/" + runId + "/";
+const draft = { taskId, mode: "demo", status: "draft", inputs: [], markdown: "# 계획\n\n1. 조사" };
+const completed = {
+  status: "completed", mode: "demo", taskId, runId, markdown: "## 답변\n\n- 결과", draft: null, review: null, error: null,
+  issues: [], artifacts: [{ name: "answer.md", path: folder + "answer.md" }], recordPath: folder + "execution.json",
+};
+const graph = fixture.graph as Graph;
+afterEach(() => vi.restoreAllMocks());
+
+describe("plan replies", () => {
+  it("shows only trusted diagnostic labels when graph validation is exhausted", () => {
+    const result = validatePlan({ status: "failed", error: "VALIDATION_FAILED",
+      validationCodes: ["INVALID_PREREQUISITE", "BOUNDARY_COUNT", "private test value"], message: "private test value" }, "live");
+    expect(result).toMatchObject({ kind: "failed", message: expect.stringContaining("입력 선행 조건 참조") });
+    expect(JSON.stringify(result)).not.toMatch(/private test value|Provider 설정/);
+  });
+  it("classifies Provider and Runtime failures without exposing untrusted messages", () => {
+    for (const error of ["CONFIG_INVALID", "HTTP_401", "RUNTIME_TIMEOUT"]) {
+      const reply = validatePlan({ status: "failed", error, message: "private test value" }, "live");
+      expect(reply).toMatchObject({ kind: "failed", message: expect.stringContaining(error) });
+      expect(JSON.stringify(reply)).not.toContain("private test value");
+    }
+  });
+  it.each([null, [], "json", { ...draft, markdown: "  " }, { ...draft, taskId: undefined },
+    { ...draft, mode: "live" }, { ...draft, status: "completed" }, { ...draft, requestId: "unrelated" },
+    { ...draft, inputs: [{ required: "yes" }] }, { status: "failed", error: 3 },
+  ])("rejects an invalid plan envelope %#", value => {
+    expect(validatePlan(value, "demo")).toMatchObject({ kind: "failed", message: expect.stringContaining("형식") });
+  });
+  it("keeps input metadata and readiness blockers", () => {
+    const reply = validatePlan({ ...draft, inputs: [{ name: "notes", description: "회의록", required: true }], blockers: ["TOOLS_NOT_SUPPORTED"] }, "demo");
+    expect(reply).toEqual({ kind: "generated", taskId, markdown: draft.markdown, blockers: ["TOOLS_NOT_SUPPORTED"],
+      inputs: [{ name: "notes", description: "회의록", required: true, type: "text" }] });
+  });
+});
+
+describe("run replies", () => {
+  it("recognizes actual blocked readiness and sanitizes CLI/provider failures", () => {
+    const failed = { ...completed, status: "failed", error: "MISSING_INPUT", markdown: "", artifacts: [],
+      issues: [{ code: "MISSING_INPUT", node_id: "input", detail: "private value" }] };
+    expect(validateRun(failed, taskId, "demo")).toMatchObject({ kind: "blocked" });
+    const error = validateRun({ ...failed, error: "API_HTTP_401", issues: [], message: "private value" }, taskId, "demo");
+    expect(error.message).toContain("401");
+    expect(JSON.stringify(error)).not.toContain("private value");
+    expect(validateRun({ status: "failed", error: "RUNTIME_TIMEOUT" }, taskId, "demo").message).toContain("제한 시간");
+  });
+  it("accepts legacy replies without artifact metadata", () => {
+    const { artifacts, ...legacy } = completed;
+    expect(artifacts).toHaveLength(1);
+    expect(validateRun(legacy, taskId, "demo")).toMatchObject({ kind: "completed", recordPath: legacy.recordPath, artifacts: [] });
+  });
+  it("rejects a reply for another plan or mode", () => {
+    expect(validateRun(completed, runId, "demo").kind).toBe("failed");
+    expect(validateRun(completed, taskId, "live").message).toContain("일치하지");
+  });
+  it("orders input problems the way a person fixes them", () => {
+    const fields = [{ name: "notes", description: "회의록", required: true, type: "text" }];
+    expect(inputProblem(fields, ["TOOLS_NOT_SUPPORTED"], {})).toContain("도구");
+    expect(inputProblem(fields, [], {})).toContain("필수 자료");
+    expect(inputProblem(fields, [], { notes: "x".repeat(20001) })).toContain("20,000자");
+    expect(inputProblem(fields, [], { notes: "내용" })).toBe("");
+    expect(inputProblem([{ ...fields[0], type: "file_ref" }], [], {})).toContain("자료형");
+  });
+});
+
+describe("workspace query", () => {
+  const plan = { kind: "workflow", taskId, title: "계획 이름", mode: "demo", status: "draft", time: "2026-11-30T01:00:00Z" };
+  const run = { ...plan, kind: "run", hasWorkflow: true, runId, status: "completed", files: ["answer.md"] };
+  const artifact = { ...run, kind: "artifact", name: "answer.md" };
+  const page = (...items: unknown[]) => ({ items, warnings: [] });
+  it("rejects mismatched identities, malformed details and bad graph references", () => {
+    const q = { action: "get_artifact", taskId, runId, name: "answer.md" } as const;
+    for (const payload of [null, page(), page({ ...artifact, markdown: 1 }), page({ ...artifact, markdown: "ok", taskId: runId }),
+      page({ ...artifact, markdown: "ok", name: "draft.md" }), { items: [], warnings: [null] }])
+      expect(() => decode(payload, q)).toThrow();
+    expect(() => decode(page({ ...plan, goal: null, markdown: null, request: "x", graph: { name: "x", nodes: [], edges: [{ source_node: "x" }] } }),
+      { action: "get_workflow", taskId })).toThrow();
+  });
+  it("accepts node details from the current query and the older id/name/type shape", () => {
+    const detail = { ...plan, goal: null, markdown: null, request: "x" };
+    expect(decode(page({ ...detail, graph }), { action: "get_workflow", taskId }).items).toHaveLength(1);
+    const legacy = { ...graph, nodes: graph.nodes.map(({ id, name, type }) => ({ id, name, type })) };
+    expect(decode(page({ ...detail, graph: legacy }), { action: "get_workflow", taskId }).items).toHaveLength(1);
+    const badTask = { ...graph, nodes: graph.nodes.map(node => ({ ...node, task: { purpose: 3 } })) };
+    expect(() => decode(page({ ...detail, graph: badTask }), { action: "get_workflow", taskId })).toThrow();
+  });
+});
+
+describe("app helpers", () => {
+  it("round-trips routes and falls back to Home for unknown paths", () => {
+    for (const route of [{ screen: "home" }, { screen: "workflow", taskId }, { screen: "run", taskId, runId }, { screen: "settings" }] as const)
+      expect(routeOf(pathOf(route))).toEqual(route);
+    expect(routeOf("/workflows/not-an-id")).toEqual({ screen: "home" });
+    expect(routeOf("/runs/" + taskId)).toEqual({ screen: "home" });
+  });
+  it("limits the composed request, attachments included", async () => {
+    expect(requestProblem("  ")).toContain("입력");
+    expect(requestProblem("가".repeat(20000))).toBe("");
+    const files = [new File(["회의 내용"], "notes.md"), new File(["x"], "image.png"), new File(["a\u0000b"], "binary.txt")];
+    const { accepted, rejected } = await readTextFiles(files);
+    expect(accepted.map(file => file.name)).toEqual(["notes.md"]);
+    expect(rejected).toEqual(["image.png", "binary.txt"]);
+    expect(composeRequest(" 정리해줘 ", accepted)).toBe("정리해줘\n\n[첨부 자료: notes.md]\n회의 내용");
+    expect(requestProblem("가".repeat(19990), accepted)).toContain("첨부");
+  });
+  it("lays out the Runtime demo graph and derives node states from saved steps", () => {
+    const positions = defaultPositions(graph);
+    expect(Object.keys(positions)).toEqual(graph.nodes.map(node => node.id));
+    expect(new Set(Object.values(positions).map(point => `${point.x},${point.y}`)).size).toBe(graph.nodes.length);
+    expect(graph.nodes.map(node => stepLabel(graph, node))).toEqual(
+      ["INPUT", "WORK STEP 01", "WORK STEP 02", "WORK STEP 03", "WORK STEP 04", "REVIEW 05", "OUTPUT"]);
+    const steps = fixture.steps.slice(0, 2);
+    const statuses = nodeStatuses(graph, { status: "failed" }, [...steps, { ...steps[1], attempt: 2, verdict: "needs_revision" }]);
+    expect(statuses).toMatchObject({ input: "completed", summarize: "completed", compare: "needs_revision", write: "pending", output: "pending" });
+    expect(nodeStatuses(graph, { status: "completed" }, fixture.steps).output).toBe("completed");
+  });
+  it("asks only for inputs other than the request itself", () => {
+    expect(planInputs(graph)).toEqual([]);
+    const withNotes = { ...graph, nodes: graph.nodes.map(node => node.type === "input"
+      ? { ...node, output_ports: [...(node.output_ports ?? []), { name: "notes", description: "회의록", required: false, type: "text" }] } : node) };
+    expect(planInputs(withNotes)).toEqual([{ name: "notes", description: "회의록", required: false, type: "text" }]);
+  });
+});

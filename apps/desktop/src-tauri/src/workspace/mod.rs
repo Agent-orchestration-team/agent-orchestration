@@ -77,11 +77,37 @@ struct Intent {
     goal: String,
 }
 #[derive(Deserialize, Serialize)]
+struct Port {
+    name: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    required: bool,
+    #[serde(rename = "type", default)]
+    kind: String,
+}
+/// The read-only details the preview inspector shows. Other task fields stay on disk.
+#[derive(Deserialize, Serialize)]
+struct Task {
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    purpose: String,
+    #[serde(default)]
+    instructions: String,
+}
+#[derive(Deserialize, Serialize)]
 struct Node {
     id: String,
     name: String,
     #[serde(rename = "type")]
     kind: String,
+    #[serde(default)]
+    input_ports: Vec<Port>,
+    #[serde(default)]
+    output_ports: Vec<Port>,
+    #[serde(default)]
+    task: Option<Task>,
 }
 #[derive(Deserialize, Serialize)]
 struct Edge {

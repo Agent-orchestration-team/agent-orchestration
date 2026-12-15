@@ -1,4 +1,6 @@
 mod agent_task;
+#[cfg(target_os = "macos")]
+mod macos_chrome;
 mod reception;
 mod workspace;
 
@@ -20,6 +22,23 @@ pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     register_commands(tauri::Builder::default())
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .setup(|_app| {
+            // macOS keeps AppKit's traffic lights, re-centred in the web titlebar.
+            #[cfg(target_os = "macos")]
+            {
+                use tauri::Manager;
+                if let Some(window) = _app.get_webview_window("main") {
+                    macos_chrome::install(&window)?;
+                }
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Exit = _event {
+                macos_chrome::uninstall();
+            }
+        });
 }

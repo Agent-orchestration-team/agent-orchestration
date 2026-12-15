@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { isValidUserInput } from "../src/features/user-input/isValidUserInput";
+import { isValidUserInput } from "../src/domain/userInput";
 
 it.each(["", "😀!!!", "1️⃣", "1\u20e3", "ℹ️", "\u0301"])("거부하는 입력 %j", (text) => {
   expect(isValidUserInput(text)).toBe(false);

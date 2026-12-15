@@ -1,10 +1,14 @@
-import React from "react";
-import ReactDOM from "react-dom/client";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
 import App from "./app/App";
-import "./styles/global.css";
+import "@xyflow/react/dist/style.css";
+import "./styles.css";
+import { isDesktop, usesNativeMacTitlebar } from "./platform/desktop";
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
+document.documentElement.classList.toggle("native-app", isDesktop());
+document.documentElement.classList.toggle("native-mac", usesNativeMacTitlebar());
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
     <App />
-  </React.StrictMode>,
+  </StrictMode>,
 );

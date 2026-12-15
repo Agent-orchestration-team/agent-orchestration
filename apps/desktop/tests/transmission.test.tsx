@@ -1,11 +1,10 @@
-import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { useTransmission } from "../src/features/user-input/hooks/useTransmission";
-import { createUserInputRequest } from "../src/features/user-input/userInputRequest";
-import MainPage from "../src/pages/MainPage";
+import { useTransmission } from "../src/domain/useTransmission";
+import { createUserInputRequest } from "../src/domain/userInputRequest";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => true }));
 const ipc = vi.mocked(invoke);
 const request = createUserInputRequest("  e\u0301\r\n한글 😀  ")!;
 const received = { status: "received", requestId: request.requestId, receivedText: request.rawText };
@@ -101,28 +100,6 @@ it.each(["resolve", "reject"] as const)("MT-T203-02 MT-T204-02 이전 요청의 
   expect(result.current.state.status).toBe("received");
 });
 
-it.each(["received", "rejected", "error", "unconfirmed"])("MT-T204-01 %s 종료 후 버튼 복구 및 새 ID 발급", async end => {
-  const reply = deferred();
-  ipc.mockReturnValueOnce(reply.promise).mockReturnValueOnce(deferred().promise);
-  render(<MainPage />);
-  fireEvent.change(screen.getByRole("combobox", { name: "요청 모드" }), { target: { value: "core" } });
-  const input = screen.getByRole<HTMLTextAreaElement>("textbox");
-  const button = screen.getByRole("button", { name: "전송" });
-  fireEvent.change(input, { target: { value: "A" } });
-  fireEvent.click(button);
-  expect(button).toBeDisabled();
-  fireEvent.change(input, { target: { value: "B" } });
-  fireEvent.submit(input.form!);
-  expect(ipc).toHaveBeenCalledTimes(1);
-  if (end === "unconfirmed") act(() => vi.advanceTimersByTime(10000));
-  else if (end === "error") await act(async () => reply.reject("failed"));
-  else await act(async () => reply.resolve(end === "received" ? received : rejected));
-  expect(button).toBeEnabled();
-  fireEvent.click(button);
-  const args = ipc.mock.calls.map(([, args]) => args as { request: typeof request });
-  expect(args.map(arg => arg.request.rawText)).toEqual(["A", "B"]);
-  expect(args[0].request.requestId).not.toBe(args[1].request.requestId);
-});
 
 it("검증되지 않은 payload는 가공 없이 O 경계로 전달", async () => {
   const { result, reply } = start();

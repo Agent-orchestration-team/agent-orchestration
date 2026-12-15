@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Agent Workspace Integrated",
+  "productName": "Agent Workspace",
   "version": "0.1.0",
   "identifier": "com.capstone.agentworkspace.integrated",
   "build": {
@@ -12,9 +12,13 @@
   "app": {
     "windows": [
       {
-        "title": "Agent Workspace Integrated",
-        "width": 800,
-        "height": 600
+        "label": "main",
+        "title": "Agent Workspace",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 960,
+        "minHeight": 600,
+        "decorations": false
       }
     ],
     "security": {

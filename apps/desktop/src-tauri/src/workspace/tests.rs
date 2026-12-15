@@ -371,3 +371,29 @@ fn offline_desktop_writer_and_reader_share_new_records() {
     );
     assert_eq!(original, contents(&f.0));
 }
+#[test]
+fn workflow_detail_carries_port_and_task_summaries_for_the_inspector() {
+    let f = Fixture::new();
+    f.populate();
+    let task = f.task();
+    let port = json!({"name":"user_request","description":"요청","type":"text","required":true,"fields":[]});
+    let flow = json!({"name":"상세 계획","nodes":[
+        {"id":"input","name":"입력","type":"input","input_ports":[],"output_ports":[port],"task":null},
+        {"id":"review","name":"검토","type":"work_step","input_ports":[],"output_ports":[],
+         "task":{"kind":"final_review","purpose":"확인","instructions":"대조한다","completion_criteria":["완료"],"required_tools":[]}}
+    ],"edges":[{"source_node":"input","source_port":"user_request","target_node":"review","target_port":"data"}]});
+    let rec = json!({"request":{"request":"합성 요청"},"response":{"intent":{"goal":"목표"},"workflow":flow},"outcome":"draft","started_at":"2026-11-02T00:00:00Z"});
+    fs::write(task.join("record.json"), rec.to_string()).unwrap();
+    let detail = f.detail("get_workflow").unwrap();
+    let plan = detail["items"].as_array().unwrap().iter().find(|r| r["kind"] == "workflow").unwrap().clone();
+    let nodes = &plan["graph"]["nodes"];
+    assert_eq!(nodes[0]["output_ports"][0], json!({"name":"user_request","description":"요청","required":true,"type":"text"}));
+    assert!(nodes[0]["task"].is_null());
+    assert_eq!(nodes[1]["task"], json!({"kind":"final_review","purpose":"확인","instructions":"대조한다"}));
+    // Records written before port details were read keep the id/name/type shape.
+    f.populate();
+    let legacy = f.detail("get_workflow").unwrap();
+    let node = &legacy["items"].as_array().unwrap().iter().find(|r| r["kind"] == "workflow").unwrap()["graph"]["nodes"][0];
+    assert_eq!(node["input_ports"], json!([]));
+    assert!(node["task"].is_null());
+}

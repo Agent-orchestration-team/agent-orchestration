@@ -1,0 +1,283 @@
+{
+ "_source": "agent-runtime desktop-cli demo 모드 출력에서 생성한 브라우저 미리보기 전용 자료",
+ "goal": "기획안 세 개를 비교하여 캡스톤에 적합한 안을 추천하는 보고서 작성 절차 설계",
+ "graph": {
+  "name": "캡스톤 기획안 비교 및 추천 보고서",
+  "nodes": [
+   {
+    "id": "input",
+    "name": "기획안과 조건 입력",
+    "type": "input",
+    "input_ports": [],
+    "output_ports": [
+     {
+      "name": "user_request",
+      "description": "실행 전 기획안 3개에서 확보할 텍스트. 자료 확보 전에는 실행 불가.",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "task": null
+   },
+   {
+    "id": "summarize",
+    "name": "기획안 정리",
+    "type": "work_step",
+    "input_ports": [
+     {
+      "name": "data",
+      "description": "선행 단계 결과",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "output_ports": [
+     {
+      "name": "result",
+      "description": "기획안 정리의 예상 결과",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "task": {
+     "kind": "work",
+     "purpose": "동일 항목으로 기획안을 파악한다.",
+     "instructions": "A·B·C의 목적·대상 사용자·핵심 기능·기술 요구를 추출하고 원문 위치와 누락 정보를 기록한다. 첨부 자료만 사용한다."
+    }
+   },
+   {
+    "id": "compare",
+    "name": "기준별 비교",
+    "type": "work_step",
+    "input_ports": [
+     {
+      "name": "data",
+      "description": "선행 단계 결과",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "output_ports": [
+     {
+      "name": "result",
+      "description": "기준별 비교의 예상 결과",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "task": {
+     "kind": "work",
+     "purpose": "세 기준으로 기획안을 비교한다.",
+     "instructions": "개발 난이도·사용자 가치·차별성 기준으로 세 안의 장단점을 비교표로 구성한다. 자료에 없는 값은 추측하지 않는다."
+    }
+   },
+   {
+    "id": "recommend",
+    "name": "추천안 도출",
+    "type": "work_step",
+    "input_ports": [
+     {
+      "name": "data",
+      "description": "선행 단계 결과",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "output_ports": [
+     {
+      "name": "result",
+      "description": "추천안 도출의 예상 결과",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "task": {
+     "kind": "work",
+     "purpose": "비교 결과에서 추천 근거를 도출한다.",
+     "instructions": "비교표에 근거하여 캡스톤 적합성을 판단하고 추천 이유·대안·한계를 정리한다. 아직 자료가 없으면 추천 결론을 만들지 않는다."
+    }
+   },
+   {
+    "id": "write",
+    "name": "보고서 작성",
+    "type": "work_step",
+    "input_ports": [
+     {
+      "name": "data",
+      "description": "선행 단계 결과",
+      "required": true,
+      "type": "text"
+     },
+     {
+      "name": "comparison",
+      "description": "비교표와 근거",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "output_ports": [
+     {
+      "name": "result",
+      "description": "보고서 작성의 예상 결과",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "task": {
+     "kind": "work",
+     "purpose": "비교표와 추천 근거를 문서로 구성한다.",
+     "instructions": "비교표·추천안·선택 이유·근거·한계를 포함하는 보고서 초안을 작성한다."
+    }
+   },
+   {
+    "id": "review",
+    "name": "최종 검토",
+    "type": "work_step",
+    "input_ports": [
+     {
+      "name": "data",
+      "description": "선행 단계 결과",
+      "required": true,
+      "type": "text"
+     },
+     {
+      "name": "source",
+      "description": "원문 대조용 입력 자료",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "output_ports": [
+     {
+      "name": "result",
+      "description": "최종 검토의 예상 결과",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "task": {
+     "kind": "final_review",
+     "purpose": "요구사항·근거·논리·완성도를 확인한다.",
+     "instructions": "초안과 원자료를 대조하고 외부 검색 금지 및 사용자 조건 충족 여부를 검사한다. 핵심 미해결 문제가 있으면 완료로 판단하지 않고 수정 필요 사항을 기록한다."
+    }
+   },
+   {
+    "id": "output",
+    "name": "검토된 산출물 전달",
+    "type": "output",
+    "input_ports": [
+     {
+      "name": "report",
+      "description": "검토된 보고서 및 미해결 사항",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "output_ports": [],
+    "task": null
+   }
+  ],
+  "edges": [
+   {
+    "source_node": "input",
+    "source_port": "user_request",
+    "target_node": "summarize",
+    "target_port": "data"
+   },
+   {
+    "source_node": "summarize",
+    "source_port": "result",
+    "target_node": "compare",
+    "target_port": "data"
+   },
+   {
+    "source_node": "compare",
+    "source_port": "result",
+    "target_node": "recommend",
+    "target_port": "data"
+   },
+   {
+    "source_node": "recommend",
+    "source_port": "result",
+    "target_node": "write",
+    "target_port": "data"
+   },
+   {
+    "source_node": "write",
+    "source_port": "result",
+    "target_node": "review",
+    "target_port": "data"
+   },
+   {
+    "source_node": "compare",
+    "source_port": "result",
+    "target_node": "write",
+    "target_port": "comparison"
+   },
+   {
+    "source_node": "input",
+    "source_port": "user_request",
+    "target_node": "review",
+    "target_port": "source"
+   },
+   {
+    "source_node": "review",
+    "source_port": "result",
+    "target_node": "output",
+    "target_port": "report"
+   }
+  ]
+ },
+ "planMarkdown": "# 워크플로우 미리보기\n\n상태: draft\n\n이 문서는 실행 전 계획입니다. 작업을 실행하거나 사용자가 승인한 것으로 기록하지 않습니다.\n\n## 요청과 목적\n\n{{request}}\n\n목적: 기획안 세 개를 비교하여 캡스톤에 적합한 안을 추천하는 보고서 작성 절차 설계\n\n예상 산출물: 비교표·추천 근거·한계를 포함한 보고서\n\n## 요구사항\n\n- 개발 난이도·사용자 가치·차별성으로 비교\n- 외부 검색 없이 첨부 자료만 사용\n- 비교표와 추천 근거를 포함한 보고서\n\n## 설계 가정\n\n- 별도 가중치가 없어 세 비교 기준을 동등하게 고려한다\\.\n- 실행 전에 원자료의 텍스트가 제공된다\\.\n\n## 필요한 입력 자료\n\n| 이름 | 필수 | 유형 | 설명 |\n|---|---|---|---|\n| user\\_request | 예 | text | 실행 전 기획안 3개에서 확보할 텍스트\\. 자료 확보 전에는 실행 불가\\. |\n\n## 작업 순서\n\n| 순서 | 단계 | 역할 |\n|---:|---|---|\n| 1 | 기획안과 조건 입력 | 입력 |\n| 2 | 기획안 정리 | 작업 |\n| 3 | 기준별 비교 | 작업 |\n| 4 | 추천안 도출 | 작업 |\n| 5 | 보고서 작성 | 작업 |\n| 6 | 최종 검토 | 최종 검토 |\n| 7 | 검토된 산출물 전달 | 최종 전달 |\n\n## 1. 기획안과 조건 입력\n\n단계 ID: input\n\n받는 자료:\n\n없음\n\n내보내는 자료:\n\n- user\\_request \\(text, 필수\\): 실행 전 기획안 3개에서 확보할 텍스트\\. 자료 확보 전에는 실행 불가\\.\n\n\n## 2. 기획안 정리\n\n단계 ID: summarize\n\n받는 자료:\n\n- 1번 단계의 user\\_request → data\n\n내보내는 자료:\n\n- result \\(text, 필수\\): 기획안 정리의 예상 결과\n\n목적: 동일 항목으로 기획안을 파악한다\\.\n\n작업 지시:\n\nA·B·C의 목적·대상 사용자·핵심 기능·기술 요구를 추출하고 원문 위치와 누락 정보를 기록한다\\. 첨부 자료만 사용한다\\.\n\n완료 기준:\n\n- 세 안이 동일 항목으로 정리되고 각 요약에 원문 위치 또는 미확인 표시가 있다\\.\n\n연결된 요구사항:\n\n- 개발 난이도·사용자 가치·차별성으로 비교\n- 외부 검색 없이 첨부 자료만 사용\n- 비교표와 추천 근거를 포함한 보고서\n\n설계 근거: 모델 제안 \\(외부 참고 근거 없음\\)\n\n동일 항목으로 기획안을 파악한다\\.에 필요한 절차로 제안한다\\.\n\n선행 조건:\n\n없음\n\n필요 도구:\n\n없음\n\n미해결 기능:\n\n없음\n\n\n## 3. 기준별 비교\n\n단계 ID: compare\n\n받는 자료:\n\n- 2번 단계의 result → data\n\n내보내는 자료:\n\n- result \\(text, 필수\\): 기준별 비교의 예상 결과\n\n목적: 세 기준으로 기획안을 비교한다\\.\n\n작업 지시:\n\n개발 난이도·사용자 가치·차별성 기준으로 세 안의 장단점을 비교표로 구성한다\\. 자료에 없는 값은 추측하지 않는다\\.\n\n완료 기준:\n\n- 모든 안에 같은 기준이 적용되고 판단마다 근거가 연결된다\\.\n\n연결된 요구사항:\n\n- 개발 난이도·사용자 가치·차별성으로 비교\n- 외부 검색 없이 첨부 자료만 사용\n- 비교표와 추천 근거를 포함한 보고서\n\n설계 근거: 모델 제안 \\(외부 참고 근거 없음\\)\n\n세 기준으로 기획안을 비교한다\\.에 필요한 절차로 제안한다\\.\n\n선행 조건:\n\n없음\n\n필요 도구:\n\n없음\n\n미해결 기능:\n\n없음\n\n\n## 4. 추천안 도출\n\n단계 ID: recommend\n\n받는 자료:\n\n- 3번 단계의 result → data\n\n내보내는 자료:\n\n- result \\(text, 필수\\): 추천안 도출의 예상 결과\n\n목적: 비교 결과에서 추천 근거를 도출한다\\.\n\n작업 지시:\n\n비교표에 근거하여 캡스톤 적합성을 판단하고 추천 이유·대안·한계를 정리한다\\. 아직 자료가 없으면 추천 결론을 만들지 않는다\\.\n\n완료 기준:\n\n- 추천 이유가 비교 결과와 일치하고 불확실성과 부족한 정보가 드러난다\\.\n\n연결된 요구사항:\n\n- 개발 난이도·사용자 가치·차별성으로 비교\n- 외부 검색 없이 첨부 자료만 사용\n- 비교표와 추천 근거를 포함한 보고서\n\n설계 근거: 모델 제안 \\(외부 참고 근거 없음\\)\n\n비교 결과에서 추천 근거를 도출한다\\.에 필요한 절차로 제안한다\\.\n\n선행 조건:\n\n없음\n\n필요 도구:\n\n없음\n\n미해결 기능:\n\n없음\n\n\n## 5. 보고서 작성\n\n단계 ID: write\n\n받는 자료:\n\n- 4번 단계의 result → data\n- 3번 단계의 result → comparison\n\n내보내는 자료:\n\n- result \\(text, 필수\\): 보고서 작성의 예상 결과\n\n목적: 비교표와 추천 근거를 문서로 구성한다\\.\n\n작업 지시:\n\n비교표·추천안·선택 이유·근거·한계를 포함하는 보고서 초안을 작성한다\\.\n\n완료 기준:\n\n- 사용자가 요구한 비교 기준과 추천 이유가 모두 포함되어 있다\\.\n\n연결된 요구사항:\n\n- 개발 난이도·사용자 가치·차별성으로 비교\n- 외부 검색 없이 첨부 자료만 사용\n- 비교표와 추천 근거를 포함한 보고서\n\n설계 근거: 모델 제안 \\(외부 참고 근거 없음\\)\n\n비교표와 추천 근거를 문서로 구성한다\\.에 필요한 절차로 제안한다\\.\n\n선행 조건:\n\n없음\n\n필요 도구:\n\n없음\n\n미해결 기능:\n\n없음\n\n\n## 6. 최종 검토\n\n단계 ID: review\n\n받는 자료:\n\n- 5번 단계의 result → data\n- 1번 단계의 user\\_request → source\n\n내보내는 자료:\n\n- result \\(text, 필수\\): 최종 검토의 예상 결과\n\n목적: 요구사항·근거·논리·완성도를 확인한다\\.\n\n작업 지시:\n\n초안과 원자료를 대조하고 외부 검색 금지 및 사용자 조건 충족 여부를 검사한다\\. 핵심 미해결 문제가 있으면 완료로 판단하지 않고 수정 필요 사항을 기록한다\\.\n\n완료 기준:\n\n- 요구사항별 검토 결과와 근거가 있으며 미해결 문제와 검토된 산출물이 명확히 구분된다\\.\n\n연결된 요구사항:\n\n- 개발 난이도·사용자 가치·차별성으로 비교\n- 외부 검색 없이 첨부 자료만 사용\n- 비교표와 추천 근거를 포함한 보고서\n\n설계 근거: 모델 제안 \\(외부 참고 근거 없음\\)\n\n요구사항·근거·논리·완성도를 확인한다\\.에 필요한 절차로 제안한다\\.\n\n선행 조건:\n\n없음\n\n필요 도구:\n\n없음\n\n미해결 기능:\n\n없음\n\n\n## 7. 검토된 산출물 전달\n\n단계 ID: output\n\n받는 자료:\n\n- 6번 단계의 result → report\n\n내보내는 자료:\n\n없음\n\n## 실행 준비 검사\n\n자동 전달 예정인 요청을 포함한 검사입니다. 별도 자료가 필요하면 입력 후 다시 검사하세요.\n\n없음\n\n## 검토 안내\n\n이 Markdown을 편집해도 실행 기록은 바뀌지 않습니다. 실제 초안을 수정하려면 record.json의 response를 수정한 뒤 다시 검증하거나 새로 생성하세요. 구조 검사 통과는 내용의 정확성을 보장하지 않습니다. 실행 결과가 아닌 계획이므로 자료를 이미 분석했거나 파일을 생성했다고 해석하지 마세요.\n",
+ "steps": [
+  {
+   "attempt": 1,
+   "node_id": "summarize",
+   "outputs": {
+    "result": "# 데모 실행 결과\n\n화면 → Rust → Node Runtime → 계획 → 실행 → 결과 반환을 확인했습니다.\n\n고정 응답이며 실제 AI 답변이 아닙니다."
+   },
+   "verdict": null,
+   "issues": []
+  },
+  {
+   "attempt": 1,
+   "node_id": "compare",
+   "outputs": {
+    "result": "# 데모 실행 결과\n\n화면 → Rust → Node Runtime → 계획 → 실행 → 결과 반환을 확인했습니다.\n\n고정 응답이며 실제 AI 답변이 아닙니다."
+   },
+   "verdict": null,
+   "issues": []
+  },
+  {
+   "attempt": 1,
+   "node_id": "recommend",
+   "outputs": {
+    "result": "# 데모 실행 결과\n\n화면 → Rust → Node Runtime → 계획 → 실행 → 결과 반환을 확인했습니다.\n\n고정 응답이며 실제 AI 답변이 아닙니다."
+   },
+   "verdict": null,
+   "issues": []
+  },
+  {
+   "attempt": 1,
+   "node_id": "write",
+   "outputs": {
+    "result": "# 데모 실행 결과\n\n화면 → Rust → Node Runtime → 계획 → 실행 → 결과 반환을 확인했습니다.\n\n고정 응답이며 실제 AI 답변이 아닙니다."
+   },
+   "verdict": null,
+   "issues": []
+  },
+  {
+   "attempt": 1,
+   "node_id": "review",
+   "outputs": {
+    "result": "# 데모 실행 결과\n\n화면 → Rust → Node Runtime → 계획 → 실행 → 결과 반환을 확인했습니다.\n\n고정 응답이며 실제 AI 답변이 아닙니다."
+   },
+   "verdict": "pass",
+   "issues": []
+  }
+ ],
+ "output": {
+  "report": "# 데모 실행 결과\n\n화면 → Rust → Node Runtime → 계획 → 실행 → 결과 반환을 확인했습니다.\n\n고정 응답이며 실제 AI 답변이 아닙니다."
+ },
+ "answerMarkdown": "# 데모 실행 결과\n\n화면 → Rust → Node Runtime → 계획 → 실행 → 결과 반환을 확인했습니다.\n\n고정 응답이며 실제 AI 답변이 아닙니다.\n"
+}

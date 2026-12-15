@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { isValidUserInput } from "../src/features/user-input/isValidUserInput";
+import { isValidUserInput } from "../src/domain/userInput";
 import cases from "./reception-content.json";
 
 it.each(cases.valid)("D–R 공통 유효 입력 %j", text => expect(isValidUserInput(text)).toBe(true));

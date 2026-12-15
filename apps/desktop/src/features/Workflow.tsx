@@ -1,0 +1,480 @@
+import { useRef, useState } from "react";
+import {
+  ArrowLeft,
+  Play,
+  List,
+  Network,
+  ShieldCheck,
+  ChevronRight,
+  FileText,
+  Upload,
+  LoaderCircle,
+  RotateCcw,
+  ArrowUpRight,
+} from "lucide-react";
+import { useWorkspace } from "../app/store";
+import { useGraphLayout } from "../app/useGraphLayout";
+import { Graph, stepLabel } from "../components/Graph";
+import { Dialog, Empty, Status, statusLabel } from "../components/ui";
+import MarkdownContent from "../components/markdown/MarkdownContent";
+import { attachmentTypes, readTextFiles } from "../domain/attachments";
+import { inputProblem, inputLimit, type InputField } from "../domain/run";
+import { queryErrorMessage, useQuery, type Graph as Plan, type GraphNode, type Run } from "../domain/workspace";
+import { QueryWarnings } from "./Library";
+
+/** Inputs the person must provide: the input node's ports, except the request itself. */
+export function planInputs(graph: Plan | null | undefined): InputField[] {
+  const input = graph?.nodes.find(node => node.type === "input");
+  return (input?.output_ports ?? [])
+    .filter(port => port.name !== "user_request")
+    .map(port => ({ name: port.name, description: port.description ?? "", required: port.required ?? true, type: port.type ?? "text" }));
+}
+
+export function WorkflowPage({ taskId }: { taskId: string }) {
+  const s = useWorkspace();
+  const [retry, setRetry] = useState(0);
+  const { page, error } = useQuery({ action: "get_workflow", taskId }, s.revision + retry);
+  const workflow = page?.items.find(item => item.kind === "workflow");
+  const graph = workflow?.kind === "workflow" ? workflow.graph : undefined;
+  const layout = useGraphLayout(taskId, graph);
+  const [list, setList] = useState(false);
+  const [inspector, setInspector] = useState(true);
+  const [tab, setTab] = useState<"preview" | "plan">("preview");
+  const [confirming, setConfirming] = useState(false);
+  if (!page || !workflow || workflow.kind !== "workflow")
+    return (
+      <div className="page">
+        {error ? (
+          <Empty title={queryErrorMessage(error)}>
+            <p className="subtle">{error}</p>
+            <div className="actions">
+              <button className="button secondary" onClick={() => setRetry(n => n + 1)}>
+                다시 조회
+              </button>
+              <button className="button secondary" onClick={() => s.navigate({ screen: "library" })}>
+                Workflows로
+              </button>
+            </div>
+          </Empty>
+        ) : (
+          <div className="loading">저장된 계획을 불러오고 있습니다…</div>
+        )}
+      </div>
+    );
+  const runs = page.items.filter((item): item is Run => item.kind === "run");
+  const session = s.plans[taskId];
+  const fields = session?.inputs ?? planInputs(graph);
+  const blockers = session?.blockers ?? [];
+  const values = s.inputs[taskId] ?? {};
+  const mode = workflow.mode;
+  const runnable = workflow.status === "draft" && !!graph && mode !== "unknown";
+  const running = s.job?.kind === "run" && s.job.taskId === taskId;
+  const busyElsewhere = !!s.job && !running;
+  const problem = !runnable
+    ? workflow.status !== "draft"
+      ? `${statusLabel(workflow.status)} 상태의 계획은 실행할 수 없습니다.`
+      : mode === "unknown"
+        ? "계획의 실행 모드 기록(session.json)을 읽지 못했습니다."
+        : "저장된 Workflow 그래프가 없습니다."
+    : inputProblem(fields, blockers, values);
+  const selectedNode = graph?.nodes.find(node => node.id === s.selected);
+  const selectedEdge = s.selected?.startsWith("edge:") ? s.selected.slice(5) : undefined;
+  const lastError = s.runErrors[taskId];
+  return (
+    <div className="workflow-page">
+      <header className="workflow-bar">
+        <div className="workflow-title">
+          <button className="icon-button" aria-label="Workflows로" onClick={() => s.navigate({ screen: "library" })}>
+            <ArrowLeft size={17} />
+          </button>
+          <div>
+            <div className="eyebrow">WORKFLOW PREVIEW · {mode === "live" ? "LIVE" : mode === "demo" ? "DEMO" : "MODE UNKNOWN"}</div>
+            <h1>{workflow.title}</h1>
+          </div>
+          <Status value={workflow.status} />
+        </div>
+        <div className="actions">
+          <button className="button primary" disabled={!runnable || running || busyElsewhere} onClick={() => setConfirming(true)}>
+            {running ? <LoaderCircle size={13} className="spin" /> : <Play size={13} />}
+            {running ? "실행 중" : "실행"}
+          </button>
+        </div>
+      </header>
+      {running && (
+        <div className="run-progress indeterminate" role="progressbar" aria-label="Workflow 실행 중">
+          <span />
+        </div>
+      )}
+      <QueryWarnings warnings={page.warnings} />
+      <div className={`workspace-grid ${inspector ? "" : "inspector-hidden"}`}>
+        <section className="canvas-side">
+          <div className="canvas-toolbar">
+            <div className="view-tabs">
+              <button className={!list ? "active" : ""} aria-pressed={!list} onClick={() => setList(false)}>
+                <Network size={14} />
+                Canvas
+              </button>
+              <button className={list ? "active" : ""} aria-pressed={list} onClick={() => setList(true)}>
+                <List size={14} />
+                Steps
+              </button>
+            </div>
+            <div className="actions">
+              {graph && !list && (
+                <button className="text-button" onClick={layout.reset}>
+                  <RotateCcw size={13} />
+                  배치 초기화
+                </button>
+              )}
+              <button className="text-button" onClick={() => setInspector(!inspector)}>
+                {inspector ? "패널 접기" : "패널 펼치기"}
+              </button>
+            </div>
+          </div>
+          <div className="graph-container">
+            {graph ? (
+              <Graph
+                graph={graph}
+                positions={layout.positions}
+                running={running}
+                list={list}
+                selected={s.selected}
+                onSelect={s.select}
+                onMove={layout.move}
+              />
+            ) : (
+              <Empty title="그래프가 없는 계획입니다">
+                <p>{statusLabel(workflow.status)} 상태로 저장되었습니다. 오른쪽 패널에서 계획 본문을 확인하세요.</p>
+              </Empty>
+            )}
+          </div>
+          <div className="canvas-caption">
+            {graph
+              ? `${graph.nodes.length}단계 · ${graph.edges.length}개 연결 · 드래그로 배치 조정 · 저장된 계획은 바뀌지 않습니다`
+              : "읽기 전용 기록"}
+          </div>
+        </section>
+        {inspector && (
+          <aside className="inspector">
+            <div className="inspector-tabs">
+              <button
+                className={tab === "preview" && !selectedNode && !selectedEdge ? "active" : ""}
+                onClick={() => {
+                  setTab("preview");
+                  s.select(undefined);
+                }}
+              >
+                Preview
+              </button>
+              <button
+                className={selectedNode || selectedEdge ? "active" : ""}
+                onClick={() => s.select(graph?.nodes.find(node => node.type === "work_step")?.id)}
+                disabled={!graph}
+              >
+                Step
+              </button>
+              <button
+                className={tab === "plan" && !selectedNode && !selectedEdge ? "active" : ""}
+                onClick={() => {
+                  setTab("plan");
+                  s.select(undefined);
+                }}
+              >
+                Plan
+              </button>
+            </div>
+            <div className="inspector-content">
+              {selectedNode && graph ? (
+                <StepDetail graph={graph} node={selectedNode} />
+              ) : selectedEdge && graph ? (
+                <EdgeDetail graph={graph} id={selectedEdge} />
+              ) : tab === "plan" ? (
+                <>
+                  <div className="eyebrow">PLAN DOCUMENT · 읽기 전용</div>
+                  {workflow.markdown ? (
+                    <MarkdownContent className="inspector-markdown" content={workflow.markdown} />
+                  ) : (
+                    <p className="subtle">저장된 계획 본문(plan.md)이 없습니다.</p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="eyebrow">WORKFLOW PREVIEW</div>
+                  <h2>{workflow.title}</h2>
+                  <div className="summary">
+                    <div className="field-label">요청</div>
+                    <p className="request-text">{workflow.request}</p>
+                  </div>
+                  {workflow.goal && (
+                    <div className="inspector-section">
+                      <h3>목적</h3>
+                      <p>{workflow.goal}</p>
+                    </div>
+                  )}
+                  {running && (
+                    <div className="notice small" role="status">
+                      <strong>실행 중입니다.</strong> 단계별 진행은 실행이 끝난 뒤 실행 기록에 표시됩니다. 최대 약 5분이 걸릴 수 있습니다.
+                    </div>
+                  )}
+                  {lastError && !running && (
+                    <div className="notice small error-notice" role="alert">
+                      <strong>실행하지 못했습니다.</strong> {lastError.message}
+                    </div>
+                  )}
+                  <InputsSection taskId={taskId} fields={fields} disabled={!runnable || running} />
+                  {blockers.length > 0 && (
+                    <div className="notice small" role="note">
+                      실행 전 확인 필요 · {inputProblem([], blockers, {})}
+                    </div>
+                  )}
+                  <div className="inspector-section">
+                    <h3>실행 방식</h3>
+                    <p>
+                      승인하면 Runtime이 저장된 계획을 순서대로 실행하고 마지막 단계에서 결과를 검토합니다. 텍스트 작업만 지원하며 웹 검색·외부 도구는
+                      실행하지 않습니다.
+                    </p>
+                    <div className="mini-metrics">
+                      <span>{graph?.nodes.filter(node => node.type === "work_step").length ?? 0} Work Steps</span>
+                      <span>{mode === "live" ? "Live · 실제 AI" : "Demo · 고정 예시"}</span>
+                    </div>
+                  </div>
+                  <div className="inspector-section">
+                    <h3>이 계획의 실행 · {runs.length}</h3>
+                    {runs.map(run => (
+                      <button
+                        className="artifact-row"
+                        key={run.runId}
+                        onClick={() => s.navigate({ screen: "run", taskId, runId: run.runId })}
+                      >
+                        <Play size={15} />
+                        <span>
+                          <strong>{new Date(run.time).toLocaleString("ko-KR")}</strong>
+                          <small>{run.files.join(" · ") || "결과물 없음"}</small>
+                        </span>
+                        <Status value={run.status} />
+                      </button>
+                    ))}
+                    {!runs.length && <p className="subtle">아직 실행하지 않았습니다.</p>}
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="inspector-footer">
+              {problem && runnable && <p className="subtle">{problem}</p>}
+              {!runnable && <p className="subtle">{problem}</p>}
+              <button
+                className="button primary wide"
+                disabled={!runnable || running || busyElsewhere}
+                onClick={() => setConfirming(true)}
+              >
+                {running ? <LoaderCircle size={13} className="spin" /> : <Play size={13} />}
+                {running ? "실행 중…" : "Workflow 실행"}
+              </button>
+            </div>
+          </aside>
+        )}
+      </div>
+      {confirming && graph && (mode === "demo" || mode === "live") && (
+        <Dialog title="실행 전 확인" onClose={() => setConfirming(false)}>
+          <div className="validation-title">
+            <ShieldCheck size={25} />
+            <div>
+              <strong>{problem ? "실행 전에 확인할 항목이 있습니다" : "실행할 준비가 되었습니다"}</strong>
+              <p>{mode === "live" ? "Live · 계획의 단계마다 실제 API를 호출해 사용량이 발생합니다." : "Demo · Runtime의 고정 응답으로 실행합니다."}</p>
+            </div>
+          </div>
+          <details className="advanced">
+            <summary>업무 요청 · {workflow.request?.slice(0, 60)}</summary>
+            <pre className="artifact-preview">{workflow.request}</pre>
+          </details>
+          <div className="validation-issues">
+            {fields.length === 0 && (
+              <div className="issue info">
+                <span>자료</span>
+                <p>요청 외에 추가로 보낼 자료가 없습니다.</p>
+              </div>
+            )}
+            {fields.map(field => (
+              <div className="issue info" key={field.name}>
+                <span>{field.required ? "필수" : "선택"}</span>
+                <p>
+                  {field.description || field.name} · {values[field.name]?.trim() ? `${values[field.name].length.toLocaleString()}자 전송` : "미입력 · 전송 제외"}
+                </p>
+              </div>
+            ))}
+            {problem && (
+              <div className="issue error">
+                <span>오류</span>
+                <p>{problem}</p>
+              </div>
+            )}
+          </div>
+          <div className="actions end">
+            <button className="button secondary" onClick={() => setConfirming(false)}>
+              돌아가기
+            </button>
+            <button
+              className="button primary"
+              disabled={!!problem || !!s.job}
+              onClick={() => {
+                setConfirming(false);
+                void s.runPlan(taskId, mode, workflow.title);
+              }}
+            >
+              실행 승인
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+function InputsSection({ taskId, fields, disabled }: { taskId: string; fields: InputField[]; disabled: boolean }) {
+  const values = useWorkspace(s => s.inputs[taskId]) ?? {};
+  const setInput = useWorkspace(s => s.setInput);
+  const notify = useWorkspace(s => s.notify);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [target, setTarget] = useState("");
+  if (!fields.length)
+    return (
+      <div className="inspector-section">
+        <h3>필요한 자료</h3>
+        <p className="subtle">요청 외에 추가로 입력할 자료가 없습니다.</p>
+      </div>
+    );
+  return (
+    <div className="inspector-section">
+      <h3>필요한 자료</h3>
+      {fields.map(field => (
+        <label className="field-label" key={field.name}>
+          <span>
+            {field.description || field.name} <span>{field.required ? "필수" : "선택"}</span>
+          </span>
+          {field.type === "text" ? (
+            <>
+              <textarea
+                rows={4}
+                maxLength={inputLimit}
+                disabled={disabled}
+                value={values[field.name] ?? ""}
+                onChange={event => setInput(taskId, field.name, event.target.value)}
+              />
+              <button
+                type="button"
+                className="text-button"
+                disabled={disabled}
+                onClick={() => {
+                  setTarget(field.name);
+                  fileInput.current?.click();
+                }}
+              >
+                <Upload size={13} />
+                텍스트 파일에서 불러오기
+              </button>
+            </>
+          ) : (
+            <small className="subtle">지원하지 않는 입력 형식 · {field.type}</small>
+          )}
+        </label>
+      ))}
+      <input
+        ref={fileInput}
+        hidden
+        type="file"
+        aria-label="자료 파일"
+        accept={attachmentTypes}
+        onChange={async event => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (!file || !target) return;
+          const { accepted } = await readTextFiles([file]);
+          if (!accepted.length) notify("TXT·MD·CSV·JSON 텍스트 파일(2MiB 이하)만 불러올 수 있습니다.");
+          else if (accepted[0].text.length > inputLimit) notify("자료는 20,000자 이내여야 합니다. 필요한 부분만 붙여 넣어 주세요.");
+          else setInput(taskId, target, accepted[0].text);
+        }}
+      />
+    </div>
+  );
+}
+
+export function StepDetail({ graph, node }: { graph: Plan; node: GraphNode }) {
+  const incoming = graph.edges.filter(edge => edge.target_node === node.id);
+  const outgoing = graph.edges.filter(edge => edge.source_node === node.id);
+  const name = (id: string) => graph.nodes.find(item => item.id === id)?.name ?? id;
+  return (
+    <>
+      <div className="eyebrow">{stepLabel(graph, node)}</div>
+      <h2>{node.name}</h2>
+      {node.task?.purpose && (
+        <div className="inspector-section">
+          <h3>목적</h3>
+          <p>{node.task.purpose}</p>
+        </div>
+      )}
+      {node.task?.instructions && (
+        <div className="inspector-section">
+          <h3>작업 지시</h3>
+          <p>{node.task.instructions}</p>
+        </div>
+      )}
+      {!node.task && (
+        <p className="subtle">
+          {node.type === "input" ? "업무 요청과 실행 전에 입력한 자료가 이 단계에서 Workflow로 들어갑니다." : "마지막 검토를 통과한 결과가 이 단계에서 전달됩니다."}
+        </p>
+      )}
+      <div className="inspector-section">
+        <h3>받는 자료</h3>
+        {incoming.map((edge, i) => (
+          <div className="port-field" key={i}>
+            <span>IN · {edge.target_port}</span>
+            <small>
+              {name(edge.source_node)}의 {edge.source_port}
+            </small>
+          </div>
+        ))}
+        {!incoming.length && <p className="subtle">없음</p>}
+      </div>
+      <div className="inspector-section">
+        <h3>내보내는 자료</h3>
+        {outgoing.map((edge, i) => (
+          <div className="port-field" key={i}>
+            <span>OUT · {edge.source_port}</span>
+            <small>→ {name(edge.target_node)}</small>
+          </div>
+        ))}
+        {!outgoing.length && <p className="subtle">없음</p>}
+      </div>
+      <div className="notice small">단계 ID: {node.id} · 저장된 계획은 읽기 전용입니다.</div>
+    </>
+  );
+}
+
+function EdgeDetail({ graph, id }: { graph: Plan; id: string }) {
+  const index = Number(id.slice(id.lastIndexOf(":") + 1));
+  const edge = graph.edges[index];
+  if (!edge) return null;
+  const name = (node: string) => graph.nodes.find(item => item.id === node)?.name ?? node;
+  return (
+    <>
+      <div className="eyebrow">CONNECTION</div>
+      <h2>데이터와 의존성</h2>
+      <p>
+        {name(edge.source_node)} · {edge.source_port}
+        <ChevronRight size={12} />
+        {name(edge.target_node)} · {edge.target_port}
+      </p>
+      <p className="subtle">앞 단계의 결과가 다음 단계의 입력으로 전달됩니다.</p>
+    </>
+  );
+}
+
+export function PlanLink({ taskId }: { taskId: string }) {
+  const navigate = useWorkspace(s => s.navigate);
+  return (
+    <button className="button secondary" onClick={() => navigate({ screen: "workflow", taskId })}>
+      <FileText size={14} />
+      관련 계획 <ArrowUpRight size={13} />
+    </button>
+  );
+}

@@ -1,0 +1,199 @@
+import { invoke } from "@tauri-apps/api/core";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import App from "../src/app/App";
+import { useWorkspace } from "../src/app/store";
+import fixture from "../src/platform/browserDemo.fixture.json";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => true }));
+const ipc = vi.mocked(invoke);
+const initial = useWorkspace.getState();
+const taskId = "11111111-aaaa-4aaa-8aaa-111111111111";
+const runId = "33333333-aaaa-4aaa-8aaa-333333333333";
+const folder = `/tasks/${taskId}/runs/${runId}/`;
+const notes = { name: "notes", description: "회의록 원문", required: true, type: "text" };
+const graph = {
+  ...fixture.graph,
+  nodes: fixture.graph.nodes.map(node => (node.type === "input" ? { ...node, output_ports: [...node.output_ports, notes] } : node)),
+};
+const plan = { taskId, mode: "demo", status: "draft", markdown: "# 계획\n\n1. 정리", inputs: [notes], blockers: [], error: null };
+const workflow = {
+  kind: "workflow", taskId, title: graph.name, mode: "demo", status: "draft", time: "2026-12-15T07:00:00Z",
+  request: "회의록을 정리해줘", goal: "회의 결정 사항 정리", graph, markdown: "# 저장된 계획",
+};
+const runRow = { kind: "run", taskId, runId, title: graph.name, mode: "demo", status: "completed", time: "2026-12-15T07:05:00Z", hasWorkflow: true, files: ["answer.md"] };
+const runReply = {
+  taskId, runId, mode: "demo", status: "completed", markdown: "## 답변", draft: null, review: null, error: null, issues: [],
+  artifacts: [{ name: "answer.md", path: folder + "answer.md" }], recordPath: folder + "execution.json",
+};
+type Call = { command: string; args: Record<string, any> };
+let routes: (call: Call) => unknown;
+function page(...items: unknown[]) {
+  return { items, warnings: [] };
+}
+function backend(call: Call): unknown {
+  const { command, args } = call;
+  if (command === "workspace_query") {
+    switch (args.request.action) {
+      case "list_workflows": return page({ ...workflow, graph: undefined, request: undefined, goal: undefined, markdown: undefined });
+      case "get_workflow": return page(workflow);
+      case "list_runs": return page(runRow);
+      case "get_run": return page({ ...runRow, steps: fixture.steps, graph, output: fixture.output, error: null });
+      case "list_artifacts": return page({ ...runRow, kind: "artifact", name: "answer.md", files: undefined, hasWorkflow: undefined });
+      case "get_artifact": return page({ ...runRow, kind: "artifact", name: "answer.md", markdown: "# 최종 답변 본문", files: undefined, hasWorkflow: undefined });
+    }
+  }
+  if (command === "agent_task") return args.payload.action === "plan" ? plan : runReply;
+  throw "unexpected";
+}
+beforeEach(() => {
+  history.replaceState(null, "", "/");
+  useWorkspace.setState(initial, true);
+  routes = backend;
+  ipc.mockReset();
+  ipc.mockImplementation(async (command: string, args?: unknown) => routes({ command, args: args as Record<string, any> }));
+  localStorage.clear();
+});
+afterEach(() => vi.useRealTimers());
+
+const request = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "업무 요청" });
+const calls = (command: string) => ipc.mock.calls.filter(([name]) => name === command).map(([, args]) => args as Record<string, any>);
+function type(text: string) {
+  fireEvent.change(request(), { target: { value: text } });
+}
+
+it("turns a request into a saved plan, collects inputs, asks for approval and opens the result", async () => {
+  render(<App />);
+  expect(screen.getByRole("heading", { name: "어떤 일을 함께 해볼까요?" })).toBeVisible();
+  type("  회의록을 정리해줘  ");
+  fireEvent.click(screen.getByRole("button", { name: "계획 생성" }));
+  expect(await screen.findByRole("heading", { name: graph.name, level: 1 })).toBeVisible();
+  expect(location.pathname).toBe(`/workflows/${taskId}`);
+  expect(calls("agent_task")[0]).toEqual({ payload: { action: "plan", request: "회의록을 정리해줘", mode: "demo" } });
+  expect(screen.getByText("회의 결정 사항 정리")).toBeVisible();
+
+  const run = screen.getByRole("button", { name: "Workflow 실행" });
+  fireEvent.click(run);
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("필수 자료를 입력하면 실행할 수 있습니다.")).toBeVisible();
+  expect(within(dialog).getByRole("button", { name: "실행 승인" })).toBeDisabled();
+  fireEvent.click(within(dialog).getByRole("button", { name: "돌아가기" }));
+
+  fireEvent.change(screen.getByRole("textbox", { name: /회의록 원문/ }), { target: { value: "결정: 금요일 배포" } });
+  fireEvent.click(screen.getByRole("button", { name: "Workflow 실행" }));
+  const ready = await screen.findByRole("dialog");
+  expect(within(ready).getByText("실행할 준비가 되었습니다")).toBeVisible();
+  expect(within(ready).getByText(/회의록 원문 · 10자 전송/)).toBeVisible();
+  fireEvent.click(within(ready).getByRole("button", { name: "실행 승인" }));
+
+  expect(await screen.findByText("# 최종 답변 본문".slice(2))).toBeVisible();
+  expect(location.pathname).toBe(`/runs/${taskId}/${runId}`);
+  expect(calls("agent_task")[1]).toEqual({ payload: { action: "run", taskId, inputs: { notes: "결정: 금요일 배포" } } });
+  expect(screen.getByRole("heading", { name: "Workflow 실행 완료" })).toBeVisible();
+
+  fireEvent.click(screen.getByRole("button", { name: "실행 흐름 보기" }));
+  expect(await screen.findByRole("button", { name: "Activity" })).toBeVisible();
+  expect(screen.getByText("5 attempts")).toBeVisible();
+});
+
+it("locks a second request while a plan is generating and keeps Home usable afterwards", async () => {
+  let resolve!: (value: unknown) => void;
+  routes = call => (call.command === "agent_task" ? new Promise(ok => (resolve = ok)) : backend(call));
+  render(<App />);
+  type("첫 요청");
+  fireEvent.click(screen.getByRole("button", { name: "계획 생성" }));
+  expect(await screen.findByText(/계획을 만들고 있습니다/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "계획 생성" })).toBeDisabled();
+  fireEvent.keyDown(request(), { key: "Enter" });
+  expect(calls("agent_task")).toHaveLength(1);
+  await act(async () => resolve({ status: "failed", error: "NETWORK_ERROR", message: "secret detail" }));
+  expect(await screen.findByText("계획을 만들지 못했습니다.")).toBeVisible();
+  expect(document.body.textContent).not.toContain("secret detail");
+  expect(request().value).toBe("첫 요청");
+  expect(screen.getByRole("button", { name: "계획 생성" })).toBeEnabled();
+});
+
+it("keeps clarification questions visible while the request is rewritten", async () => {
+  routes = call =>
+    call.command === "agent_task" ? { taskId, mode: "demo", status: "needs_clarification", markdown: "## 질문\n\n- 대상 독자는?", inputs: [] } : backend(call);
+  render(<App />);
+  type("보고서 써줘");
+  fireEvent.click(screen.getByRole("button", { name: "계획 생성" }));
+  expect(await screen.findByRole("heading", { name: "계획 전에 확인할 내용이 있습니다" })).toBeVisible();
+  type("보고서 써줘. 대상 독자는 팀장");
+  expect(screen.getByRole("heading", { name: "계획 전에 확인할 내용이 있습니다" })).toBeVisible();
+  expect(location.pathname).toBe("/");
+});
+
+it("sends Live mode when chosen in the composer and reports bridge errors safely", async () => {
+  routes = call => {
+    if (call.command === "agent_task") throw "이미 AI 작업이 실행 중입니다.";
+    return backend(call);
+  };
+  render(<App />);
+  fireEvent.click(screen.getByRole("button", { name: /실행 모드 선택/ }));
+  fireEvent.click(screen.getByRole("option", { name: /Live · 실제 AI/ }));
+  type("요청");
+  fireEvent.click(screen.getByRole("button", { name: "계획 생성" }));
+  expect(await screen.findByText("이미 AI 작업이 실행 중입니다.")).toBeVisible();
+  expect(calls("agent_task")[0].payload.mode).toBe("live");
+});
+
+it("includes attached text files in the plan request", async () => {
+  render(<App />);
+  type("이 회의록을 요약해줘");
+  const file = new File(["- 결정: 금요일 배포"], "notes.md", { type: "text/markdown" });
+  fireEvent.change(screen.getByLabelText("첨부 파일"), { target: { files: [file] } });
+  expect(await screen.findByText("notes.md")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "계획 생성" }));
+  await waitFor(() => expect(calls("agent_task")).toHaveLength(1));
+  expect(calls("agent_task")[0].payload.request).toBe("이 회의록을 요약해줘\n\n[첨부 자료: notes.md]\n- 결정: 금요일 배포");
+});
+
+it("lists saved records, opens them, and restores deep links and history", async () => {
+  history.replaceState(null, "", "/workflows");
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: graph.name, level: 2 })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /흐름 살펴보기/ }));
+  expect(await screen.findByRole("heading", { name: graph.name, level: 1 })).toBeVisible();
+  expect(screen.getByText("회의록을 정리해줘")).toBeVisible();
+  fireEvent.click(within(screen.getByRole("navigation", { name: "주요 메뉴" })).getByRole("button", { name: "Runs" }));
+  const row = await screen.findByRole("button", { name: `${graph.name} 실행 열기` });
+  fireEvent.click(row);
+  expect(await screen.findByText("최종 답변 본문")).toBeVisible();
+  act(() => history.back());
+  await waitFor(() => expect(location.pathname).toBe("/runs"));
+  fireEvent.click(within(screen.getByRole("navigation", { name: "주요 메뉴" })).getByRole("button", { name: "Artifacts" }));
+  fireEvent.click(await screen.findByRole("button", { name: /미리보기/ }));
+  expect(await within(await screen.findByRole("dialog")).findByText("최종 답변 본문")).toBeVisible();
+});
+
+it("shows a retryable error when the stored record cannot be read", async () => {
+  let fail = true;
+  routes = call => {
+    if (call.command === "workspace_query" && fail) throw "INVALID_RECORD";
+    return backend(call);
+  };
+  history.replaceState(null, "", `/workflows/${taskId}`);
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "저장 기록의 내용을 읽을 수 없습니다." })).toBeVisible();
+  fail = false;
+  fireEvent.click(screen.getByRole("button", { name: "다시 조회" }));
+  expect(await screen.findByText("회의 결정 사항 정리")).toBeVisible();
+});
+
+it("checks the Rust reception bridge from Settings and flags mismatched replies", async () => {
+  routes = call =>
+    call.command === "receive_user_input"
+      ? { status: "received", requestId: call.args.request.requestId, receivedText: call.args.request.rawText }
+      : backend(call);
+  history.replaceState(null, "", "/settings");
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "수신 확인" }));
+  expect(await screen.findByText(/Rust Core가 요청을 받았습니다/)).toBeVisible();
+  routes = call => (call.command === "receive_user_input" ? { status: "received", requestId: "other", receivedText: "x" } : backend(call));
+  fireEvent.click(screen.getByRole("button", { name: "수신 확인" }));
+  expect(await screen.findByText("응답의 요청 ID가 보낸 요청과 다릅니다.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Live" }));
+  expect(useWorkspace.getState().mode).toBe("live");
+});

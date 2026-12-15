@@ -1,51 +1,135 @@
-import { ActivityContext, SessionContext, focusTarget, type Activity } from "./workSession";
-import type { ComposerActions } from "../features/user-input/components/UserInputForm";
-import AgentTaskPanel from "../features/agent-task/AgentTaskPanel";
-import { useRef, useState } from "react";
-import AppLayout from "../layouts/AppLayout";
-import MainPage from "../pages/MainPage";
-import WorkspacePages from "../pages/WorkspacePages";
-import type { WorkspaceRoute } from "../pages/workspaceDemo";
-import { useTheme } from "../theme/useTheme";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { X } from "lucide-react";
+import { Sidebar } from "../components/Sidebar";
+import { Titlebar } from "../components/Titlebar";
+import { Dialog } from "../components/ui";
+import { useQuery } from "../domain/workspace";
+import { Home } from "../features/Home";
+import { initializeNavigation, syncNavigation } from "../platform/navigation";
+import { useWorkspace } from "./store";
+
+const WorkflowPage = lazy(() => import("../features/Workflow").then(m => ({ default: m.WorkflowPage })));
+const RunPage = lazy(() => import("../features/Run").then(m => ({ default: m.RunPage })));
+const LibraryPage = lazy(() => import("../features/Library").then(m => ({ default: m.LibraryPage })));
+const RunsPage = lazy(() => import("../features/Library").then(m => ({ default: m.RunsPage })));
+const ArtifactsPage = lazy(() => import("../features/Library").then(m => ({ default: m.ArtifactsPage })));
+const SettingsPage = lazy(() => import("../features/Settings").then(m => ({ default: m.SettingsPage })));
+
+function SearchDialog({ onClose }: { onClose(): void }) {
+  const s = useWorkspace();
+  const [query, setQuery] = useState("");
+  const workflows = useQuery({ action: "list_workflows" }, s.revision);
+  const runs = useQuery({ action: "list_runs" }, s.revision);
+  const term = query.trim().toLowerCase();
+  const match = (text: string) => !term || text.toLowerCase().includes(term);
+  const go = (route: Parameters<typeof s.navigate>[0]) => {
+    s.navigate(route);
+    onClose();
+  };
+  return (
+    <Dialog title="Workspace 검색" onClose={onClose}>
+      <label className="field-label">
+        계획 또는 실행
+        <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="검색어를 입력하세요" />
+      </label>
+      {(workflows.page?.items ?? [])
+        .filter(item => item.kind === "workflow" && match(item.title))
+        .slice(0, 8)
+        .map(item => (
+          <button className="artifact-row" key={item.taskId} onClick={() => go({ screen: "workflow", taskId: item.taskId })}>
+            Workflow · {item.title}
+          </button>
+        ))}
+      {(runs.page?.items ?? [])
+        .filter(item => item.kind === "run" && match(`${item.title} ${item.runId}`))
+        .slice(0, 8)
+        .map(item =>
+          item.kind === "run" ? (
+            <button className="artifact-row" key={item.runId} onClick={() => go({ screen: "run", taskId: item.taskId, runId: item.runId })}>
+              Run · {item.title} · {new Date(item.time).toLocaleString("ko-KR")}
+            </button>
+          ) : null,
+        )}
+      {(workflows.error || runs.error) && <p className="subtle">저장 기록을 조회하지 못했습니다.</p>}
+    </Dialog>
+  );
+}
 
 export default function App() {
-  const [route, setRoute] = useState<WorkspaceRoute>({ page: "home" });
-  const theme = useTheme();
-  const [revision,setRevision]=useState(0);
-  const refresh=()=>setRevision(n=>n+1);
-  const [agentMode, setAgentMode] = useState(false);
-  const [session] = useState(() => new Map<string, unknown>());
-  const [events, setEvents] = useState<Activity[]>([]);
-  const composer = useRef<ComposerActions>(null);
-  const [origin, setOrigin] = useState<string>();
-  function navigate(next: WorkspaceRoute, fromTurn?: string) {
-    setOrigin(fromTurn);
-    setRoute(next);
-  }
-  function openEvent(event: Activity) {
-    if (event.saved && !document.getElementById(event.anchor)) { navigate(event.saved); return; }
-    if (!document.getElementById(event.anchor) && event.owner === "agent") { navigate({page:"runs"}); return; }
-    navigate({ page: "home" });
-    setAgentMode(event.owner === "agent");
-    focusTarget(event.anchor);
-  }
-  function report(event: Activity) {
-    setEvents(list => [...list.filter(item => item.id !== event.id), event]);
-  }
-  return (<SessionContext.Provider value={session}><ActivityContext.Provider value={report}>
-    <AppLayout events={events} openEvent={openEvent} dismiss={id => setEvents(list => list.filter(event => event.id !== id))}
-      newWork={() => { navigate({page:"home"}); setAgentMode(false); requestAnimationFrame(() => composer.current?.start()); }} revision={revision} route={route} navigate={navigate} {...theme}>
-      {route.page === "home" && <div className="row agent-mode-tabs">
-        <button aria-pressed={!agentMode} onClick={() => setAgentMode(false)}>업무 채팅</button>
-        <button aria-pressed={agentMode} onClick={() => setAgentMode(true)}>AI 계획·실행</button>
-      </div>}
-      {origin && route.page !== "home" && <button className="origin-link" onClick={() => {
-        navigate({page:"home"}); setAgentMode(origin.startsWith("agent-")); focusTarget(origin);
-      }}>{origin.startsWith("agent-") ? "요청한 실행 탭으로 돌아가기" : "요청한 대화로 돌아가기"}</button>}
-      {!origin && "taskId" in route && <small className="origin-hint">저장 기록에서 연 화면입니다. 목록에서 다른 기록을 찾을 수 있습니다.</small>}
-      <MainPage composer={composer} navigate={navigate} onSaved={refresh} hidden={route.page !== "home" || agentMode} />
-      <AgentTaskPanel onOpen={navigate} onSaved={refresh} hidden={route.page !== "home" || !agentMode} />
-      {route.page !== "home" && <WorkspacePages key={route.page} revision={revision} route={route} navigate={next => navigate(next, ["preview","run","artifact"].includes(next.page) ? origin : undefined)} {...theme} />}
-    </AppLayout></ActivityContext.Provider></SessionContext.Provider>
+  const s = useWorkspace();
+  const [expanded, setExpanded] = useState(false);
+  const [search, setSearch] = useState(false);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const root = document.documentElement;
+    const onResize = () => {
+      root.classList.add("window-resizing");
+      clearTimeout(timer);
+      timer = setTimeout(() => root.classList.remove("window-resizing"), 160);
+    };
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      clearTimeout(timer);
+      root.classList.remove("window-resizing");
+    };
+  }, []);
+  useEffect(() => {
+    initializeNavigation();
+    useWorkspace.getState().restorePath(location.pathname);
+    const pop = () => {
+      syncNavigation();
+      useWorkspace.getState().restorePath(location.pathname);
+    };
+    window.addEventListener("popstate", pop);
+    return () => window.removeEventListener("popstate", pop);
+  }, []);
+  useEffect(() => {
+    // Move focus to the new screen's heading so keyboard and screen reader users follow navigation.
+    const heading = document.querySelector<HTMLElement>("main h1");
+    if (heading && document.activeElement === document.body) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+  }, [s.route]);
+  const route = s.route;
+  return (
+    <div className="desktop">
+      <Titlebar
+        expanded={expanded}
+        onToggleSidebar={() => setExpanded(value => !value)}
+        onSearch={() => setSearch(true)}
+        onError={s.notify}
+      />
+      <Sidebar expanded={expanded} onCollapse={() => setExpanded(false)} />
+      <main className={`main ${expanded ? "with-sidebar" : ""}`}>
+        <Suspense fallback={<div className="loading">화면을 준비하고 있습니다…</div>}>
+          {route.screen === "home" ? (
+            <Home />
+          ) : route.screen === "workflow" ? (
+            <WorkflowPage key={route.taskId} taskId={route.taskId} />
+          ) : route.screen === "run" ? (
+            <RunPage key={route.runId} taskId={route.taskId} runId={route.runId} />
+          ) : route.screen === "library" ? (
+            <LibraryPage />
+          ) : route.screen === "runs" ? (
+            <RunsPage />
+          ) : route.screen === "artifacts" ? (
+            <ArtifactsPage />
+          ) : (
+            <SettingsPage />
+          )}
+        </Suspense>
+      </main>
+      {s.error && (
+        <div className="toast" role="alert">
+          <span>{s.error}</span>
+          <button aria-label="알림 닫기" onClick={() => s.notify("")}>
+            <X size={15} />
+          </button>
+        </div>
+      )}
+      {search && <SearchDialog onClose={() => setSearch(false)} />}
+    </div>
   );
 }

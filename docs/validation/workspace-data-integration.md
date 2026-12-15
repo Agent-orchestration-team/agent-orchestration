@@ -2,6 +2,8 @@
 
 2026년 11월 30일 · Windows 개발 앱 · 브랜치 `feat/workspace-data-integration` · 기준 커밋 `44a36fc2979e755fe3924e04d1ecb8ae3f2882af`
 
+> `workspace_query`의 Rust 조회 계약과 검증은 현재도 유효하다. 아래의 화면 파일(`src/pages/…`, `AgentTaskPanel` 등)은 2026-12-15 화면 통합 이전 구조이며, 현재 화면은 [디자인·기능 통합 검증](product-integration.md)을 참고한다.
+
 ## 결과
 
 데스크톱 Workspace에서 저장된 계획 52건, 실행 25건, Markdown 결과물 22개를 실제 IPC로 조회했다. 모든 항목을 개별 상세 조회하고 새 Tauri 앱 컨텍스트에서 반복했다. Windows 앱을 재시작한 뒤 기존 결과물의 Markdown을 열고 해당 실행과 원래 계획까지 이동했다. 기존 사용자 데이터 203개 파일의 경로·내용 해시는 조회 전후 동일했다. 추가 Live LLM 호출은 0건이다.

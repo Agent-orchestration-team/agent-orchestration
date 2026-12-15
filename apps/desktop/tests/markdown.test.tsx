@@ -1,12 +1,8 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { expect, it } from "vitest";
 import MarkdownContent from "../src/components/markdown/MarkdownContent";
-import WorkspacePages from "../src/pages/WorkspacePages";
-import App from "../src/app/App";
-import { invoke } from "@tauri-apps/api/core";
 import { workflowMarkdown } from "./fixtures/workflowMarkdown";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 it("MD-T01 headings 1–6, emphasis, inline code, rule and strike", () => {
   const { container } = render(<MarkdownContent content={Array.from({length: 6}, (_, i) => "#".repeat(i + 1) + " 제목" + i).join("\n\n") + "\n\n**굵게** *기울임* ~~취소~~ \u0060inline\u0060\n\n---"} />);
@@ -48,30 +44,6 @@ it("MD-T06 raw HTML, unsafe URLs and external images are inert", () => {
   expect(link).toHaveAttribute("target", "_blank");
   expect(link).toHaveAttribute("referrerpolicy", "no-referrer");
   expect(screen.getByText(/이미지 자동 로딩 안 함/)).toBeVisible();
-});
-it("MD-T07 user Markdown stays literal through submission and navigation", async () => {
-  vi.mocked(invoke).mockResolvedValueOnce({status:"received", requestId:"mismatch", receivedText:"unused"});
-  const { container } = render(<App />);
-  fireEvent.change(screen.getByRole("combobox", { name: "요청 모드" }), { target: { value: "core" } });
-  const raw = "  ### 제목\n**그대로** <img src=x>  ";
-  fireEvent.change(screen.getByRole("textbox", {name:"업무 요청"}), {target:{value:raw}});
-  fireEvent.click(screen.getByRole("button", {name:"전송"}));
-  await screen.findByText("나");
-  expect(container.querySelector(".chat-user p")?.textContent).toBe(raw);
-  expect(container.querySelector(".chat-user h3,.chat-user strong,.chat-user img")).toBeNull();
-  const rail = within(screen.getByRole("navigation", {name:"주 탐색"}));
-  fireEvent.click(rail.getByRole("button", {name:"결과물"}));
-  fireEvent.click(rail.getByRole("button", {name:"홈"}));
-  expect(container.querySelector(".chat-user p")?.textContent).toBe(raw);
-});
-it("MD-T08 available Markdown Artifact integrates renderer; JSON stays raw", () => {
-  const props = {navigate:vi.fn(), theme:"light" as const, toggleTheme:vi.fn()};
-  const { rerender, container } = render(<WorkspacePages {...props} route={{page:"artifact",artifact:0}} />);
-  expect(screen.getByRole("heading", {name:"경쟁 서비스 비교"})).toBeVisible();
-  expect(container.querySelector(".markdown-content")).not.toBeNull();
-  rerender(<WorkspacePages {...props} route={{page:"artifact",artifact:1}} />);
-  expect(container.querySelector(".markdown-content")).toBeNull();
-  expect(screen.getByLabelText("결과물 원문")).toHaveTextContent('"source"');
 });
 it("MD-T09 empty strings render safely", () => {
   const {container} = render(<MarkdownContent content="" />);

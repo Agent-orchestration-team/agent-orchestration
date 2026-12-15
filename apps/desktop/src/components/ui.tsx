@@ -1,0 +1,150 @@
+import { useEffect, useRef, type ReactNode } from 'react';
+import { X, Check, Circle, LoaderCircle, AlertTriangle, Ban } from 'lucide-react';
+// Saved record states from agent-runtime, plus step states derived for the graph.
+export const statusLabels: Record<string, string> = {
+  draft: '계획 준비',
+  needs_clarification: '추가 설명 필요',
+  failed: '실패',
+  checked: '준비 확인',
+  running: '실행 중으로 기록됨',
+  completed: '완료',
+  needs_review: '검토 필요',
+  cancelled: '취소',
+  blocked: '실행 준비 필요',
+  pending: '미실행',
+  in_progress: '실행 중',
+  pass: '검토 통과',
+  needs_revision: '수정 필요',
+};
+export const statusLabel = (value: string) => statusLabels[value] ?? value;
+const tone: Record<string, string> = {
+  completed: 'completed',
+  pass: 'completed',
+  draft: 'ready',
+  checked: 'ready',
+  in_progress: 'running',
+  running: 'running',
+  failed: 'failed',
+  cancelled: 'cancelled',
+  blocked: 'blocked',
+  needs_review: 'waiting_approval',
+  needs_revision: 'waiting_approval',
+  needs_clarification: 'waiting_approval',
+  pending: 'pending',
+};
+export function Status({ value }: { value: string }) {
+  const kind = tone[value] ?? 'pending';
+  const Icon =
+    kind === 'completed'
+      ? Check
+      : kind === 'running'
+        ? LoaderCircle
+        : kind === 'cancelled'
+          ? Ban
+          : ['failed', 'blocked', 'waiting_approval'].includes(kind)
+            ? AlertTriangle
+            : Circle;
+  return (
+    <span className={`status ${kind}`}>
+      <Icon size={12} className={kind === 'running' ? 'spin' : ''} />
+      {statusLabel(value)}
+    </span>
+  );
+}
+export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="empty">
+      <div className="empty-symbol">◇</div>
+      <h2>{title}</h2>
+      {children}
+    </div>
+  );
+}
+export function Dialog({
+  title,
+  children,
+  onClose,
+}: {
+  title: string;
+  children: ReactNode;
+  onClose(): void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    const previous = document.activeElement as HTMLElement;
+    dialog.showModal();
+    const cancel = (e: Event) => {
+      e.preventDefault();
+      onClose();
+    };
+    dialog.addEventListener('cancel', cancel);
+    return () => {
+      dialog.removeEventListener('cancel', cancel);
+      dialog.close();
+      previous?.focus();
+    };
+  }, [onClose]);
+  return (
+    <dialog ref={ref} className="dialog" aria-labelledby="dialog-title">
+      <div className="row">
+        <h2 id="dialog-title">{title}</h2>
+        <button className="icon-button" aria-label="닫기" onClick={onClose}>
+          <X size={18} />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  );
+}
+export function Download({
+  name,
+  content,
+  mime = 'text/plain',
+  blob,
+  children,
+}: {
+  name: string;
+  content?: string;
+  mime?: string;
+  blob?: Blob;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      className="button secondary"
+      onClick={() => {
+        const url = URL.createObjectURL(blob ?? new Blob([content ?? ''], { type: mime }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+export function PageHead({
+  kicker,
+  title,
+  description,
+  children,
+}: {
+  kicker: string;
+  title: string;
+  description?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <header className="page-head">
+      <div>
+        <div className="eyebrow">{kicker}</div>
+        <h1>{title}</h1>
+        {description && <p>{description}</p>}
+      </div>
+      <div className="actions">{children}</div>
+    </header>
+  );
+}
