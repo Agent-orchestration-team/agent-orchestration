@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ReactFlow,
   Handle,
@@ -120,6 +120,9 @@ export function Graph({
   onMove?(positions: Positions): void;
   list?: boolean;
 }) {
+  // Nodes are rebuilt from props, so keep React Flow's measured sizes here; a node
+  // without `measured` counts as uninitialized and cannot be dragged (error 015).
+  const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
   const nodes = useMemo(() => {
     let work = 0;
     return graph.nodes.map(node => {
@@ -145,6 +148,7 @@ export function Graph({
         id: node.id,
         type: "step",
         position,
+        measured: sizes[node.id],
         selected: selected === node.id,
         data: {
           node,
@@ -155,7 +159,7 @@ export function Graph({
         },
       };
     });
-  }, [graph, positions, statuses, selected]);
+  }, [graph, positions, statuses, selected, sizes]);
   if (list)
     return (
       <div className="step-list">
@@ -172,6 +176,13 @@ export function Graph({
       </div>
     );
   const change = (changes: NodeChange[]) => {
+    const measured = changes.flatMap(item => (item.type === "dimensions" && item.dimensions ? [[item.id, item.dimensions] as const] : []));
+    if (measured.length)
+      setSizes(current =>
+        measured.some(([id, size]) => current[id]?.width !== size.width || current[id]?.height !== size.height)
+          ? { ...current, ...Object.fromEntries(measured) }
+          : current,
+      );
     if (!onMove) return;
     const moved = applyNodeChanges(changes, nodes);
     const next = { ...positions };
