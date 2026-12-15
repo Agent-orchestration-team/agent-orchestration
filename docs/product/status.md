@@ -4,7 +4,7 @@
 
 ## 현재 위치
 
-디자인 프로토타입의 앱 셸·화면 구조를 팀 Runtime과 Rust 명령에 연결한 데스크톱 앱(브랜치 `feat/product-integration`, [PR #4](https://github.com/Agent-orchestration-team/agent-orchestration/pull/4)에서 리뷰 중). 소프트웨어 등록·공모전 제출용으로 폴더를 정리했다.
+디자인 프로토타입의 앱 셸·화면 구조를 팀 Runtime과 Rust 명령에 연결한 데스크톱 앱(브랜치 `feat/KAN-44-product-integration`, [PR #11](https://github.com/Agent-orchestration-team/agent-orchestration/pull/11)에서 리뷰 중, Jira KAN-44). 소프트웨어 등록·공모전 제출용으로 폴더를 정리했다.
 
 | 구분 | 상태 | 구현 방식 / 한계 |
 | --- | --- | --- |
