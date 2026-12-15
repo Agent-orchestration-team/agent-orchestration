@@ -18,3 +18,14 @@
 폴더 역할: 앱 `apps/desktop/`(프런트엔드는 `src/app`·`components`·`features`·`domain`·`platform`), Runtime `agent-runtime/`, 제품 설명 `docs/product/`, 구조 `docs/architecture/`, 검증 `docs/validation/`, 과거 기록 `docs/archive/`, 제출 자료 안내 `submission/`.
 
 UI 설계·개선·접근성·디자인 점검 작업에서 로컬에 `.agents/skills/orchestration-design/SKILL.md`가 있으면 함께 참고하되, 위 디자인 기준과 충돌하면 프로토타입 기준을 우선한다.
+
+## PR·이슈·CI
+
+PR과 이슈를 구분한다. PR에는 그 PR이 바꾼 것과 실제로 실행한 검증만 쓰고, 해결하지 못한 문제·재현하지 못한 현상·남은 작업은 이슈로 만든 뒤 PR에서 번호로만 연결한다(해결하면 `Closes #번호`, 관련만 있으면 `Refs #번호`).
+
+- PR 본문은 `.github/PULL_REQUEST_TEMPLATE.md`의 섹션(개요·관련 이슈·변경 사항·검증·화면 변경·체크리스트)을 그대로 쓴다. `gh pr create`에서는 템플릿 파일을 읽어 같은 섹션으로 `--body`를 채운다.
+- 이슈는 `.github/ISSUE_TEMPLATE/`의 두 양식을 따른다. `gh issue create`는 양식을 채워 주지 않으므로 같은 항목을 `###` 제목으로 써서 본문을 만든다.
+  - 버그(`bug.yml`, 라벨 `bug`): 현상 · 재현 방법 · 기대 동작 · 영역 · 실행 형태 · 환경 · 확인한 것 · 완료 조건
+  - 기능·작업(`task.yml`): 종류 · 배경 · 할 일(체크박스) · 영역 · 완료 조건 · 관련 자료. 라벨은 종류에 맞게 `enhancement`·`documentation` 중에서 붙인다.
+- 한 이슈에는 문제 하나, 한 PR로 끝낼 수 있는 크기의 작업 하나만 적는다. 이슈·PR 생성은 팀원이 보는 외부 작업이므로 사용자 확인을 받는다.
+- CI(`.github/workflows/ci.yml`)는 모든 PR과 `main`·`develop` 푸시에서 프런트엔드·Runtime·Rust 작업을 동시에 실행한다. PR 전에 같은 명령을 로컬에서 실행하고, CI가 실패한 채로 머지하지 않는다. 테스트를 CI에서 제외할 때는 이슈를 만들고 워크플로 주석에 번호를 남긴다.

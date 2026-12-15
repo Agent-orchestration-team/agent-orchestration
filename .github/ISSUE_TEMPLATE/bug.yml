@@ -1,0 +1,77 @@
+name: 버그
+description: 잘못 동작하거나 실패하는 것 (테스트 실패, 경고, 오류 포함)
+title: "[버그] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        한 이슈에는 문제 하나만 적습니다. 확인한 사실과 추측을 구분해서 씁니다.
+  - type: textarea
+    id: symptom
+    attributes:
+      label: 현상
+      description: 무엇이 잘못되는지. 오류 메시지와 로그는 코드 블록으로 붙입니다.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 재현 방법
+      description: 순서대로 적습니다. 재현하지 못했다면 그렇다고 쓰고 본 상황을 적습니다.
+      placeholder: |
+        1. `pnpm tauri dev`로 앱 실행
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대 동작
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 영역
+      multiple: true
+      options:
+        - 화면 (apps/desktop/src)
+        - Rust (apps/desktop/src-tauri)
+        - Runtime (agent-runtime)
+        - CI·빌드
+        - 문서
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 실행 형태
+      multiple: true
+      options:
+        - Tauri 데스크톱 앱
+        - 브라우저 미리보기 (pnpm dev)
+        - 테스트 / CI
+        - 해당 없음
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 환경
+      description: OS, Node, Rust 버전과 브랜치·커밋
+      placeholder: "macOS 15 · Node 24.x · Rust 1.99.1 · main@abc1234"
+    validations:
+      required: true
+  - type: textarea
+    id: checked
+    attributes:
+      label: 확인한 것
+      description: 이미 시도했거나 배제한 원인, 관련 PR·이슈 번호.
+  - type: textarea
+    id: done
+    attributes:
+      label: 완료 조건
+      description: 어떻게 확인되면 이 이슈를 닫을 수 있는지.
+    validations:
+      required: true
