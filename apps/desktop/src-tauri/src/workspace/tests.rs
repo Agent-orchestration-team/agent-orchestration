@@ -322,7 +322,7 @@ fn offline_desktop_writer_and_reader_share_new_records() {
     use std::process::Command;
     let f = Fixture::new();
     assert_eq!(f.list("list_workflows")["items"], json!([]));
-    let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../agent-runtime");
+    let runtime = crate::project_root().join("agent-runtime");
     let storage = f.0.join("agent-runtime/.local/desktop-tasks");
     let script = r#"
       import { desktopTask } from './src/task/desktop.ts';

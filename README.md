@@ -2,7 +2,7 @@
 
 Agent Workspace는 자연어로 요청한 업무를 **실행 전 계획, 단계별 작업, 검토 가능한 결과물**로 연결하는 캡스톤 디자인 프로젝트입니다. 사용자는 한 작업 공간에서 Workflow의 목적과 필요한 자료를 확인하고 실행 여부를 결정합니다. 현재 Windows 데스크톱 개발 앱에서 키 없이 데모 계획을 생성하고, 실행 결과를 Markdown 문서로 저장하는 흐름까지 검증했습니다.
 
-[설치 및 첫 실행](#설치-및-첫-실행) · [사용 방법](#사용-방법) · [실제-ai-설정](#실제-ai-설정) · [테스트와 검증](#테스트와-검증)
+[설치 및 첫 실행](#설치-및-첫-실행) · [사용 방법](#사용-방법) · [테스트와 검증](#테스트와-검증) · [등록·공모전 준비](submission/README.md)
 
 ## 주요 기능과 개발 상태
 
@@ -13,7 +13,7 @@ Agent Workspace는 자연어로 요청한 업무를 **실행 전 계획, 단계�
 | AI 계획·실행 | 데모 연동 검증 완료 | Runtime이 고정 예시로 계획을 생성·검증합니다. 사용자가 필수 자료를 채우고 실행하면 텍스트 작업을 순차 수행해 답변이나 검토 의견을 표시합니다. |
 | 실제 AI 모드 | Windows Home 실계정 검증 완료 | FactChat으로 계획을 생성하고 승인된 작업을 실행합니다. 설정·인증·호출 오류는 실패 상태로 전달합니다. |
 | Markdown 출력 | UI 연동 완료 | 계획·답변·검토 의견에 제목, 목록, GFM 표와 코드를 적용합니다. 긴 본문은 줄바꿈하고 표·코드는 내부에서 스크롤합니다. 사용자 채팅 원문은 일반 텍스트로 표시합니다. |
-| 실행 기록·결과물 | 부분 연동 | 실행 파일을 로컬에 저장하고 AI 화면에 ID와 경로를 표시합니다. 사이드바의 Workflows·Preview·Runs·Artifacts·Review는 예시 데이터로 탐색하는 화면입니다. |
+| 실행 기록·결과물 | 데스크톱 조회 연동 | 저장된 계획·실행·Markdown 결과물을 Workflows, Runs, Artifacts에서 조회합니다. Guidance와 일반 브라우저에는 데모 데이터가 표시됩니다. |
 | Runtime 확장 기능 | 내부 구현 / 데스크톱 UI 미연동 | 별도 CLI에 실행 재개·취소와 지속 실행 sidecar가 있습니다. 데스크톱 앱은 요청마다 Node 프로세스를 시작합니다. |
 
 ## 시스템 아키텍처
@@ -50,19 +50,22 @@ Rust 브리지는 Node 자식 프로세스와 표준 입력·출력으로 JSON�
 ## 프로젝트 구조
 
 ```text
-Agent-Workspace-App/
-├── src/
-│   ├── main.tsx                React 진입점
-│   ├── app/, layouts/, pages/  Home 모드, 탐색 및 페이지
-│   ├── features/user-input/    입력 검증, Rust 수신 확인, 채팅
-│   ├── features/agent-task/    계획 생성, 추가 자료 입력, 실행과 결과
-│   └── components/markdown/    공통 Markdown 렌더러와 스타일
-├── src-tauri/                 앱 설정, Rust 진입점 및 두 IPC 명령
-├── agent-runtime/             생성기·실행기·Provider, 스키마, CLI 및 테스트
-├── tests/                     Frontend 회귀·통합 테스트
-├── scripts/dev-env.cmd        Windows 개발 명령 실행
-└── docs/                      아키텍처, PoC 및 통합 검증 기록
+agent-orchestration/
+├── apps/desktop/
+│   ├── src/                   React 화면과 기능
+│   ├── src-tauri/             Rust IPC, 저장 기록 조회, 앱 설정과 아이콘
+│   └── tests/                 프런트엔드 검증과 테스트 자료
+├── agent-runtime/             Node 계획 생성·실행, 스키마, 예제와 테스트
+├── docs/
+│   ├── product/               제품 개요와 확인된 지원 범위
+│   ├── architecture/          현재 실행·저장 경계
+│   ├── validation/            검증 결과와 재현 범위
+│   └── archive/               과거 PoC, 초기 설계 및 통합 기록
+├── submission/               등록·공모전 제출본을 만들기 위한 안내
+└── scripts/                  Windows 개발 명령 실행
 ```
+
+루트의 `pnpm dev`, `pnpm build`, `pnpm test`, `pnpm tauri`는 `apps/desktop`에서 실행합니다. `agent-runtime`은 자체 npm 잠금 파일을 사용하고 실행 기록은 `agent-runtime/.local/desktop-tasks`에 저장합니다. `pnpm build`는 프런트엔드 빌드입니다. 설치본만으로 Runtime까지 배포하는 작업은 [제품 개요](docs/product/overview.md)에서 상태를 확인하세요.
 
 ## 필수 개발 환경
 
@@ -135,21 +138,21 @@ Home의 **AI 계획·실행 → 실행 모드 → 실제 AI**를 선택합니다
 
 ```powershell
 .\scripts\dev-env.cmd pnpm test
-.\scripts\dev-env.cmd pnpm exec tsc --noEmit -p tsconfig.test.json
+.\scripts\dev-env.cmd pnpm test:typecheck
 .\scripts\dev-env.cmd pnpm build
 .\scripts\dev-env.cmd npm --prefix agent-runtime run check
 .\scripts\dev-env.cmd npm --prefix agent-runtime test
-.\scripts\dev-env.cmd cargo check --locked --manifest-path src-tauri/Cargo.toml
-.\scripts\dev-env.cmd cargo test --locked --manifest-path src-tauri/Cargo.toml
+.\scripts\dev-env.cmd cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+.\scripts\dev-env.cmd cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```
 
-**2026-11-25 Windows 통합 검증 기록**에서 Frontend는 292개 통과, Runtime은 266개 통과·1개 건너뜀(Windows CLI Ctrl+C 검사), Rust는 8개 통과했습니다. 실제 Tauri 창에서 데모 계획 생성, 사용자 실행, 결과 파일 저장과 Markdown 표시를 확인했습니다. 이후 Windows Home에서 FactChat Live 계획 생성, 실행 승인, 최종 검토 및 답변 파일 저장을 검증했습니다. [채팅 실행 검증 보고서](docs/poc/workflow-chat/interactive-workflow-message-test-results.md) [통합 검증 결과 및 수동 확인 절차](docs/integration/integration-test-results.md)
+팀의 Windows 개발 앱에서 Tauri 데모 실행과 실제 FactChat 계획·승인·실행을 검증했습니다. 검증 환경과 날짜는 이전 보고서에서 확인할 수 있습니다. [채팅 실행 검증 보고서](docs/archive/poc/workflow-chat/interactive-workflow-message-test-results.md) · [통합 검증 결과](docs/archive/integration/integration-test-results.md)
 
 ## 관련 문서
 
-- [통합 설계 및 구현 내역](docs/integration/integration-report.md)
-- [FE–Core API 초안](docs/poc/user-input/fe-core-api-contract.md) · [Rust 수신 검증](docs/poc/user-input/reception-test-results.md) · [채팅 출력 검증](docs/poc/user-input/chat-ui-test-results.md)
-- [Workspace UI 검증](docs/poc/user-input/workspace-ui-test-results.md) · [Markdown 렌더링 검증](docs/poc/user-input/markdown-rendering-test-results.md)
+- [저장된 Workspace 검증](docs/validation/workspace-data-integration.md) · [과거 통합 기록](docs/archive/integration/integration-report.md)
+- [등록·공모전 준비용 폴더 이동 검증](docs/validation/product-layout.md)
+- [과거 FE–Core API 초안](docs/archive/poc/user-input/fe-core-api-contract.md) · [과거 Markdown 렌더링 검증](docs/archive/poc/user-input/markdown-rendering-test-results.md)
 - [AI Runtime 사용 안내](agent-runtime/README.md) · [Workflow 생성기](agent-runtime/docs/workflow-generator.md)
 
 ## 현재 제한과 후속 범위

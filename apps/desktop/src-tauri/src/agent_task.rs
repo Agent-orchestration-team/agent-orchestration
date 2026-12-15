@@ -23,7 +23,7 @@ pub async fn agent_task(payload: Value) -> Result<Value, String> {
     let guard = BusyGuard;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../agent-runtime");
+        let root = crate::project_root().join("agent-runtime");
         let node = std::env::var_os("AGENT_NODE_PATH").unwrap_or_else(|| "node".into());
         let mut command = Command::new(node);
         command.current_dir(root).args([

@@ -448,14 +448,7 @@ pub(super) fn query(project: &Path, q: Query) -> Result<Value> {
 }
 #[tauri::command]
 pub async fn workspace_query(request: Query) -> Result<Value> {
-    tauri::async_runtime::spawn_blocking(move || {
-        query(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .ok_or("ROOT")?,
-            request,
-        )
-    })
-    .await
-    .map_err(|_| "QUERY_FAILED")?
+    tauri::async_runtime::spawn_blocking(move || query(crate::project_root(), request))
+        .await
+        .map_err(|_| "QUERY_FAILED")?
 }

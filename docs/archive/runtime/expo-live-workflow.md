@@ -16,7 +16,7 @@
 설정 순서는 아래와 같다.
 
 1. 학교 AI,ble에 로그인하고 왼쪽 아래 **API Gateway → API 키 생성**에서 본인 키를 발급한다. [공식 인증 안내](https://docs.mindlogic.ai/docs/dcu-ac/api-gateway/getting-started/authentication)
-2. `agent-runtime/.env`에 직접 입력한다. 비밀값이 없는 원본은 [설정 템플릿](../.env.example)이다. `FACTCHAT_API_KEY`만 먼저 채우고 `AI_BACKEND=factchat`, `FACTCHAT_BASE_URL=https://factchat-cloud.mindlogic.ai/v1/gateway`, `WORKFLOW_PROVIDER=openai`를 사용한다. 기존 설정 파일은 보존한다.
+2. `agent-runtime/.env`에 직접 입력한다. 비밀값이 없는 원본은 [설정 템플릿](../../../agent-runtime/.env.example)이다. `FACTCHAT_API_KEY`만 먼저 채우고 `AI_BACKEND=factchat`, `FACTCHAT_BASE_URL=https://factchat-cloud.mindlogic.ai/v1/gateway`, `WORKFLOW_PROVIDER=openai`를 사용한다. 기존 설정 파일은 보존한다.
 3. 외부 호출 승인 후 프로젝트 루트에서 `.\scripts\dev-env.cmd npm --prefix agent-runtime run models`로 계정의 모델을 조회한다. 이 명령은 생성 요청 없이 Bearer 인증으로 `GET /v1/gateway/models/?type=llm`을 사용한다. 응답의 OpenAI 계열 `id`를 `OPENAI_MODEL`에 그대로 저장한다. 다른 계열이면 `WORKFLOW_PROVIDER`와 `GEMINI_MODEL` 또는 `CLAUDE_MODEL`을 함께 변경한다. [공식 모델 목록 안내](https://docs.mindlogic.ai/docs/dcu-ac/api-gateway/getting-started/models)
 4. `WORKFLOW_MODEL`은 비워 둔다. 데스크톱은 설정된 경우 이 ID를 **생성·실행·최종 검토 모두**에 우선 적용한다. 실행은 매번 현재 설정을 다시 로드하므로 계획과 실행 사이에 설정을 유지한다. `.\scripts\dev-env.cmd npm --prefix agent-runtime run doctor`로 사용할 계열의 설정 상태를 확인한다. 나머지 계열은 비워 둘 수 있다. doctor는 키의 유효성이나 모델별 기능을 확인하지 않는다.
 

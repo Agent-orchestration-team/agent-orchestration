@@ -15,6 +15,7 @@ dist/
 dist-ssr/
 target/
 *.tsbuildinfo
+/submission/artifacts/
 
 # Test outputs
 coverage/
