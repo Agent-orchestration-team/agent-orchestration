@@ -1,1 +1,6 @@
+# 작업·버그는 Jira(KAN)에서 관리한다. GitHub에서는 새 이슈를 만들지 않는다.
 blank_issues_enabled: false
+contact_links:
+  - name: Jira KAN 보드에서 이슈 만들기
+    url: https://usuk1223.atlassian.net/jira/software/projects/KAN/boards/1
+    about: 작업·버그·검증 항목은 모두 Jira KAN 프로젝트에 만듭니다. 규칙은 .github/CONTRIBUTING.md를 참고하세요.

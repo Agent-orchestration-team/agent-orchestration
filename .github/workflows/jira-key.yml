@@ -1,0 +1,37 @@
+name: Jira 키
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jira-key-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  jira-key:
+    name: PR 제목·브랜치의 KAN 키
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: KAN-번호 확인
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          # develop → main 같은 통합 브랜치 PR은 여러 이슈를 묶으므로 검사하지 않는다.
+          case "$BRANCH" in main|develop) echo "통합 브랜치 PR: 검사 생략"; exit 0;; esac
+          ok=1
+          if ! printf '%s' "$TITLE" | grep -Eq '^\[KAN-[0-9]+\] '; then
+            echo "::error title=PR 제목::'[KAN-번호] 타입: 요약' 형식이어야 합니다. 지금: $TITLE"
+            ok=0
+          fi
+          if ! printf '%s' "$BRANCH" | grep -Eq '(^|/)KAN-[0-9]+(-|$)'; then
+            echo "::error title=브랜치 이름::'타입/KAN-번호-설명' 형식이어야 합니다 (예: feat/KAN-12-graph-drag). 지금: $BRANCH"
+            ok=0
+          fi
+          [ "$ok" = 1 ] && echo "제목·브랜치 모두 KAN 키 확인"
+          [ "$ok" = 1 ]
