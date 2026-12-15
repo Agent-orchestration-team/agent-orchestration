@@ -1,0 +1,33 @@
+name: 작업
+description: 기능·검증·문서·정리 작업. 먼저 Jira KAN 이슈를 만들고 그 키를 제목에 넣습니다.
+title: "[KAN-][기능] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        제목: `[KAN-번호][유형] 요약` — 유형은 `기능` · `검증` · `문서` · `정리` 중 하나. 예: `[KAN-32][기능] Runtime·Node 동봉 독립 설치본`
+        일정·담당·진행 상태는 Jira에서 관리하고, 여기에는 개발에 필요한 내용만 적습니다.
+  - type: input
+    id: jira
+    attributes:
+      label: Jira
+      description: 연결된 Jira 이슈 키
+      placeholder: KAN-123
+    validations:
+      required: true
+  - type: textarea
+    id: background
+    attributes:
+      label: 배경
+      description: 왜 필요한지, 지금 상태는 어떤지. 한두 줄.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: 완료 조건
+      description: 남은 일만 체크리스트로. 검증 결과를 남길 위치(docs/validation/ 등)도 적습니다.
+      value: |
+        - [ ]
+    validations:
+      required: true

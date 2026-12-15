@@ -1,6 +1,6 @@
-# 작업·버그는 Jira(KAN)에서 관리한다. GitHub에서는 새 이슈를 만들지 않는다.
+# GitHub 이슈는 개발 내용, Jira KAN은 일정·담당·진행 상태를 관리한다. 모든 GitHub 이슈는 Jira 이슈 하나와 연결된다.
 blank_issues_enabled: false
 contact_links:
-  - name: Jira KAN 보드에서 이슈 만들기
+  - name: Jira KAN 보드 (일정·담당·진행 상태)
     url: https://usuk1223.atlassian.net/jira/software/projects/KAN/boards/1
-    about: 작업·버그·검증 항목은 모두 Jira KAN 프로젝트에 만듭니다. 규칙은 .github/CONTRIBUTING.md를 참고하세요.
+    about: GitHub 이슈를 만들기 전에 Jira 이슈를 먼저 만들고 그 키를 제목에 넣습니다. 규칙은 .github/CONTRIBUTING.md에 있습니다.
