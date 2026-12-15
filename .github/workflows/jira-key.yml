@@ -30,7 +30,7 @@ jobs:
             ok=0
           fi
           if ! printf '%s' "$BRANCH" | grep -Eq '(^|/)KAN-[0-9]+(-|$)'; then
-            echo "::error title=브랜치 이름::'타입/KAN-번호-설명' 형식이어야 합니다 (예: feat/KAN-12-graph-drag). 지금: $BRANCH"
+            echo "::error title=브랜치 이름::'타입/KAN-번호-설명' 형식이어야 합니다 (예: feat/KAN-123-graph-drag). 지금: $BRANCH"
             ok=0
           fi
           [ "$ok" = 1 ] && echo "제목·브랜치 모두 KAN 키 확인"
