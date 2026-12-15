@@ -141,7 +141,7 @@ cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
 
 ## 관련 문서
 
-- [제품 개요와 지원 범위](docs/product/overview.md) · [통합 아키텍처](docs/architecture/integrated-architecture.md)
+- [개발 진행 상황](docs/product/status.md) · [제품 개요와 지원 범위](docs/product/overview.md) · [통합 아키텍처](docs/architecture/integrated-architecture.md)
 - [통합 검증 기록](docs/validation/product-integration.md) · [저장된 Workspace 조회 검증](docs/validation/workspace-data-integration.md) · [폴더 이동 검증](docs/validation/product-layout.md)
 - [디자인 프로토타입 기록](docs/archive/prototype/README.md) · [과거 PoC와 통합 이력](docs/archive/README.md)
 - [AI Runtime 사용 안내](agent-runtime/README.md) · [Workflow 생성기](agent-runtime/docs/workflow-generator.md)
