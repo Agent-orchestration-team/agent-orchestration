@@ -1,6 +1,8 @@
 import { AgentError } from '../types.js';
 import { MAX_RESPONSE_BYTES } from '../providers/http.js';
+import { StructuredOutputUnsupportedError } from '../providers/structured.js';
 export function modelFailure(error: unknown): { code: string; message: string } {
+  if (error instanceof StructuredOutputUnsupportedError) return { code: error.code, message: '이 실행 경로는 Gemini 본사 API의 구조화 출력을 아직 지원하지 않습니다. 학교 Gateway 설정을 사용하세요.' };
   if (!(error instanceof AgentError)) return { code: 'MODEL_CALL_FAILED', message: '모델 호출에 실패했습니다. 연결 상태와 설정을 확인하세요.' };
   const status = /^API HTTP (\d{3}):/.exec(error.message)?.[1];
   if (status) return { code: `API_HTTP_${status}`, message: ['401','403'].includes(status) ? 'API 키와 모델 접근 권한을 확인하세요.' : status === '429' ? '학교 API 잔액 또는 요청 한도를 확인하세요.' : ['400','404'].includes(status) ? '모델 ID와 Chat Completions API 지원 여부를 확인하세요.' : '학교 API 서비스 상태를 확인하세요.' };
@@ -23,10 +25,4 @@ export function stopFailure(signal: AbortSignal): { code: 'CANCELLED' | 'RUN_TIM
   return (signal.reason as { name?: unknown } | undefined)?.name === 'TimeoutError'
     ? { code: 'RUN_TIMEOUT', message: '전체 실행 제한 시간이 지나 중단했습니다.' }
     : { code: 'CANCELLED', message: '사용자가 실행을 취소했습니다.' };
-}
-export function parseModelJson(raw: string): unknown {
-  const trimmed = raw.trim();
-  // Accept exactly one wrapping JSON fence; never extract arbitrary braces from prose.
-  const fenced = /^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```$/i.exec(trimmed);
-  return JSON.parse(fenced ? fenced[1]! : trimmed);
 }

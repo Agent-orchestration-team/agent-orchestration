@@ -1,7 +1,8 @@
 import { resolveSettings, factchatEndpoint } from '../providers/config.js';
 import { AgentError } from '../types.js';
 import { array, object, text, type Transport } from '../providers/http.js';
-import { responseJsonSchema } from './schema.js';
+import { workflowDraftOutput } from './schema.js';
+import { structuredRequestFields } from '../providers/structured.js';
 export interface Usage { input_tokens: number; output_tokens: number; total_tokens: number }
 export interface ProviderReply { value: unknown; usage: Usage | null; response_id: string | null }
 export interface GenerationProvider {
@@ -55,10 +56,10 @@ export function createOpenAIProvider(settings: { key: string; model: string; gat
           body: JSON.stringify(gateway ? {
             model: settings.model, stream: false, max_tokens: input.maxOutputTokens,
             messages: [{ role: 'system', content: input.system }, { role: 'user', content: input.context }],
-            response_format: { type: 'json_schema', json_schema: { name: 'workflow_draft', strict: true, schema: responseJsonSchema() } },
+            ...structuredRequestFields('chat_completions', workflowDraftOutput()),
           } : { model: settings.model, store: false, instructions: input.system, input: input.context,
             max_output_tokens: input.maxOutputTokens,
-            text: { format: { type: 'json_schema', name: 'workflow_draft', strict: true, schema: responseJsonSchema() } },
+            ...structuredRequestFields('openai_responses', workflowDraftOutput()),
           }),
         });
         if (!response.ok) {
