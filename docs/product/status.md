@@ -44,6 +44,8 @@
 
 2026-12-16 macOS, `pnpm tauri dev`: 빌드 오류 없이 창(Agent Workspace)이 열렸고, 앱 데이터 폴더로 옮긴 기존 기록을 Workflow 화면에 불러왔다. 화면 구성은 접근성 트리로만 확인했다. 신호등 버튼 배치와 Demo 계획→승인→실행 흐름은 아직 확인하지 않았다.
 
+2026-12-16 macOS(Node 26.15), Live 설정 오류 전달과 Demo 실행 분리(KAN-2): `desktop-cli`가 계획 생성의 `CONFIG_MISSING`·`CONFIG_INVALID`·`CONFIG_UNSUPPORTED`를 `error`로 그대로 전달하고(그 외는 `RUNTIME_ERROR`), Demo 실행은 `WORKFLOW_PROVIDER` 값과 무관하게 동작한다. Live 실행의 `WORKFLOW_PROVIDER`는 trim한 뒤 실행 기록 저장 전에 검사한다. 보고서 비밀정보 가림은 trim한 키 값도 가린다. Runtime 281개 통과(Demo·Live 실행 2개, 공백 키 가림 1개, `desktop-cli` 프로세스 테스트 3개 추가). Live 호출과 Tauri 창은 이 변경에서 확인하지 않았다.
+
 2026-12-16 macOS(Node 26.15, pnpm 10.34.9), Dialog·첨부·접근성 정리(KAN-5): Dialog가 열린 채 부모가 다시 그려져도 `showModal`/`close`가 다시 호출되지 않고, 읽기에 실패한 첨부는 거부 목록에 들어가며, 허용된 파일이 없으면 추가 설명 요청 안내를 지우지 않는다. 필요한 자료 입력과 파일 버튼을 label에서 분리했고(입력 이름은 설명 그대로), Settings 오류 문구를 입력에 연결했고, 실행 이력 표의 빈 머리글에 이름을 줬다. `pnpm test` 196개(새 6개, 변경 전 코드에서는 6개 모두 실패), `pnpm test:typecheck`, `pnpm build` 통과. jsdom 검증이라 Tauri 창의 포커스 동작과 화면 낭독기는 확인하지 않았다.
 
 ## 다음 순서
