@@ -234,9 +234,32 @@ fn ids(dir: &Dir) -> Result<Vec<String>> {
     Ok(names)
 }
 
-fn visit_task(root: &Dir, task: &str, q: &Query, page: &mut Page) -> Result<()> {
+/// A task that could not be read, and the entry (relative to `desktop-tasks`) that failed.
+/// Folders end with `/`; any other failure is reported against `record.json`.
+struct Failure {
+    file: String,
+    code: &'static str,
+}
+impl From<&'static str> for Failure {
+    fn from(code: &'static str) -> Self {
+        Self {
+            file: "record.json".into(),
+            code,
+        }
+    }
+}
+fn at(file: String) -> impl FnOnce(&'static str) -> Failure {
+    move |code| Failure { file, code }
+}
+
+fn visit_task(
+    root: &Dir,
+    task: &str,
+    q: &Query,
+    page: &mut Page,
+) -> std::result::Result<(), Failure> {
     page.count()?;
-    let folder = root.dir(task)?;
+    let folder = root.dir(task).map_err(at(format!("{task}/")))?;
     let read_record = || {
         let r: Record = parse(&folder, "record.json")?;
         let flow = graph(&r.response);
@@ -256,7 +279,7 @@ fn visit_task(root: &Dir, task: &str, q: &Query, page: &mut Page) -> Result<()> 
         Ok(r) => Some(r),
         Err(code) => {
             if matches!(q, Query::GetWorkflow { .. } | Query::ListWorkflows {}) {
-                return Err(code);
+                return Err(code.into());
             }
             page.warn(task, None, "record.json", code);
             None
@@ -292,7 +315,7 @@ fn visit_task(root: &Dir, task: &str, q: &Query, page: &mut Page) -> Result<()> 
     {
         let mut item = json!({"kind":"workflow","taskId":task,"title":title,"status":record.outcome,"time":record.started_at,"mode":mode});
         if matches!(q, Query::ListWorkflows {}) {
-            return page.add(item);
+            return Ok(page.add(item)?);
         }
         item["request"] = json!(record.request.request);
         item["goal"] = json!(record.response.as_ref().map(|r| &r.intent.goal));
@@ -309,26 +332,33 @@ fn visit_task(root: &Dir, task: &str, q: &Query, page: &mut Page) -> Result<()> 
     let runs = match folder.dir("runs") {
         Ok(d) => d,
         Err("MISSING") if q.run().is_none() => return Ok(()),
-        Err(code) => return Err(code),
+        Err(code) => return Err(at(format!("{task}/runs/"))(code)),
     };
     let run_ids = match q.run() {
         Some(id) => vec![id.to_owned()],
-        None => ids(&runs)?,
+        None => ids(&runs).map_err(at(format!("{task}/runs/")))?,
     };
     for id in run_ids {
         page.count()?;
-        let result = visit_run(&runs, task, &id, &title, mode, record.is_some(), q, page);
-        if let Err(code) = result {
+        let result = match runs.dir(&id) {
+            Ok(dir) => visit_run(&dir, task, &id, &title, mode, record.is_some(), q, page)
+                .map_err(|code| ("execution.json".to_owned(), code)),
+            Err(code) => Err((format!("{task}/runs/{id}/"), code)),
+        };
+        if let Err((file, code)) = result {
             if q.run().is_some() || matches!(code, "RESPONSE_LIMIT" | "ENTRY_LIMIT") {
-                return Err(code);
+                return Err(code.into());
             }
-            page.warn(task, Some(&id), "execution.json", code);
+            page.warn(task, Some(&id), &file, code);
         }
     }
     Ok(())
 }
+// Grouping these into a struct changes the reader's structure, not just its style.
+// Left for a separate refactor; KAN-4 also changes this signature.
+#[allow(clippy::too_many_arguments)]
 fn visit_run(
-    runs: &Dir,
+    dir: &Dir,
     task: &str,
     id: &str,
     title: &str,
@@ -337,8 +367,7 @@ fn visit_run(
     q: &Query,
     page: &mut Page,
 ) -> Result<()> {
-    let dir = runs.dir(id)?;
-    let run: Run = parse(&dir, "execution.json")?;
+    let run: Run = parse(dir, "execution.json")?;
     if run.id != id
         || run.updated_at.is_empty()
         || !matches!(
@@ -417,7 +446,7 @@ fn visit_run(
                 if wanted != name {
                     continue;
                 }
-                row["markdown"] = json!(content(&dir, name)?);
+                row["markdown"] = json!(content(dir, name)?);
             }
             page.add(row)?;
         }
@@ -441,19 +470,19 @@ pub(super) fn query(data: &Path, q: Query) -> Result<Value> {
             None => ids(&root)?,
         };
         for task in tasks {
-            if let Err(code) = visit_task(&root, &task, &q, &mut page) {
+            if let Err(Failure { file, code }) = visit_task(&root, &task, &q, &mut page) {
                 if !q.list() || matches!(code, "RESPONSE_LIMIT" | "ENTRY_LIMIT") {
                     return Err(code);
                 }
-                page.warn(&task, None, "record.json", code);
+                page.warn(&task, None, &file, code);
             }
         }
         Ok(())
     })();
-    if let Err(code) = read {
-        if !(code == "MISSING" && q.list()) {
-            return Err(code);
-        }
+    if let Err(code) = read
+        && !(code == "MISSING" && q.list())
+    {
+        return Err(code);
     }
     if !q.list() && page.items.is_empty() {
         return Err("MISSING");

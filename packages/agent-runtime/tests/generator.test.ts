@@ -283,6 +283,14 @@ test('빈 입력·중복 도구·무한한 설정·문맥 초과는 호출 전�
   const r = await generateWorkflow(input(), sequence([draft()]), { maxContextChars: 100 });
   assert.equal(r.error?.code, 'CONTEXT_LIMIT'); assert.equal(r.stats.model_calls, 0);
 });
+test('요청은 화면과 같은 20,000자까지 받고 그 이상은 호출 전에 거부한다', async () => {
+  for (const length of [12001, 20000]) {
+    assert.equal(GeneratorRequestSchema.safeParse({ request: '가'.repeat(length) }).success, true);
+    const r = await generateWorkflow({ ...input(), request: '가'.repeat(length) }, sequence([draft()]));
+    assert.notEqual(r.error?.code, 'CONTEXT_LIMIT'); assert.equal(r.stats.model_calls, 1);
+  }
+  assert.equal(GeneratorRequestSchema.safeParse({ request: '가'.repeat(20001) }).success, false);
+});
 test('질문 응답은 검증 통과 후 즉시 반환하며 작업 실행 안 함', async () => {
   const r = await generateWorkflow({ request: '뭐 좀 만들어줘' }, demoProvider('clarification'));
   assert.equal(r.outcome, 'needs_clarification'); assert.equal(r.response?.workflow, null); assert.equal(r.stats.model_calls, 1); assert.equal(r.human_review_required, false);

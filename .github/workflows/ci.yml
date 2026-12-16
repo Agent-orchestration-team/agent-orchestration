@@ -14,7 +14,7 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-# 세 작업은 서로 기다리지 않고 동시에 실행된다.
+# 작업들은 서로 기다리지 않고 동시에 실행된다.
 jobs:
   frontend:
     name: 프런트엔드 (테스트·타입·빌드)
@@ -48,7 +48,7 @@ jobs:
       - run: npm --prefix packages/agent-runtime test
 
   rust:
-    name: Rust (단위·Workspace IPC)
+    name: Rust (단위·IPC)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -71,5 +71,24 @@ jobs:
           cache: npm
           cache-dependency-path: packages/agent-runtime/package-lock.json
       - run: npm --prefix packages/agent-runtime ci --ignore-scripts
-      # tests/reception_ipc.rs는 ACL `Plugin not found`로 실패 중이라 제외한다 고치면 `cargo test`로 되돌린다.
-      - run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib --test workspace_ipc
+      - run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+      # ubuntu에서 도는 clippy는 macOS·Windows 전용 코드(cfg)를 검사하지 않는다. 그 코드는 아래 rust-platforms가 컴파일만 확인한다.
+      - run: cargo clippy --locked --all-targets --manifest-path apps/desktop/src-tauri/Cargo.toml -- -D warnings
+
+  rust-platforms:
+    name: Rust 컴파일 (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust 툴체인 (rust-toolchain.toml)
+        shell: bash
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - run: cargo check --locked --all-targets --manifest-path apps/desktop/src-tauri/Cargo.toml

@@ -10,12 +10,13 @@ import {
   Play,
 } from "lucide-react";
 import { useWorkspace } from "../app/store";
+import { useShallow } from "zustand/react/shallow";
 import { useGraphLayout } from "../app/useGraphLayout";
 import { Graph } from "../components/Graph";
 import { Dialog, Download, Empty, PageHead, Status } from "../components/ui";
 import MarkdownContent from "../components/markdown/MarkdownContent";
 import { runErrorMessage } from "../domain/run";
-import { queryErrorMessage, useQuery, type FileName, type Graph as Plan, type Run, type Step } from "../domain/workspace";
+import { formatTime, queryErrorMessage, useQuery, type FileName, type Graph as Plan, type Run, type Step } from "../domain/workspace";
 import { QueryWarnings } from "./Library";
 import { PlanLink, StepDetail } from "./Workflow";
 
@@ -66,7 +67,8 @@ export function ArtifactPreview({
         </article>
       )}
       <div className="actions end">
-        <Download name={name} content={markdown ?? ""} mime="text/markdown">
+        {/* An empty file is a valid result; only a document still loading (or failed) has nothing to save. */}
+        <Download name={name} content={markdown ?? ""} mime="text/markdown" disabled={markdown === undefined}>
           <DownloadIcon size={14} />
           파일 다운로드
         </Download>
@@ -78,7 +80,9 @@ export function ArtifactPreview({
 function ResultDocument({ run, taskId, runId }: { run: Run; taskId: string; runId: string }) {
   const revision = useWorkspace(s => s.revision);
   const primary: FileName | undefined = run.files.includes("answer.md") ? "answer.md" : run.files[0];
-  const { page } = useQuery(primary ? { action: "get_artifact", taskId, runId, name: primary } : null, revision);
+  const { page, error } = useQuery(primary ? { action: "get_artifact", taskId, runId, name: primary } : null, revision);
+  // A run without files queries nothing, so it never counts as loading.
+  const loading = !!primary && !page && !error;
   const review = useQuery(primary === "draft.md" && run.files.includes("review.md") ? { action: "get_artifact", taskId, runId, name: "review.md" } : null, revision);
   const text = (item: typeof page) => (item?.items[0]?.kind === "artifact" ? item.items[0].markdown : undefined);
   const body = text(page) ?? Object.values(run.output ?? {}).join("\n\n");
@@ -91,7 +95,18 @@ function ResultDocument({ run, taskId, runId }: { run: Run; taskId: string; runI
           <strong>{runErrorMessage(run.error)}</strong> <code>{run.error}</code>
         </div>
       )}
-      {body.trim() ? <MarkdownContent content={body} /> : <p className="subtle">저장된 결과 본문이 없습니다.</p>}
+      {error && (
+        <p className="notice error-notice" role="alert">
+          {queryErrorMessage(error)} ({error}) 저장된 단계 출력을 대신 보여 줍니다.
+        </p>
+      )}
+      {loading ? (
+        <p role="status">결과물을 불러오고 있습니다…</p>
+      ) : body.trim() ? (
+        <MarkdownContent content={body} />
+      ) : (
+        <p className="subtle">저장된 결과 본문이 없습니다.</p>
+      )}
       {reviewText && (
         <>
           <hr />
@@ -104,7 +119,7 @@ function ResultDocument({ run, taskId, runId }: { run: Run; taskId: string; runI
 }
 
 export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
-  const s = useWorkspace();
+  const s = useWorkspace(useShallow(state => ({ navigate: state.navigate, revision: state.revision, runResults: state.runResults[runId], select: state.select, selected: state.selected })));
   const [retry, setRetry] = useState(0);
   const { page, error } = useQuery({ action: "get_run", taskId, runId }, s.revision + retry);
   const run = page?.items.find((item): item is Run => item.kind === "run");
@@ -116,7 +131,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
   const [artifact, setArtifact] = useState<FileName>();
   const steps = useMemo(() => run?.steps ?? [], [run]);
   const statuses = useMemo(() => (graph && run ? nodeStatuses(graph, run, steps) : {}), [graph, run, steps]);
-  const session = s.runResults[runId];
+  const session = s.runResults;
   if (!page || !run)
     return (
       <div className="page">
@@ -142,7 +157,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
   const selectedNode = graph?.nodes.find(node => node.id === s.selected);
   const selectedSteps = steps.filter(step => step.node_id === s.selected);
   const stepName = (id: string) => graph?.nodes.find(node => node.id === id)?.name ?? id;
-  const time = new Date(run.time).toLocaleString("ko-KR");
+  const time = formatTime(run.time);
   if (view === "result")
     return (
       <div className="page result-page">
@@ -230,7 +245,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
             <ArrowLeft size={17} />
           </button>
           <div>
-            <div className="eyebrow">WORKFLOW RUN · {run.mode === "live" ? "LIVE" : "DEMO"} · 읽기 전용 기록</div>
+            <div className="eyebrow">WORKFLOW RUN · {run.mode === "live" ? "LIVE" : run.mode === "demo" ? "DEMO" : "MODE UNKNOWN"} · 읽기 전용 기록</div>
             <h1>{run.title}</h1>
           </div>
           <Status value={run.status} />
@@ -376,7 +391,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
             )}
           </div>
           <div className="inspector-footer">
-            <span className="subtle">{run.mode === "demo" ? "Demo · 고정 응답 · 실제 Tool 실행 없음" : "Live · 텍스트 작업만 실행"}</span>
+            <span className="subtle">{run.mode === "demo" ? "Demo · 고정 응답 · 실제 Tool 실행 없음" : run.mode === "live" ? "Live · 텍스트 작업만 실행" : "MODE UNKNOWN"}</span>
             <button className="button secondary wide" onClick={() => setView("result")}>
               결과 문서 보기 <ArrowUpRight size={13} />
             </button>

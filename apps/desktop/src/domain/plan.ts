@@ -72,9 +72,14 @@ export function validatePlan(value: unknown, mode: PlanMode): WorkflowReply {
 }
 
 export function bridgeFailure(reason: unknown): { kind: "failed"; message: string } {
+  // Messages the Rust agent_task command returns, compared verbatim (src-tauri/src/agent_task.rs).
   const safe = ["이미 AI 작업이 실행 중입니다.", "Runtime 시간 초과 또는 프로세스 오류",
     "Runtime JSON 응답 오류", "Runtime 응답 형식 오류", "Runtime 응답 크기 초과",
-    "Node 24 설치와 AGENT_NODE_PATH를 확인하세요."];
+    "Node 24 설치와 AGENT_NODE_PATH를 확인하세요.", "앱 데이터 폴더를 만들 수 없습니다.",
+    "Runtime 작업 처리 실패", "요청 형식 오류", "입력 자료 크기 초과", "Runtime 입력 오류",
+    "Runtime 입력 전달 실패", "Runtime 출력 오류", "Runtime 출력 읽기 실패"];
+  if (reason === "DATA_DIR_UNAVAILABLE")
+    return { kind: "failed", message: "앱 데이터 폴더를 찾을 수 없습니다. AGENT_WORKSPACE_DATA_DIR 설정을 확인하세요." };
   return { kind: "failed", message: typeof reason === "string" && safe.includes(reason)
     ? reason : "Workflow 통신 오류입니다. 데스크톱 앱과 Runtime 연결을 확인하세요." };
 }

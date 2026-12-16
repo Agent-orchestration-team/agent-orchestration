@@ -11,6 +11,7 @@ import {reportMarkdown,pendingArtifacts,redactSecrets} from '../execution/report
 import {assessReadiness} from '../execution/readiness.js';
 import {runModel} from '../run.js';
 import {backend,providerId,PREFIXES} from '../providers/config.js';
+import type {ProviderId} from '../types.js';
 
 const Request=z.discriminatedUnion('action',[
  z.object({action:z.literal('plan'),request:z.string().trim().min(1).max(20000),mode:z.enum(['demo','live'])}).strict(),
@@ -28,6 +29,12 @@ export function desktopDemoProvider():GenerationProvider {
   for(const e of value.workflow!.edges)if(e.source_port==='proposals')e.source_port='user_request';
   return {value,usage:null,response_id:null};
  }};
+}
+function liveProvider(env:NodeJS.ProcessEnv):ProviderId {
+ const provider=providerId(env.WORKFLOW_PROVIDER?.trim()||'openai');
+ const model=env.WORKFLOW_MODEL?.trim();
+ if(model)env[`${PREFIXES[provider]}_MODEL`]=model;
+ return provider;
 }
 export async function desktopTask(raw:unknown,options:{root?:string;env?:NodeJS.ProcessEnv;provider?:GenerationProvider}={}) {
  const req=Request.parse(raw),env={...(options.env??process.env)},root=resolve(options.root??'.local/desktop-tasks');
@@ -54,11 +61,11 @@ export async function desktopTask(raw:unknown,options:{root?:string;env?:NodeJS.
  if((await stat(recordPath)).size>2_000_000)throw Error('RECORD_LIMIT');
  const saved=JSON.parse(await readFile(recordPath,'utf8'));
  const session=z.object({mode:z.enum(['demo','live'])}).parse(JSON.parse(await readFile(resolve(dir,'session.json'),'utf8')));
- const provider=providerId(env.WORKFLOW_PROVIDER||'openai');
- if(env.WORKFLOW_MODEL?.trim())env[`${PREFIXES[provider]}_MODEL`]=env.WORKFLOW_MODEL;
+ // Live settings are checked before runTask saves a running record; Demo never reads them.
+ const provider=session.mode==='live'?liveProvider(env):null;
 
  const result=await runTask(saved,req.inputs,async(prompt,sig,responseSchema)=>{
-  if(session.mode==='demo'){
+  if(provider===null){
    const p=JSON.parse(prompt);
    return JSON.stringify({outputs:Object.fromEntries(p.output_ports.map((port:{name:string})=>[port.name,'# 데모 실행 결과\n\n화면 → Rust → Node Runtime → 계획 → 실행 → 결과 반환을 확인했습니다.\n\n고정 응답이며 실제 AI 답변이 아닙니다.'])),verdict:p.task.kind==='final_review'?'pass':null,issues:[]});
   }

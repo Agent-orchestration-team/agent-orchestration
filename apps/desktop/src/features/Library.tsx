@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Plus, Search, ArrowUpRight, FileText, Workflow as WorkflowIcon } from "lucide-react";
 import { useWorkspace } from "../app/store";
+import { useShallow } from "zustand/react/shallow";
 import { Empty, PageHead, Status, statusLabel } from "../components/ui";
-import { queryErrorMessage, useQuery, type Query, type Warning } from "../domain/workspace";
+import { formatTime, queryErrorMessage, useQuery, type Query, type Warning } from "../domain/workspace";
 import { ArtifactPreview } from "./Run";
 import { samples } from "./Home";
 import { isDesktop } from "../platform/desktop";
@@ -39,12 +40,12 @@ function useList(query: Query) {
   const loading = !state.page && !state.error && <div className="loading">저장 기록을 불러오고 있습니다…</div>;
   return { ...state, fallback: failure || loading };
 }
-const when = (time: string) => new Date(time).toLocaleString("ko-KR");
+const when = formatTime;
 const modeLabel = (mode: string) => (mode === "live" ? "Live" : mode === "demo" ? "Demo" : "모드 미확인");
 const storage = () => (isDesktop() ? "앱 데이터 폴더 · desktop-tasks" : "브라우저 미리보기 · 이 탭");
 
 export function LibraryPage() {
-  const s = useWorkspace();
+  const s = useWorkspace(useShallow(state => ({ job: state.job, navigate: state.navigate, setDraft: state.setDraft })));
   const [tab, setTab] = useState<"saved" | "samples">("saved");
   const [search, setSearch] = useState("");
   const { page, fallback } = useList({ action: "list_workflows" });
@@ -89,7 +90,8 @@ export function LibraryPage() {
                 <button
                   className="button secondary"
                   onClick={() => {
-                    s.setDraft(sample.request);
+                    // While a job runs, keep the request the person typed; just go Home.
+                    if (!s.job) s.setDraft(sample.request);
                     s.navigate({ screen: "home" });
                   }}
                 >
@@ -142,7 +144,7 @@ export function LibraryPage() {
 }
 
 export function RunsPage() {
-  const s = useWorkspace();
+  const s = useWorkspace(useShallow(state => ({ navigate: state.navigate })));
   const [search, setSearch] = useState("");
   const { page, fallback } = useList({ action: "list_runs" });
   const runs = (page?.items ?? []).filter(item => item.kind === "run");
@@ -183,7 +185,7 @@ export function RunsPage() {
                     <th>상태</th>
                     <th>갱신</th>
                     <th>Artifacts</th>
-                    <th />
+                    <th aria-label="열기" />
                   </tr>
                 </thead>
                 <tbody>
@@ -226,7 +228,7 @@ export function RunsPage() {
 }
 
 export function ArtifactsPage() {
-  const s = useWorkspace();
+  const s = useWorkspace(useShallow(state => ({ navigate: state.navigate })));
   const [selected, setSelected] = useState<{ taskId: string; runId: string; name: FileName }>();
   const { page, fallback } = useList({ action: "list_artifacts" });
   const artifacts = (page?.items ?? []).filter(item => item.kind === "artifact");

@@ -3,10 +3,11 @@ import { X } from "lucide-react";
 import { Sidebar } from "../components/Sidebar";
 import { Titlebar } from "../components/Titlebar";
 import { Dialog } from "../components/ui";
-import { useQuery } from "../domain/workspace";
+import { formatTime, useQuery } from "../domain/workspace";
 import { Home } from "../features/Home";
 import { initializeNavigation, syncNavigation } from "../platform/navigation";
 import { useWorkspace } from "./store";
+import { useShallow } from "zustand/react/shallow";
 
 const WorkflowPage = lazy(() => import("../features/Workflow").then(m => ({ default: m.WorkflowPage })));
 const RunPage = lazy(() => import("../features/Run").then(m => ({ default: m.RunPage })));
@@ -16,7 +17,7 @@ const ArtifactsPage = lazy(() => import("../features/Library").then(m => ({ defa
 const SettingsPage = lazy(() => import("../features/Settings").then(m => ({ default: m.SettingsPage })));
 
 function SearchDialog({ onClose }: { onClose(): void }) {
-  const s = useWorkspace();
+  const s = useWorkspace(useShallow(state => ({ navigate: state.navigate, revision: state.revision })));
   const [query, setQuery] = useState("");
   const workflows = useQuery({ action: "list_workflows" }, s.revision);
   const runs = useQuery({ action: "list_runs" }, s.revision);
@@ -46,7 +47,7 @@ function SearchDialog({ onClose }: { onClose(): void }) {
         .map(item =>
           item.kind === "run" ? (
             <button className="artifact-row" key={item.runId} onClick={() => go({ screen: "run", taskId: item.taskId, runId: item.runId })}>
-              Run · {item.title} · {new Date(item.time).toLocaleString("ko-KR")}
+              Run · {item.title} · {formatTime(item.time)}
             </button>
           ) : null,
         )}
@@ -56,7 +57,7 @@ function SearchDialog({ onClose }: { onClose(): void }) {
 }
 
 export default function App() {
-  const s = useWorkspace();
+  const s = useWorkspace(useShallow(state => ({ error: state.error, notify: state.notify, route: state.route })));
   const [expanded, setExpanded] = useState(false);
   const [search, setSearch] = useState(false);
   useEffect(() => {
