@@ -5,11 +5,11 @@
 | 검사 (루트에서 scripts/dev-env.cmd 사용) | 결과 |
 |---|---|
 | pnpm install --frozen-lockfile --ignore-scripts | FE lock 설치 완료 |
-| npm --prefix agent-runtime ci --ignore-scripts | Runtime lock 설치 완료. 초기 시스템 npm이 Node 20으로 실행되어 Node 24 전용 로컬 npm으로 재설치 |
+| npm --prefix packages/agent-runtime ci --ignore-scripts | Runtime lock 설치 완료. 초기 시스템 npm이 Node 20으로 실행되어 Node 24 전용 로컬 npm으로 재설치 |
 | pnpm test --maxWorkers=4 | 13파일 292 통과, 실패 0 |
 | pnpm exec tsc --noEmit -p tsconfig.test.json 및 pnpm build | 타입 검사 및 Vite 배포 빌드 통과 |
-| npm --prefix agent-runtime run check | 타입 검사 통과 |
-| npm --prefix agent-runtime test | 267개 중 266 통과, 실패 0, Windows CLI Ctrl+C 시그널 테스트 1개 skip |
+| npm --prefix packages/agent-runtime run check | 타입 검사 통과 |
+| npm --prefix packages/agent-runtime test | 267개 중 266 통과, 실패 0, Windows CLI Ctrl+C 시그널 테스트 1개 skip |
 | cargo check 및 cargo test (--locked --manifest-path src-tauri/Cargo.toml) | 컴파일 성공. Rust 단위 7, Tauri IPC 테스트 1 통과 |
 | Windows Tauri 개발 앱 | 실제 WebView에서 Core 수신, AI 계획 생성과 별도 실행, Markdown·파일 저장 확인 |
 

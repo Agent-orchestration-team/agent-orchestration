@@ -27,7 +27,7 @@ export default defineConfig(() => ({
     fs: { deny: [".env", ".env.*", "*.{crt,pem,key,p12,pfx,cer,der}", ".npmrc", ".yarnrc.yml", "**/.git/**", "**/.local/**", "**/.cache/**", "**/.tools/**"] },
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**", "**/agent-runtime/**", "**/.tools/**", "**/.cache/**"],
+      ignored: ["**/src-tauri/**", "**/packages/agent-runtime/**", "**/.tools/**", "**/.cache/**"],
     },
   },
 }));

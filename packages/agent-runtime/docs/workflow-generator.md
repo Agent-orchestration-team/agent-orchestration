@@ -6,7 +6,7 @@
 
 ## 빠른 시작
 
-Node.js 24가 필요하다. ZIP을 새 폴더에 풀고 `agent-runtime` 폴더를 VS Code로 연다. 아래는 Windows PowerShell 명령이다.
+Node.js 24가 필요하다. ZIP을 새 폴더에 풀고 `packages/agent-runtime` 폴더를 VS Code로 연다. 아래는 Windows PowerShell 명령이다.
 
 ```powershell
 npm.cmd ci

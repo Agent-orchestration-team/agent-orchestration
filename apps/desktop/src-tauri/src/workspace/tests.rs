@@ -22,11 +22,11 @@ impl Fixture {
                 .as_nanos()
         ));
         fs::create_dir(&root).unwrap();
-        fs::create_dir(root.join("agent-runtime")).unwrap();
+        fs::create_dir_all(root.join("packages/agent-runtime")).unwrap();
         Self(root)
     }
     fn task(&self) -> PathBuf {
-        self.0.join("agent-runtime/.local/desktop-tasks").join(TASK)
+        self.0.join("packages/agent-runtime/.local/desktop-tasks").join(TASK)
     }
     fn run(&self, id: &str) -> PathBuf {
         self.task().join("runs").join(id)
@@ -322,8 +322,8 @@ fn offline_desktop_writer_and_reader_share_new_records() {
     use std::process::Command;
     let f = Fixture::new();
     assert_eq!(f.list("list_workflows")["items"], json!([]));
-    let runtime = crate::project_root().join("agent-runtime");
-    let storage = f.0.join("agent-runtime/.local/desktop-tasks");
+    let runtime = crate::project_root().join("packages/agent-runtime");
+    let storage = f.0.join("packages/agent-runtime/.local/desktop-tasks");
     let script = r#"
       import { desktopTask } from './src/task/desktop.ts';
       const [root, action, id] = process.argv.slice(1);

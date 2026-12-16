@@ -2,7 +2,7 @@
 
 2026-12-15 · 기준 `5a90515`(폴더 정리) · 브랜치 `feat/product-integration`.
 
-디자인 프로토타입의 앱 셸·화면 구조를 가져오고, 계획 생성·실행·저장 조회는 팀 Runtime과 Rust 명령을 그대로 사용하도록 연결했다. `agent-runtime`의 코드는 바꾸지 않았다. Rust는 `workspace_query`가 단계의 포트·작업 요약을 함께 반환하도록 확장했고, 창 설정과 macOS 창 버튼 배치를 추가했다.
+디자인 프로토타입의 앱 셸·화면 구조를 가져오고, 계획 생성·실행·저장 조회는 팀 Runtime과 Rust 명령을 그대로 사용하도록 연결했다. `packages/agent-runtime`의 코드는 바꾸지 않았다. Rust는 `workspace_query`가 단계의 포트·작업 요약을 함께 반환하도록 확장했고, 창 설정과 macOS 창 버튼 배치를 추가했다.
 
 ## 환경
 
@@ -14,7 +14,7 @@ Linux x86_64 검증 컨테이너 · Node.js 22.23.5 · pnpm 10.34.9 · Rust stab
 | --- | --- |
 | `pnpm test` | 8개 파일, 190개 테스트 통과. 유지한 입력·수신·Markdown·전송 테스트 159개와 새 테스트 31개(응답 검증·경로·첨부·그래프 배치·단계 상태, Home→계획→자료 입력→승인→결과, 생성 중 잠금, 추가 설명, Live 선택·브리지 오류, 첨부 포함 요청, 목록·상세·뒤로 가기·결과물 미리보기, 조회 실패 재시도, Settings 수신 확인). |
 | `pnpm test:typecheck`, `pnpm build` | 통과. |
-| `npm --prefix agent-runtime run check`, `npm --prefix agent-runtime test` | 타입 검사 통과, 275개 테스트 통과. |
+| `npm --prefix packages/agent-runtime run check`, `npm --prefix packages/agent-runtime test` | 타입 검사 통과, 275개 테스트 통과. |
 | `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` | 단위 15개 통과(새 테스트: 포트·작업 요약 반환과 이전 기록 호환). 격리된 Runtime이 Demo 계획·실행을 저장하고 Rust가 다시 읽는 기존 테스트도 통과. Workspace IPC 2개 통과. 수신 IPC 1개는 `receive_user_input not allowed. Plugin not found`로 실패했다. 같은 컨테이너에서 변경 전 `5a90515`도 같은 오류로 실패하며, 이전 macOS 검증 기록과 같은 기존 문제다. |
 | `pnpm tauri build --debug --no-bundle --ci` | Linux 디버그 실행 파일 생성. 새 창 설정과 권한 목록이 Tauri 빌드 검사를 통과했다. |
 | 실제 데스크톱 실행(Xvfb) | 빌드한 앱에서 요청 예시 → 시작하기 → Rust → Node Demo 계획 저장 → `workspace_query`로 그래프·단계 목적 표시 → 실행 승인 → 실행 기록·`answer.md` 저장 → 결과 화면 표시까지 확인했다. |

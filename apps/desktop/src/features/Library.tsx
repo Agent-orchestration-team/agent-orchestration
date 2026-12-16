@@ -41,7 +41,7 @@ function useList(query: Query) {
 }
 const when = (time: string) => new Date(time).toLocaleString("ko-KR");
 const modeLabel = (mode: string) => (mode === "live" ? "Live" : mode === "demo" ? "Demo" : "모드 미확인");
-const storage = () => (isDesktop() ? "agent-runtime/.local/desktop-tasks" : "브라우저 미리보기 · 이 탭");
+const storage = () => (isDesktop() ? "packages/agent-runtime/.local/desktop-tasks" : "브라우저 미리보기 · 이 탭");
 
 export function LibraryPage() {
   const s = useWorkspace();

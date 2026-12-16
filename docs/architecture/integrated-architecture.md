@@ -23,7 +23,7 @@ Settings ──▶ receive_user_input ──▶ Rust reception (ID·원문 대�
 | `domain/` | Runtime 응답 검증(`plan.ts`, `run.ts`), 저장 기록 응답 검증과 조회 훅(`workspace.ts`), Rust 수신 계약(`userInput.ts`, `coreResponse.ts`, `useTransmission.ts`), 첨부 처리 |
 | `platform/` | Tauri 명령 호출(`backend.ts`), 데스크톱 판별, 브라우저 미리보기 데이터, 뒤로·앞으로 이동 기록 |
 
-화면은 Tauri 명령을 `platform/backend.ts`로만 호출합니다. 데스크톱이 아니면 같은 함수가 `browserDemo.ts`로 응답합니다. 이 미리보기 자료(`browserDemo.fixture.json`)는 `agent-runtime`의 Demo 모드 출력에서 만들었고 파일을 쓰지 않습니다.
+화면은 Tauri 명령을 `platform/backend.ts`로만 호출합니다. 데스크톱이 아니면 같은 함수가 `browserDemo.ts`로 응답합니다. 이 미리보기 자료(`browserDemo.fixture.json`)는 `packages/agent-runtime`의 Demo 모드 출력에서 만들었고 파일을 쓰지 않습니다.
 
 화면 상태는 Zustand 저장소 하나에 있습니다. 계획 생성·실행은 한 번에 하나만 진행되며(`job`), 진행 중에도 다른 화면으로 이동할 수 있습니다. 끝나면 `revision`을 올려 열린 목록과 상세를 다시 조회합니다. 사용자가 그 화면에 머물러 있으면 결과 화면으로 이동하고, 아니면 알림만 띄웁니다. 경로는 History API로 기록해 뒤로·앞으로 이동과 새로고침 후 복원을 지원합니다.
 
@@ -35,10 +35,10 @@ Rust는 한 번에 AI 요청 하나를 받습니다. 블로킹 작업 풀에서 
 
 Node는 `.env`를 읽어 FactChat 또는 직접 Provider를 선택합니다. 데스크톱 실행 경로는 텍스트 전용이며 Runtime의 별도 CLI 도구 기능은 노출하지 않습니다.
 
-Runtime은 `agent-runtime/.local/desktop-tasks` 아래에 계획·모드·실행 기록을 분리해 저장합니다. 임시 파일을 같은 폴더에 쓴 뒤 rename하며 Windows의 일시적 잠금만 제한적으로 재시도합니다. `workspace_query`는 같은 폴더를 고정된 디렉터리 핸들 기준으로 읽기만 합니다. Workflow 그래프의 각 단계는 `id`·`name`·`type`과 함께 입출력 포트 요약(`name`·`description`·`required`·`type`)과 작업 요약(`kind`·`purpose`·`instructions`)을 반환합니다. 두 요약이 없는 이전 기록도 그대로 읽습니다. 응답 계약과 테스트 자료는 [Workspace 검증 기록](../validation/workspace-data-integration.md)을 참고하세요.
+Runtime은 `packages/agent-runtime/.local/desktop-tasks` 아래에 계획·모드·실행 기록을 분리해 저장합니다. 임시 파일을 같은 폴더에 쓴 뒤 rename하며 Windows의 일시적 잠금만 제한적으로 재시도합니다. `workspace_query`는 같은 폴더를 고정된 디렉터리 핸들 기준으로 읽기만 합니다. Workflow 그래프의 각 단계는 `id`·`name`·`type`과 함께 입출력 포트 요약(`name`·`description`·`required`·`type`)과 작업 요약(`kind`·`purpose`·`instructions`)을 반환합니다. 두 요약이 없는 이전 기록도 그대로 읽습니다. 응답 계약과 테스트 자료는 [Workspace 검증 기록](../validation/workspace-data-integration.md)을 참고하세요.
 
 ## 창
 
 `tauri.conf.json`은 기본 창 테두리를 끄고(`decorations: false`) 앱 타이틀바를 사용합니다. Windows·Linux에서는 웹 타이틀바의 창 제어 버튼이 닫기·최소화·확대를 호출합니다. macOS는 `tauri.macos.conf.json`의 Overlay 타이틀바에서 시스템 신호등 버튼을 유지하고, `macos_chrome.rs`가 버튼을 웹 타이틀바 높이에 맞춰 다시 배치합니다. 권한은 `capabilities/default.json`의 창 이동·닫기·최소화·확대·전체 화면으로 제한합니다.
 
-React와 Rust 앱의 소스는 `apps/desktop`에 있습니다. `agent_task`와 `workspace_query`는 Rust의 프로젝트 루트에서 `agent-runtime`을 찾으므로 독립 설치본을 지원하려면 이 개발 경로 대신 앱과 함께 배포한 Runtime을 실행하는 구성이 필요합니다.
+React와 Rust 앱의 소스는 `apps/desktop`에 있습니다. `agent_task`와 `workspace_query`는 Rust의 프로젝트 루트에서 `packages/agent-runtime`을 찾으므로 독립 설치본을 지원하려면 이 개발 경로 대신 앱과 함께 배포한 Runtime을 실행하는 구성이 필요합니다.

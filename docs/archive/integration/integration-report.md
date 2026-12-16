@@ -7,10 +7,10 @@
 | A + B src/app/App.tsx | src/app/App.tsx | Home에서 수신 확인과 계획·실행을 선택. 화면 전환에도 양쪽 상태 보존 |
 | B src/features/agent-task/AgentTaskPanel.tsx | src/features/agent-task/AgentTaskPanel.tsx | 공통 Markdown으로 계획·답변·초안·검토 렌더링, 작업/실행 ID 표시 |
 | A + B src/styles/global.css | src/styles/global.css | 패널·탭 스타일 추가, 문서 grid 최소 너비 제한 |
-| B agent-runtime/ | agent-runtime/ | 스키마·생성·실행·Provider·CLI·테스트·문서 및 npm lock 선별 이식 |
-| B src/task/desktop{,-cli}.ts (Runtime 내부) | agent-runtime/src/task/ | UTF-8 스트림 디코딩, 실행 기록 ID로 폴더·응답 연결, 저장 오류 안내 |
-| B Runtime src/execution/store.ts, run.ts | agent-runtime/src/execution/ | Windows 파일 교체 시 일시적 잠금 재시도, 내부 실패 원인 보존 |
-| B Runtime tests/desktop.test.ts | agent-runtime/tests/desktop.test.ts | 응답 runId와 execution.json ID 일치 확인 |
+| B packages/agent-runtime/ | packages/agent-runtime/ | 스키마·생성·실행·Provider·CLI·테스트·문서 및 npm lock 선별 이식 |
+| B src/task/desktop{,-cli}.ts (Runtime 내부) | packages/agent-runtime/src/task/ | UTF-8 스트림 디코딩, 실행 기록 ID로 폴더·응답 연결, 저장 오류 안내 |
+| B Runtime src/execution/store.ts, run.ts | packages/agent-runtime/src/execution/ | Windows 파일 교체 시 일시적 잠금 재시도, 내부 실패 원인 보존 |
+| B Runtime tests/desktop.test.ts | packages/agent-runtime/tests/desktop.test.ts | 응답 runId와 execution.json ID 일치 확인 |
 | B src-tauri/src/agent_task.rs | src-tauri/src/agent_task.rs | 백그라운드 프로세스, 입력 쓰기 포함 시간 제한, 출력 제한·종료 상태·응답 필드 검증, 브리지 테스트 |
 | A src-tauri/src/lib.rs | src-tauri/src/lib.rs | 기존 receive_user_input과 agent_task 명령 함께 등록 |
 | B tests/agent-task.test.tsx | tests/agent-task.test.tsx | 실행 버튼, 필수 자료, 실패/브라우저 상태 검증 |

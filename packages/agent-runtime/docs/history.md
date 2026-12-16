@@ -410,7 +410,7 @@ npm.cmd run export -- 실행ID
 
 ### 바로 실행하기
 
-새 폴더에 압축을 풀고 VS Code에서 안쪽 `agent-runtime` 폴더를 엽니다. **이번 ZIP에는 `.env`가 이미 포함되어 있습니다.** 데모는 키 없이 실행할 수 있습니다.
+새 폴더에 압축을 풀고 VS Code에서 안쪽 `packages/agent-runtime` 폴더를 엽니다. **이번 ZIP에는 `.env`가 이미 포함되어 있습니다.** 데모는 키 없이 실행할 수 있습니다.
 
 ```powershell
 npm.cmd ci
@@ -456,7 +456,7 @@ GEMINI_MODEL=
 
 Workflow 실행 결과를 SQLite에 저장합니다. 프로그램을 종료해도 실행 목표, 단계 정의의 Snapshot, 완료 결과, 실패 상태를 불러올 수 있습니다. 재개하면 **완료한 단계의 결과를 재사용하고 미완료 단계부터 실행**합니다. 원본 기록은 그대로 두고 새 실행 ID와 parentRunId를 만듭니다.
 
-먼저 새 ZIP을 풀어 VS Code에서 `agent-runtime` 폴더를 엽니다. 터미널에서 다음을 한 줄씩 실행하세요. API 키는 필요 없습니다.
+먼저 새 ZIP을 풀어 VS Code에서 `packages/agent-runtime` 폴더를 엽니다. 터미널에서 다음을 한 줄씩 실행하세요. API 키는 필요 없습니다.
 
 ```powershell
 npm.cmd ci

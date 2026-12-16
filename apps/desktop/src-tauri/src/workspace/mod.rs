@@ -435,7 +435,7 @@ pub(super) fn query(project: &Path, q: Query) -> Result<Value> {
     let mut page = Page::default();
     let read = (|| {
         let anchor = Dir::anchor(project)?;
-        let runtime = anchor.dir("agent-runtime")?;
+        let runtime = anchor.dir("packages")?.dir("agent-runtime")?;
         let local = runtime.dir(".local")?;
         let root = local.dir("desktop-tasks")?;
         let tasks = match q.task() {

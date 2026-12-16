@@ -42,10 +42,10 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: agent-runtime/package-lock.json
-      - run: npm --prefix agent-runtime ci --ignore-scripts
-      - run: npm --prefix agent-runtime run check
-      - run: npm --prefix agent-runtime test
+          cache-dependency-path: packages/agent-runtime/package-lock.json
+      - run: npm --prefix packages/agent-runtime ci --ignore-scripts
+      - run: npm --prefix packages/agent-runtime run check
+      - run: npm --prefix packages/agent-runtime test
 
   rust:
     name: Rust (단위·Workspace IPC)
@@ -69,7 +69,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: agent-runtime/package-lock.json
-      - run: npm --prefix agent-runtime ci --ignore-scripts
+          cache-dependency-path: packages/agent-runtime/package-lock.json
+      - run: npm --prefix packages/agent-runtime ci --ignore-scripts
       # tests/reception_ipc.rs는 ACL `Plugin not found`로 실패 중이라 제외한다 (KAN-25). 고치면 `cargo test`로 되돌린다.
       - run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib --test workspace_ipc

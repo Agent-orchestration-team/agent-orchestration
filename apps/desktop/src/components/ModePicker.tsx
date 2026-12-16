@@ -6,7 +6,7 @@ import type { PlanMode } from "../domain/plan";
 
 export const modes: { id: PlanMode; label: string; short: string; detail: string }[] = [
   { id: "demo", label: "Demo · 고정 예시", short: "Demo", detail: "API 키 없이 Runtime 고정 응답으로 계획과 실행 흐름을 확인합니다." },
-  { id: "live", label: "Live · 실제 AI", short: "Live", detail: "agent-runtime/.env의 Provider로 계획 생성과 실행을 각각 호출합니다. 사용량이 발생합니다." },
+  { id: "live", label: "Live · 실제 AI", short: "Live", detail: "packages/agent-runtime/.env의 Provider로 계획 생성과 실행을 각각 호출합니다. 사용량이 발생합니다." },
 ];
 
 // Same popover anatomy as the prototype's model picker, now selecting the Runtime mode.

@@ -9,7 +9,7 @@
 | 구분 | 상태 | 구현 방식 / 한계 |
 | --- | --- | --- |
 | Home → 계획 생성 → Workflow 미리보기 → 승인 → 실행 결과 | 구현·검증 | `agent_task(plan/run)` → Node Runtime. Linux 디버그 빌드에서 Demo 전체 흐름 확인 |
-| Workflows·Runs·Artifacts·사이드바·검색 | 구현·검증 | `workspace_query`로 `agent-runtime/.local/desktop-tasks` 조회 |
+| Workflows·Runs·Artifacts·사이드바·검색 | 구현·검증 | `workspace_query`로 `packages/agent-runtime/.local/desktop-tasks` 조회 |
 | 단계 상세(목적·작업 지시·입출력) | 구현·검증 | `workspace_query`가 포트·작업 요약을 반환. 이전 기록도 읽음 |
 | 텍스트 첨부·필수 자료 파일 불러오기 | 구현·검증 | TXT·MD·CSV·JSON, 요청 전체 20,000자 |
 | Settings 연결 확인 | 구현·검증 | `receive_user_input` ID·원문 대조 |
@@ -28,13 +28,15 @@
 ## 최신 사용자 UX 결정
 
 - 화면 디자인은 개인 프로토타입이 기준이다(따뜻한 회백색 바탕, 앱 자체 타이틀바, 아이콘 레일 사이드바, Input 파랑·Work Step 보라·Output 초록). 팀 앱의 다크 테마와 채팅형 화면은 사용하지 않는다.
-- 입력창의 모델 선택은 Demo/Live 실행 모드 선택으로 바꿨다. 실제 모델은 `agent-runtime/.env`에서 정한다.
+- 입력창의 모델 선택은 Demo/Live 실행 모드 선택으로 바꿨다. 실제 모델은 `packages/agent-runtime/.env`에서 정한다.
 - 그래프는 저장된 계획을 읽기 전용으로 보여 주고 카드 배치만 이 컴퓨터에 기억한다.
 - 실행은 항상 실행 전 확인 창에서 승인한 뒤에 시작한다.
 
 ## 검증
 
 2026-12-15 Linux 검증 컨테이너(Node 22, Rust 1.97 대체): 프런트엔드 190개, Runtime 275개, Rust 단위 15개·Workspace IPC 2개 통과. 수신 IPC 1개는 변경 전부터 실패(ACL `Plugin not found`). 상세는 [디자인·기능 통합 검증](../validation/product-integration.md).
+
+2026-12-16 macOS(Node 26.15, Rust 1.99.1), KAN-52 폴더 구조 변경(Runtime을 `packages/agent-runtime`으로 이동) 후: 프런트엔드 190개, Runtime 275개, Rust 단위 15개·Workspace IPC 2개 통과. 문서 상대 링크 깨짐 0개. Tauri 창 실행과 Live 호출은 이 변경에서 확인하지 않았다.
 
 ## 다음 순서
 

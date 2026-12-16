@@ -49,8 +49,8 @@ Home의 **업무 채팅**에서 Workflow Demo(기본), Workflow Live 또는 Core
 | pnpm test --maxWorkers=4 | 14파일 **311 통과**, 실패 0. 기존 292 + 신규 19 |
 | pnpm exec tsc --noEmit -p tsconfig.test.json | 통과 |
 | pnpm build | 통과 |
-| npm --prefix agent-runtime run check | 통과 |
-| npm --prefix agent-runtime test | 267개 중 **266 통과**, 실패 0, Windows CLI 시그널 검사 1개 기존 skip |
+| npm --prefix packages/agent-runtime run check | 통과 |
+| npm --prefix packages/agent-runtime test | 267개 중 **266 통과**, 실패 0, Windows CLI 시그널 검사 1개 기존 skip |
 | git diff --check | 통과 |
 | pnpm tauri dev --config .cache/qa.json | Windows 개발 앱에서 실제 IPC 및 Demo 확인. 로컬 QA용 포트 사용 |
 

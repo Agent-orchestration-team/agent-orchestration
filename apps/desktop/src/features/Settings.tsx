@@ -91,7 +91,7 @@ export function SettingsPage() {
           <div>
             <h3>실제 AI 연결</h3>
             <p>
-              Live 모드는 <code>agent-runtime/.env</code>의 설정을 사용합니다. FactChat Gateway(OpenAI·Gemini·Claude) 또는 OpenAI 직접 연결을 지원합니다. API 키는 앱
+              Live 모드는 <code>packages/agent-runtime/.env</code>의 설정을 사용합니다. FactChat Gateway(OpenAI·Gemini·Claude) 또는 OpenAI 직접 연결을 지원합니다. API 키는 앱
               화면에 저장하지 않습니다.
             </p>
           </div>
@@ -113,7 +113,7 @@ export function SettingsPage() {
             <h3>로컬 기록</h3>
             <p>
               {isDesktop()
-                ? "계획은 agent-runtime/.local/desktop-tasks/<계획 ID>/에, 실행은 그 아래 runs/<실행 ID>/에 JSON과 Markdown으로 저장됩니다. 앱을 닫아도 남습니다."
+                ? "계획은 packages/agent-runtime/.local/desktop-tasks/<계획 ID>/에, 실행은 그 아래 runs/<실행 ID>/에 JSON과 Markdown으로 저장됩니다. 앱을 닫아도 남습니다."
                 : "브라우저 미리보기는 Runtime 없이 화면을 확인하기 위한 모드입니다. 기록은 이 탭의 세션 저장소에만 보관됩니다."}
             </p>
           </div>

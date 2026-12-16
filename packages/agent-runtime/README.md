@@ -7,10 +7,10 @@ Agent Workspace의 Node.js 실행 모듈입니다. 업무 요청을 Workflow 계
 Node.js 24 환경에서 저장소 루트 기준으로 실행합니다.
 
 ```sh
-npm --prefix agent-runtime ci --ignore-scripts
-npm --prefix agent-runtime run check
-npm --prefix agent-runtime test
-npm --prefix agent-runtime run generate:demo
+npm --prefix packages/agent-runtime ci --ignore-scripts
+npm --prefix packages/agent-runtime run check
+npm --prefix packages/agent-runtime test
+npm --prefix packages/agent-runtime run generate:demo
 ```
 
 - `src/`에는 계획 생성·검증, 단계별 실행, Provider 연동, CLI와 IPC가 있습니다.

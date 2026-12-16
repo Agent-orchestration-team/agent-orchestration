@@ -18,7 +18,7 @@
 
 ## 저장 모델과 IPC
 
-기존 Desktop Runtime의 작업 디렉터리를 기준으로 `agent-runtime/.local/desktop-tasks/<taskId>/`를 읽는다. Task 디렉터리명이 Desktop Task ID다. 생성기의 내부 `run_id`와 실제 실행의 `execution.json.id`는 다른 식별자다.
+기존 Desktop Runtime의 작업 디렉터리를 기준으로 `packages/agent-runtime/.local/desktop-tasks/<taskId>/`를 읽는다. Task 디렉터리명이 Desktop Task ID다. 생성기의 내부 `run_id`와 실제 실행의 `execution.json.id`는 다른 식별자다.
 
 | 저장 파일 | 사용하는 데이터 |
 |---|---|
@@ -88,8 +88,8 @@ React는 `invoke("workspace_query", {request})`를 사용한다. Rust는 요청�
 | `scripts\dev-env.cmd pnpm test` | Frontend 16개 파일, 332개 통과 |
 | `scripts\dev-env.cmd pnpm exec tsc -p tsconfig.test.json --noEmit` | 성공 |
 | `scripts\dev-env.cmd pnpm build` | 제품 TypeScript 검사와 Vite 빌드 성공 |
-| `scripts\dev-env.cmd npm --prefix agent-runtime run check` | Runtime TypeScript 검사 성공 |
-| `scripts\dev-env.cmd npm --prefix agent-runtime test` | 총 275개 중 274개 통과, 실패 0개. 기존 Windows 조건으로 CLI Ctrl+C 테스트 1개 건너뜀 |
+| `scripts\dev-env.cmd npm --prefix packages/agent-runtime run check` | Runtime TypeScript 검사 성공 |
+| `scripts\dev-env.cmd npm --prefix packages/agent-runtime test` | 총 275개 중 274개 통과, 실패 0개. 기존 Windows 조건으로 CLI Ctrl+C 테스트 1개 건너뜀 |
 | `scripts\dev-env.cmd cargo check --locked --offline --manifest-path src-tauri/Cargo.toml` | 성공 |
 | `$env:WDI_VERIFY_EXISTING='1'` 설정 후 `scripts\dev-env.cmd cargo test --locked --offline --manifest-path src-tauri/Cargo.toml -- --nocapture` | Rust 단위·통합 17개 통과. 실제 로컬 기록 조회와 격리된 오프라인 Demo writer 연동 포함 |
 | `scripts\dev-env.cmd pnpm tauri dev --no-watch` | Windows 앱에서 Home, 재시작 후 기존 계획, 실제 결과물 목록·Markdown 상세·실행 상세·계획 미리보기 확인 |

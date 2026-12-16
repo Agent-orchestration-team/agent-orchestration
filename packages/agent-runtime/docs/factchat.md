@@ -4,7 +4,7 @@ Agent Runtime 0.15.0은 학교 API 키 하나로 세 모델 계열을 선택한�
 
 ## 설정 순서
 
-새 ZIP의 `agent-runtime` 폴더를 VS Code에서 연다. 기존 `.env`와 `.local`은 보관하고, 새 `.env.example`을 참고해 설정한다. 이미 사용 중인 `.env`를 복사 명령으로 덮어쓰지 않는다.
+새 ZIP의 `packages/agent-runtime` 폴더를 VS Code에서 연다. 기존 `.env`와 `.local`은 보관하고, 새 `.env.example`을 참고해 설정한다. 이미 사용 중인 `.env`를 복사 명령으로 덮어쓰지 않는다.
 
 ```dotenv
 AI_BACKEND=factchat

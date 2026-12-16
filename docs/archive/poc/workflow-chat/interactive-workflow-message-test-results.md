@@ -49,7 +49,7 @@
 | 수정 | src/features/user-input/components/ChatConversation.tsx, SubmissionResult.tsx(같은 디렉터리) | 계획 밑에 실행 제어와 결과 배치 |
 | 수정 | src/features/workflow-chat/workflowReply.ts, WorkflowMessage.tsx(같은 디렉터리) | 입력 메타데이터 보존, 실행 이후에도 유효한 계획 제목 |
 | 수정 | src/features/agent-task/AgentTaskPanel.tsx, src/styles/global.css | 공통 호출 재사용, 기존 테마에 맞춘 컨트롤 |
-| 수정 | agent-runtime/src/task/desktop.ts, agent-runtime/tests/desktop.test.ts | 실제 자료형·차단 사유·저장 결과 반환 및 파일 대조 |
+| 수정 | packages/agent-runtime/src/task/desktop.ts, packages/agent-runtime/tests/desktop.test.ts | 실제 자료형·차단 사유·저장 결과 반환 및 파일 대조 |
 | 신규 | tests/interactive-workflow.test.tsx, 이 문서 | 회귀 검사 및 검증 기록 |
 | 수정 | README.md | Home 실행 방법과 검증 상태 |
 
@@ -60,8 +60,8 @@
 | .\scripts\dev-env.cmd pnpm test | PASS. 시작 전 311개, 변경 후 기존 311개와 신규 17개 모두 통과(15파일, 총 328개) |
 | .\scripts\dev-env.cmd pnpm exec tsc --noEmit -p tsconfig.test.json | PASS |
 | .\scripts\dev-env.cmd pnpm build | PASS. 앱 타입 검사와 Vite 빌드 |
-| .\scripts\dev-env.cmd npm --prefix agent-runtime run check | PASS |
-| .\scripts\dev-env.cmd npm --prefix agent-runtime test | PASS. 266 통과, 1 기존 Windows CLI 신호 테스트 건너뜀, 0 실패 |
+| .\scripts\dev-env.cmd npm --prefix packages/agent-runtime run check | PASS |
+| .\scripts\dev-env.cmd npm --prefix packages/agent-runtime test | PASS. 266 통과, 1 기존 Windows CLI 신호 테스트 건너뜀, 0 실패 |
 | git diff --check | PASS |
 | .\scripts\dev-env.cmd pnpm tauri dev --no-watch --config .cache/qa.json | PASS. 실제 Windows WebView를 조작해 Home에서 Demo와 승인된 Live 각 1건 생성·실행 |
 | Rust | 기존 브리지로 두 모드 모두 실행. Rust 소스 변경 없음. 별도 Rust 단위 테스트 미실행 |
@@ -104,7 +104,7 @@
 4. 실행 중에는 다른 계획 실행이나 새 요청 전송이 차단돼야 한다. 완료 후 원래 계획과 답변이 함께 남는지 확인한다. **Runtime 저장 정보**의 경로를 파일 탐색기에서 열고 answer.md 내용을 대조한다.
 5. Live 시연은 Workflow Live를 선택한 뒤 같은 절차로 진행한다. 이번 실계정 검증에서는 예시 요청에 “작성·최종 검토의 prerequisites는 빈 배열로 두고 결과는 텍스트 포트로 전달해 줘. 최종 검토 출력에는 확인된 목록 전체를 담아 줘.”를 명시했다. 모델이 질문하면 원래 요청과 답을 함께 새로 제출한다.
 
-저장 위치는 agent-runtime/.local/desktop-tasks/<taskId>/runs/<runId>/ 이다. 최종 완료 시 answer.md, 부분 결과가 있으면 draft.md와 review.md, 실행 상태와 단계별 기록은 execution.json에서 확인한다.
+저장 위치는 packages/agent-runtime/.local/desktop-tasks/<taskId>/runs/<runId>/ 이다. 최종 완료 시 answer.md, 부분 결과가 있으면 draft.md와 review.md, 실행 상태와 단계별 기록은 execution.json에서 확인한다.
 
 ## G. 시연 가능 범위와 제한
 

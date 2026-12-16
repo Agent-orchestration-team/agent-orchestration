@@ -16,9 +16,9 @@
 설정 순서는 아래와 같다.
 
 1. 학교 AI,ble에 로그인하고 왼쪽 아래 **API Gateway → API 키 생성**에서 본인 키를 발급한다. [공식 인증 안내](https://docs.mindlogic.ai/docs/dcu-ac/api-gateway/getting-started/authentication)
-2. `agent-runtime/.env`에 직접 입력한다. 비밀값이 없는 원본은 [설정 템플릿](../../../agent-runtime/.env.example)이다. `FACTCHAT_API_KEY`만 먼저 채우고 `AI_BACKEND=factchat`, `FACTCHAT_BASE_URL=https://factchat-cloud.mindlogic.ai/v1/gateway`, `WORKFLOW_PROVIDER=openai`를 사용한다. 기존 설정 파일은 보존한다.
-3. 외부 호출 승인 후 프로젝트 루트에서 `.\scripts\dev-env.cmd npm --prefix agent-runtime run models`로 계정의 모델을 조회한다. 이 명령은 생성 요청 없이 Bearer 인증으로 `GET /v1/gateway/models/?type=llm`을 사용한다. 응답의 OpenAI 계열 `id`를 `OPENAI_MODEL`에 그대로 저장한다. 다른 계열이면 `WORKFLOW_PROVIDER`와 `GEMINI_MODEL` 또는 `CLAUDE_MODEL`을 함께 변경한다. [공식 모델 목록 안내](https://docs.mindlogic.ai/docs/dcu-ac/api-gateway/getting-started/models)
-4. `WORKFLOW_MODEL`은 비워 둔다. 데스크톱은 설정된 경우 이 ID를 **생성·실행·최종 검토 모두**에 우선 적용한다. 실행은 매번 현재 설정을 다시 로드하므로 계획과 실행 사이에 설정을 유지한다. `.\scripts\dev-env.cmd npm --prefix agent-runtime run doctor`로 사용할 계열의 설정 상태를 확인한다. 나머지 계열은 비워 둘 수 있다. doctor는 키의 유효성이나 모델별 기능을 확인하지 않는다.
+2. `packages/agent-runtime/.env`에 직접 입력한다. 비밀값이 없는 원본은 [설정 템플릿](../../../packages/agent-runtime/.env.example)이다. `FACTCHAT_API_KEY`만 먼저 채우고 `AI_BACKEND=factchat`, `FACTCHAT_BASE_URL=https://factchat-cloud.mindlogic.ai/v1/gateway`, `WORKFLOW_PROVIDER=openai`를 사용한다. 기존 설정 파일은 보존한다.
+3. 외부 호출 승인 후 프로젝트 루트에서 `.\scripts\dev-env.cmd npm --prefix packages/agent-runtime run models`로 계정의 모델을 조회한다. 이 명령은 생성 요청 없이 Bearer 인증으로 `GET /v1/gateway/models/?type=llm`을 사용한다. 응답의 OpenAI 계열 `id`를 `OPENAI_MODEL`에 그대로 저장한다. 다른 계열이면 `WORKFLOW_PROVIDER`와 `GEMINI_MODEL` 또는 `CLAUDE_MODEL`을 함께 변경한다. [공식 모델 목록 안내](https://docs.mindlogic.ai/docs/dcu-ac/api-gateway/getting-started/models)
+4. `WORKFLOW_MODEL`은 비워 둔다. 데스크톱은 설정된 경우 이 ID를 **생성·실행·최종 검토 모두**에 우선 적용한다. 실행은 매번 현재 설정을 다시 로드하므로 계획과 실행 사이에 설정을 유지한다. `.\scripts\dev-env.cmd npm --prefix packages/agent-runtime run doctor`로 사용할 계열의 설정 상태를 확인한다. 나머지 계열은 비워 둘 수 있다. doctor는 키의 유효성이나 모델별 기능을 확인하지 않는다.
 
 ## 실행 경로와 비용
 
@@ -50,7 +50,7 @@ Home은 계획만 만든다. 별도 계획·실행 화면은 자체 계획 ID를
 
 Runtime 전체 267개 중 266개 통과, 1개 건너뜀, 실패 0개. 실계정 호출 0회. 실제 설정 파일은 Git 제외 대상이며 추적되는 템플릿에는 키가 비어 있다.
 
-승인 후에는 모델 목록을 한 번 조회하고, `.\scripts\dev-env.cmd npm --prefix agent-runtime run chat -- openai "확인이라고만 답하세요."`로 짧은 응답을 확인한다. 이후 `.\scripts\dev-env.cmd pnpm tauri dev`로 앱을 열어 Home과 별도 화면에 각각 **“제공 자료만 사용해 엑스포 준비 목록을 세 줄로 작성하고 검토해 줘. 자료: 노트북, 전원, 시연 앱.”**을 한 번씩 보낸다. 추가 질문이면 질문 내용을 기록하고 필요한 정보를 보충한다. 별도 화면의 **이 계획으로 실행**을 눌러 실행 ID와 답변을 확인한다. 산출물은 `agent-runtime/.local/desktop-tasks/<taskId>/plan.md` 및 `runs/<runId>/answer.md`다. needs_review인 경우 초안·검토 의견과 상태를 기록한다.
+승인 후에는 모델 목록을 한 번 조회하고, `.\scripts\dev-env.cmd npm --prefix packages/agent-runtime run chat -- openai "확인이라고만 답하세요."`로 짧은 응답을 확인한다. 이후 `.\scripts\dev-env.cmd pnpm tauri dev`로 앱을 열어 Home과 별도 화면에 각각 **“제공 자료만 사용해 엑스포 준비 목록을 세 줄로 작성하고 검토해 줘. 자료: 노트북, 전원, 시연 앱.”**을 한 번씩 보낸다. 추가 질문이면 질문 내용을 기록하고 필요한 정보를 보충한다. 별도 화면의 **이 계획으로 실행**을 눌러 실행 ID와 답변을 확인한다. 산출물은 `packages/agent-runtime/.local/desktop-tasks/<taskId>/plan.md` 및 `runs/<runId>/answer.md`다. needs_review인 경우 초안·검토 의견과 상태를 기록한다.
 
 ## 실계정 리허설 결과 (2026-11-29)
 
@@ -63,4 +63,4 @@ Runtime 전체 267개 중 266개 통과, 1개 건너뜀, 실패 0개. 실계정 
 | AI 계획·실행 재시도 (LLM-10~11) | 통과 | 요청에 추가 선행조건 없음과 단계 간 텍스트 전달을 명시했다. 계획 341c203f-556f-41eb-afb6-fe074f825202. 생성 모델 호출 2회, 구조 검사 통과. 실행 49ba27c0-efb3-45c5-8e70-9ac4bcebdb6a. 작성 및 최종 검토 2단계, completed, 검토 pass, 미해결 항목 0개, 재작성 0회 |
 | 최종 Markdown (LLM-12) | 통과 | 같은 실행의 answer.md(34바이트)에 노트북·전원·시연 앱 세 항목이 Markdown 목록으로 저장됐다. 화면의 답변 완료 상태와 렌더링된 목록을 대조했다 |
 
-산출물은 로컬의 `agent-runtime/.local/desktop-tasks/<계획 ID>/runs/<실행 ID>/answer.md`에서 확인한다. 이번 Workflow 검증에서 생성은 3건 중 2건 통과했으며 생성 모델 호출은 총 7회였다. 세 생성 기록이 보고한 토큰 합계는 34,016이며 실행 및 앞선 단일 응답은 이 합계에서 제외했다. 실제 과금액은 조회하지 않았다. LLM-13은 위 로컬·모의 오류 검사와 실제 계획 검증 오류 차단까지 확인했다. 실계정 인증 오류와 시간 초과는 강제로 유발하지 않았다.
+산출물은 로컬의 `packages/agent-runtime/.local/desktop-tasks/<계획 ID>/runs/<실행 ID>/answer.md`에서 확인한다. 이번 Workflow 검증에서 생성은 3건 중 2건 통과했으며 생성 모델 호출은 총 7회였다. 세 생성 기록이 보고한 토큰 합계는 34,016이며 실행 및 앞선 단일 응답은 이 합계에서 제외했다. 실제 과금액은 조회하지 않았다. LLM-13은 위 로컬·모의 오류 검사와 실제 계획 검증 오류 차단까지 확인했다. 실계정 인증 오류와 시간 초과는 강제로 유발하지 않았다.

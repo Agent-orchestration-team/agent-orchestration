@@ -24,10 +24,10 @@ Agent Workspace는 자연어로 요청한 업무를 **실행 전 계획, 단계�
 ```text
 React (apps/desktop/src)
   Home ──요청·모드──▶ agent_task(plan) ─┐
-  Workflow ─자료·승인─▶ agent_task(run) ─┼─▶ Rust (src-tauri) ─stdin/stdout JSON─▶ Node Runtime (agent-runtime)
+  Workflow ─자료·승인─▶ agent_task(run) ─┼─▶ Rust (src-tauri) ─stdin/stdout JSON─▶ Node Runtime (packages/agent-runtime)
   목록·상세 화면 ────▶ workspace_query ──┤      한 번에 1개 요청 · 시간/크기 제한       Demo 고정 응답 또는 AI Provider
   Settings ─────────▶ receive_user_input ┘                                            계획 검증 · 순차 실행 · 최종 검토
-                                         ◀── agent-runtime/.local/desktop-tasks 의 계획·실행·Markdown 결과물 읽기
+                                         ◀── packages/agent-runtime/.local/desktop-tasks 의 계획·실행·Markdown 결과물 읽기
 ```
 
 Rust는 Node 자식 프로세스와 JSON 한 건을 주고받고, 응답 형식·ID·크기를 검사합니다. `workspace_query`는 Runtime이 저장한 폴더를 읽기 전용으로 조회합니다. 화면은 Rust 응답을 다시 검증한 뒤 표시합니다. 자세한 내용은 [통합 아키텍처](docs/architecture/integrated-architecture.md)에 있습니다.
@@ -57,7 +57,8 @@ agent-orchestration/
 │   │   └── platform/             Tauri 명령 호출, 브라우저 미리보기 데이터, 화면 이동 기록
 │   ├── src-tauri/                Rust 명령(agent_task·workspace_query·receive_user_input), 창 설정, 아이콘
 │   └── tests/                    프런트엔드 단위·화면 테스트
-├── agent-runtime/                계획 생성·실행 엔진, 스키마, 예제, Runtime 테스트
+├── packages/
+│   └── agent-runtime/            Node Runtime: 계획 생성·실행 엔진, 스키마, 예제, Runtime 테스트
 ├── docs/
 │   ├── product/                  제품 개요, 지원 범위, 화면 캡처
 │   ├── architecture/             실행·저장 구조
@@ -66,7 +67,7 @@ agent-orchestration/
 └── scripts/                      Windows 개발 명령 실행(dev-env.cmd)
 ```
 
-루트의 `pnpm dev`, `pnpm build`, `pnpm test`, `pnpm tauri`는 `apps/desktop`에서 실행됩니다. `agent-runtime`은 자체 npm 잠금 파일을 사용하고 실행 기록은 `agent-runtime/.local/desktop-tasks`에 저장합니다.
+루트의 `pnpm dev`, `pnpm build`, `pnpm test`, `pnpm tauri`는 `apps/desktop`에서 실행됩니다. `agent-runtime`은 자체 npm 잠금 파일을 사용하고 실행 기록은 `packages/agent-runtime/.local/desktop-tasks`에 저장합니다.
 
 ## 필수 개발 환경
 
@@ -85,7 +86,7 @@ Git, **Node.js 24.x**, **pnpm 10.34.9**, npm, rustup과 **Rust/Cargo 1.99.1**이
 
    ```powershell
    pnpm install --frozen-lockfile --ignore-scripts
-   npm --prefix agent-runtime ci --ignore-scripts
+   npm --prefix packages/agent-runtime ci --ignore-scripts
    pnpm tauri dev
    ```
 
@@ -100,15 +101,15 @@ Git, **Node.js 24.x**, **pnpm 10.34.9**, npm, rustup과 **Rust/Cargo 1.99.1**이
 3. **필요한 자료**가 있으면 입력하거나 텍스트 파일에서 불러옵니다. **Workflow 실행 → 실행 승인**을 누르면 실행이 시작됩니다. 실행은 최대 약 5분이 걸릴 수 있고, 그동안 다른 화면으로 이동해도 계속됩니다.
 4. 완료되면 **실행 결과**가 열립니다. 결과 문서와 결과물을 확인하고, **실행 흐름 보기**에서 단계별 시도와 검토 판정을 살펴봅니다. 같은 계획은 Workflows에서 다시 열어 새 자료로 실행할 수 있습니다.
 
-계획은 `agent-runtime/.local/desktop-tasks/<taskId>/`의 `record.json`, `session.json`, `plan.md`로 저장됩니다. 실행마다 그 아래 `runs/<runId>/execution.json`과 `answer.md`(완료) 또는 `draft.md`·`review.md`(검토 필요)가 저장됩니다.
+계획은 `packages/agent-runtime/.local/desktop-tasks/<taskId>/`의 `record.json`, `session.json`, `plan.md`로 저장됩니다. 실행마다 그 아래 `runs/<runId>/execution.json`과 `answer.md`(완료) 또는 `draft.md`·`review.md`(검토 필요)가 저장됩니다.
 
 ## 실제 AI 설정
 
-API 설정은 Node Runtime이 읽는 `agent-runtime/.env`에 둡니다. 예시 파일을 처음 한 번 복사한 뒤 계정에서 사용할 키와 모델 ID를 입력합니다.
+API 설정은 Node Runtime이 읽는 `packages/agent-runtime/.env`에 둡니다. 예시 파일을 처음 한 번 복사한 뒤 계정에서 사용할 키와 모델 ID를 입력합니다.
 
 ```powershell
-if (!(Test-Path agent-runtime/.env)) { Copy-Item agent-runtime/.env.example agent-runtime/.env }
-notepad agent-runtime/.env
+if (!(Test-Path packages/agent-runtime/.env)) { Copy-Item packages/agent-runtime/.env.example packages/agent-runtime/.env }
+notepad packages/agent-runtime/.env
 ```
 
 | 연결 방식 | 설정 |
@@ -119,11 +120,11 @@ notepad agent-runtime/.env
 FactChat에서는 키를 설정한 뒤 `models` 명령으로 모델 ID를 조회해 선택한 Provider의 `OPENAI_MODEL`, `GEMINI_MODEL` 또는 `CLAUDE_MODEL`에 입력합니다. `WORKFLOW_MODEL`을 지정하면 계획 생성과 실행에 해당 모델을 우선 사용합니다.
 
 ```powershell
-npm --prefix agent-runtime run models
-npm --prefix agent-runtime run doctor
+npm --prefix packages/agent-runtime run models
+npm --prefix packages/agent-runtime run doctor
 ```
 
-Home 입력창의 실행 모드를 **Live**로 바꾸거나 Settings에서 기본 모드를 바꿉니다. 계획은 생성할 때의 모드로 저장되고 실행도 같은 모드로 진행합니다. 계획 생성과 실행은 각각 API를 호출하므로 계정 사용량이 발생할 수 있습니다. [FactChat 설정 가이드](agent-runtime/docs/factchat.md)
+Home 입력창의 실행 모드를 **Live**로 바꾸거나 Settings에서 기본 모드를 바꿉니다. 계획은 생성할 때의 모드로 저장되고 실행도 같은 모드로 진행합니다. 계획 생성과 실행은 각각 API를 호출하므로 계정 사용량이 발생할 수 있습니다. [FactChat 설정 가이드](packages/agent-runtime/docs/factchat.md)
 
 ## 테스트와 검증
 
@@ -131,8 +132,8 @@ Home 입력창의 실행 모드를 **Live**로 바꾸거나 Settings에서 기�
 pnpm test
 pnpm test:typecheck
 pnpm build
-npm --prefix agent-runtime run check
-npm --prefix agent-runtime test
+npm --prefix packages/agent-runtime run check
+npm --prefix packages/agent-runtime test
 cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```
 
@@ -143,7 +144,7 @@ cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
 - [개발 진행 상황](docs/product/status.md) · [제품 개요와 지원 범위](docs/product/overview.md) · [통합 아키텍처](docs/architecture/integrated-architecture.md)
 - [통합 검증 기록](docs/validation/product-integration.md) · [저장된 Workspace 조회 검증](docs/validation/workspace-data-integration.md) · [폴더 이동 검증](docs/validation/product-layout.md)
 - [디자인 프로토타입 기록](docs/archive/prototype/README.md) · [과거 PoC와 통합 이력](docs/archive/README.md)
-- [AI Runtime 사용 안내](agent-runtime/README.md) · [Workflow 생성기](agent-runtime/docs/workflow-generator.md)
+- [AI Runtime 사용 안내](packages/agent-runtime/README.md) · [Workflow 생성기](packages/agent-runtime/docs/workflow-generator.md)
 
 ## 현재 제한과 후속 범위
 

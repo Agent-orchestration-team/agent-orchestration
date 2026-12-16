@@ -36,7 +36,7 @@ CI 밖의 확인(Tauri 창, macOS/Windows, Live 모드 등)은 환경과 결과�
 -->
 
 - [ ] 프런트엔드: `pnpm test`, `pnpm test:typecheck`, `pnpm build`
-- [ ] Runtime: `npm --prefix agent-runtime run check`, `npm --prefix agent-runtime test`
+- [ ] Runtime: `npm --prefix packages/agent-runtime run check`, `npm --prefix packages/agent-runtime test`
 - [ ] Rust: `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib --test workspace_ipc`
 - 추가 확인:
 

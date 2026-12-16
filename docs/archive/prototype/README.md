@@ -17,7 +17,7 @@
 
 - 프로토타입의 실행 엔진(Rust → Node Sidecar → LangGraph 합성 fixture), SQLite·IndexedDB 저장소, Canonical Workflow 스키마와 편집기(노드·연결 추가, Undo/Redo, 자연어 수정 제안), DEMO-01~07 시나리오는 가져오지 않았습니다.
 - 계획 생성·실행·조회는 이 저장소의 `agent_task`, `workspace_query`, `receive_user_input`을 사용합니다. 그래프는 Runtime이 저장한 계획을 읽기 전용으로 보여 주며 카드 배치만 기억합니다.
-- 입력창의 모델·추론 수준 선택은 Runtime의 실행 모드(Demo/Live) 선택으로 바꿨습니다. 실제 모델은 `agent-runtime/.env`에서 정합니다.
+- 입력창의 모델·추론 수준 선택은 Runtime의 실행 모드(Demo/Live) 선택으로 바꿨습니다. 실제 모델은 `packages/agent-runtime/.env`에서 정합니다.
 - 팀 앱의 다크 테마와 채팅형 대화 화면은 프로토타입 디자인으로 대체했습니다. 팀 앱의 Core 수신 확인은 Settings의 연결 확인으로 옮겼습니다.
 
 프로토타입의 상세 설계 결정·검증 기록은 개인 작업 폴더에 남아 있으며 이 저장소에는 포함하지 않았습니다.

@@ -20,7 +20,7 @@ Agent Workspace는 자연어 업무 요청을 검토할 수 있는 Workflow 계�
 | 기능 | 상태 |
 | --- | --- |
 | Demo 계획·실행 | API 키 없이 Runtime 고정 응답으로 전체 흐름을 실행합니다. 입력에 맞춘 실제 AI 응답은 아닙니다. |
-| Live 계획·실행 | `agent-runtime/.env`의 FactChat 또는 OpenAI 설정으로 동작합니다. 팀 Windows 환경에서 FactChat 계획·승인·실행이 검증되었습니다. |
+| Live 계획·실행 | `packages/agent-runtime/.env`의 FactChat 또는 OpenAI 설정으로 동작합니다. 팀 Windows 환경에서 FactChat 계획·승인·실행이 검증되었습니다. |
 | 입력 자료 | 텍스트만 지원합니다. 첨부는 TXT·MD·CSV·JSON(파일당 2MiB, 요청 전체 20,000자, 자료 항목당 20,000자). |
 | 기록 | 계획·실행·Markdown 결과물을 이 컴퓨터의 Runtime 폴더에 저장하고 앱에서 다시 조회합니다. |
 | 미지원 | 실시간 단계 진행 표시, 실행 중 취소, 웹 검색·외부 도구·PDF 출력, 여러 Workflow 병렬 실행, 그래프 편집. |
@@ -29,6 +29,6 @@ Agent Workspace는 자연어 업무 요청을 검토할 수 있는 Workflow 계�
 
 ## 배포 준비 상태
 
-현재 데스크톱 브리지는 빌드 시점의 소스 경로에 있는 `agent-runtime`과 시스템 Node를 사용합니다. 독립 설치본을 제출하려면 빌드 컴퓨터의 소스 폴더나 사용자 Node 설치 없이 실행되도록 Runtime을 함께 제공하고, 새 계정이나 깨끗한 지원 OS에서 설치부터 데모 실행·결과 재조회까지 검증해야 합니다.
+현재 데스크톱 브리지는 빌드 시점의 소스 경로에 있는 `packages/agent-runtime`과 시스템 Node를 사용합니다. 독립 설치본을 제출하려면 빌드 컴퓨터의 소스 폴더나 사용자 Node 설치 없이 실행되도록 Runtime을 함께 제공하고, 새 계정이나 깨끗한 지원 OS에서 설치부터 데모 실행·결과 재조회까지 검증해야 합니다.
 
 실행 방법은 [프로젝트 README](../../README.md), 구성 요소는 [통합 아키텍처](../architecture/integrated-architecture.md), 최근 검증은 [통합 검증 기록](../validation/product-integration.md)을 참고하세요.
