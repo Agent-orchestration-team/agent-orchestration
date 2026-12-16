@@ -443,7 +443,7 @@ fn visit_run(
                 if wanted != name {
                     continue;
                 }
-                row["markdown"] = json!(content(&dir, name)?);
+                row["markdown"] = json!(content(dir, name)?);
             }
             page.add(row)?;
         }
