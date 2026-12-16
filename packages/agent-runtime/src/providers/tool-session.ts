@@ -33,8 +33,11 @@ export function createToolSession(provider: string, prompt: string, system: stri
         max_output_tokens: 4096, parallel_tool_calls: false,
         tools: toolDefinitions.map(t => ({ type: 'function', ...t, strict: true })),
       }, transport, signal);
-      if (data.status !== 'completed') throw new AgentError('OpenAI 도구 요청이 정상 완료되지 않았습니다.');
       const output = array(data.output);
+      // 거절은 status: completed로 올 수 있어 먼저 확인합니다. execution/errors.ts는 "거절" 문구로 MODEL_REFUSAL을 분류합니다.
+      if (output.filter(x => object(x).type === 'message').flatMap(x => array(object(x).content)).some(x => object(x).type === 'refusal'))
+        throw new AgentError('OpenAI 모델이 도구 요청을 거절했습니다.');
+      if (data.status !== 'completed') throw new AgentError('OpenAI 도구 요청이 정상 완료되지 않았습니다.');
       const calls = output.filter(x => object(x).type === 'function_call').map(x => {
         const call = object(x); let args: unknown;
         try { args = JSON.parse(text(call.arguments)); } catch { throw new AgentError('도구 인수가 올바른 JSON이 아닙니다.'); }

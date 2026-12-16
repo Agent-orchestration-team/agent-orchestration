@@ -6,6 +6,8 @@ import { executeTool } from '../src/tools/registry.js';
 import { runToolLoop, type ToolSession } from '../src/tool-loop.js';
 import { createToolSession } from '../src/providers/tool-session.js';
 import type { Transport } from '../src/providers/http.js';
+import { modelFailure } from '../src/execution/errors.js';
+import { AgentError } from '../src/types.js';
 const env={OPENAI_API_KEY:'test-key',OPENAI_MODEL:'test-model',GEMINI_API_KEY:'test-google',GEMINI_MODEL:'test-gemini'};
 const call={id:'call-1',name:'text_stats',args:{text:'안녕 세상'}};
 test('text_stats: 한글·이모지·CRLF·빈 문자열 계산',()=>{
@@ -76,4 +78,15 @@ test('잘못된 실행 한도는 모델 미호출',async()=>{
 test('데모 CLI는 키 없이 실제 도구 결과 표시',()=>{
  const r=spawnSync(process.execPath,['--import','tsx','src/demo.ts','안녕 세상'],{cwd:fileURLToPath(new URL('../',import.meta.url)),env:{PATH:process.env.PATH},encoding:'utf8',timeout:10000});
  assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/\[DEMO\]/);assert.match(r.stdout,/글자 5개, 공백 기준 단어 2개, 줄 1개/);
+});
+test('OpenAI 도구 루프: 거절 응답은 MODEL_REFUSAL로 분류되고 도구 미실행',async()=>{
+ const refusal={status:'completed',output:[{type:'message',content:[{type:'refusal',refusal:'도울 수 없습니다'}]}]};
+ const first=await createToolSession('openai','분석','지시문',env,async()=>Response.json(refusal)).next([]).then(turn=>({turn}),error=>({error}));
+ assert.ok('error' in first && first.error instanceof AgentError,'거절은 오류로 전달되어야 합니다');
+ assert.equal(modelFailure(first.error).code,'MODEL_REFUSAL');
+ // 거절과 함께 도구 호출이 와도 도구를 실행하지 않는다.
+ const mixed={status:'completed',output:[{type:'function_call',call_id:'call-1',name:'text_stats',arguments:'{"text":"x"}'},...refusal.output]};
+ const r=await runToolLoop(createToolSession('openai','분석','지시문',env,async()=>Response.json(mixed)));
+ assert.equal(r.status,'Failed');assert.equal(r.tools.length,0);
+ if(r.status==='Failed')assert.match(r.error,/거절/);
 });
