@@ -125,15 +125,14 @@ fn validate_reply(request: &Value, reply: &Value, success: bool) -> Result<(), &
             }
         }
     }
-    if let Some(issues) = reply.get("issues") {
-        if !issues
+    if let Some(issues) = reply.get("issues")
+        && !issues
             .as_array()
             .ok_or(invalid)?
             .iter()
             .all(|issue| issue["detail"].is_string())
-        {
-            return Err(invalid);
-        }
+    {
+        return Err(invalid);
     }
     if status == "failed" && reply["error"].is_string() {
         return Ok(());

@@ -156,18 +156,18 @@ fn sync_fullscreen_visibility(window: &WebviewWindow) -> tauri::Result<()> {
         let window: &NSWindow = unsafe { &*webview.ns_window().cast() };
         let fullscreen = window.styleMask().contains(NSWindowStyleMask::FullScreen);
         CONTROLS.with(|controls| {
-            if let Some(controls) = controls.borrow_mut().as_mut() {
-                if controls.fullscreen != fullscreen {
-                    // Fullscreen uses AppKit's original floating titlebar. This
-                    // changes visibility only; it never repositions any button.
-                    controls.host.setHidden(fullscreen);
-                    for kind in BUTTON_KINDS {
-                        if let Some(original) = window.standardWindowButton(kind) {
-                            original.setHidden(!fullscreen);
-                        }
+            if let Some(controls) = controls.borrow_mut().as_mut()
+                && controls.fullscreen != fullscreen
+            {
+                // Fullscreen uses AppKit's original floating titlebar. This
+                // changes visibility only; it never repositions any button.
+                controls.host.setHidden(fullscreen);
+                for kind in BUTTON_KINDS {
+                    if let Some(original) = window.standardWindowButton(kind) {
+                        original.setHidden(!fullscreen);
                     }
-                    controls.fullscreen = fullscreen;
                 }
+                controls.fullscreen = fullscreen;
             }
         });
     })
