@@ -19,7 +19,7 @@ import { Dialog, Empty, Status, statusLabel } from "../components/ui";
 import MarkdownContent from "../components/markdown/MarkdownContent";
 import { attachmentTypes, readTextFiles } from "../domain/attachments";
 import { inputProblem, inputLimit, type InputField } from "../domain/run";
-import { queryErrorMessage, useQuery, type Graph as Plan, type GraphNode, type Run } from "../domain/workspace";
+import { formatTime, queryErrorMessage, useQuery, type Graph as Plan, type GraphNode, type Run } from "../domain/workspace";
 import { QueryWarnings } from "./Library";
 
 /** Inputs the person must provide: the input node's ports, except the request itself. */
@@ -235,7 +235,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                     </p>
                     <div className="mini-metrics">
                       <span>{graph?.nodes.filter(node => node.type === "work_step").length ?? 0} Work Steps</span>
-                      <span>{mode === "live" ? "Live · 실제 AI" : "Demo · 고정 예시"}</span>
+                      <span>{mode === "live" ? "Live · 실제 AI" : mode === "demo" ? "Demo · 고정 예시" : "MODE UNKNOWN"}</span>
                     </div>
                   </div>
                   <div className="inspector-section">
@@ -248,7 +248,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                       >
                         <Play size={15} />
                         <span>
-                          <strong>{new Date(run.time).toLocaleString("ko-KR")}</strong>
+                          <strong>{formatTime(run.time)}</strong>
                           <small>{run.files.join(" · ") || "결과물 없음"}</small>
                         </span>
                         <Status value={run.status} />

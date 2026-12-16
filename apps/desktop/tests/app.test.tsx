@@ -150,6 +150,68 @@ it("includes attached text files in the plan request", async () => {
   expect(calls("agent_task")[0].payload.request).toBe("이 회의록을 요약해줘\n\n[첨부 자료: notes.md]\n- 결정: 금요일 배포");
 });
 
+it("reports plan failures and clarification requests with a toast only away from Home", async () => {
+  let resolve!: (value: unknown) => void;
+  routes = call => (call.command === "agent_task" ? new Promise(ok => (resolve = ok)) : backend(call));
+  render(<App />);
+  type("요청");
+  fireEvent.click(screen.getByRole("button", { name: "계획 생성" }));
+  act(() => useWorkspace.getState().navigate({ screen: "settings" }));
+  await act(async () => resolve({ status: "failed", error: "NETWORK_ERROR" }));
+  const notice = useWorkspace.getState().notice;
+  expect(notice?.kind).toBe("failed");
+  expect((await screen.findByText(notice?.kind === "failed" ? notice.message : "?")).closest(".toast")).not.toBeNull();
+
+  act(() => useWorkspace.setState({ error: "" }));
+  act(() => useWorkspace.getState().navigate({ screen: "home" }));
+  routes = call =>
+    call.command === "agent_task" ? new Promise(ok => (resolve = ok)) : backend(call);
+  fireEvent.click(screen.getByRole("button", { name: "계획 생성" }));
+  act(() => useWorkspace.getState().navigate({ screen: "runs" }));
+  await act(async () => resolve({ taskId, mode: "demo", status: "needs_clarification", markdown: "## 질문", inputs: [] }));
+  expect((await screen.findByText(/계획 전에 확인할 내용이 있습니다/)).closest(".toast")).not.toBeNull();
+});
+
+it("shows loading and failures for the result document and only enables download once loaded", async () => {
+  let resolve!: (value: unknown) => void;
+  routes = call =>
+    call.command === "workspace_query" && call.args.request.action === "get_artifact" ? new Promise(ok => (resolve = ok)) : backend(call);
+  history.replaceState(null, "", `/runs/${taskId}/${runId}`);
+  const view = render(<App />);
+  expect(await screen.findByText("결과물을 불러오고 있습니다…")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /answer\.md/ }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByRole("button", { name: /파일 다운로드/ })).toBeDisabled();
+  await act(async () => resolve(page({ ...runRow, kind: "artifact", name: "answer.md", markdown: "", files: undefined, hasWorkflow: undefined })));
+  // An empty document is a valid result and can be saved.
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: /파일 다운로드/ })).toBeEnabled());
+  view.unmount();
+
+  routes = call => {
+    if (call.command === "workspace_query" && call.args.request.action === "get_artifact") throw "MISSING";
+    if (call.command === "workspace_query" && call.args.request.action === "get_run")
+      return page({ ...runRow, mode: "unknown", steps: fixture.steps, graph, output: fixture.output, error: null });
+    return backend(call);
+  };
+  render(<App />);
+  expect(await screen.findByText(/요청한 저장 기록이 없습니다\. \(MISSING\)/)).toBeVisible();
+  expect(screen.queryByText("결과물을 불러오고 있습니다…")).not.toBeInTheDocument();
+  expect(screen.getByText(/RESULT · MODE UNKNOWN/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "실행 흐름 보기" }));
+  expect(await screen.findByText(/WORKFLOW RUN · MODE UNKNOWN/)).toBeVisible();
+  expect(screen.getAllByText("MODE UNKNOWN").length).toBeGreaterThan(0);
+  expect(screen.queryByText(/Live · 텍스트 작업만 실행/)).not.toBeInTheDocument();
+});
+
+it("lists a record with an unreadable time instead of failing the whole list", async () => {
+  routes = call =>
+    call.command === "workspace_query" && call.args.request.action === "list_runs" ? page({ ...runRow, time: "not a date" }) : backend(call);
+  history.replaceState(null, "", "/runs");
+  render(<App />);
+  expect(await screen.findByText("시각 미확인")).toBeVisible();
+  expect(document.body.textContent).not.toContain("Invalid Date");
+});
+
 it("lists saved records, opens them, and restores deep links and history", async () => {
   history.replaceState(null, "", "/workflows");
   render(<App />);

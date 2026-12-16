@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { validatePlan } from "../src/domain/plan";
-import { inputProblem, validateRun } from "../src/domain/run";
-import { decode } from "../src/domain/workspace";
+import { bridgeFailure, validatePlan } from "../src/domain/plan";
+import { inputProblem, runErrorMessage, validateRun } from "../src/domain/run";
+import { decode, formatTime } from "../src/domain/workspace";
 import { composeRequest, readTextFiles } from "../src/domain/attachments";
 import { pathOf, routeOf } from "../src/app/routes";
 import { requestProblem } from "../src/app/store";
@@ -98,6 +98,27 @@ describe("workspace query", () => {
     expect(decode(page({ ...detail, graph: legacy }), { action: "get_workflow", taskId }).items).toHaveLength(1);
     const badTask = { ...graph, nodes: graph.nodes.map(node => ({ ...node, task: { purpose: 3 } })) };
     expect(() => decode(page({ ...detail, graph: badTask }), { action: "get_workflow", taskId })).toThrow();
+  });
+  it("compares mode and node type only as strings, and shows unreadable times as unknown", () => {
+    expect(() => decode(page({ ...plan, mode: ["demo"] }), { action: "list_workflows" })).toThrow();
+    const detail = { ...plan, goal: null, markdown: null, request: "x" };
+    const arrayType = { ...graph, nodes: graph.nodes.map(node => ({ ...node, type: [node.type] })) };
+    expect(() => decode(page({ ...detail, graph: arrayType }), { action: "get_workflow", taskId })).toThrow();
+    // A bad time is still a string: the record is listed, and only its time is shown as unknown.
+    expect(decode(page({ ...plan, time: "not a date" }), { action: "list_workflows" }).items).toHaveLength(1);
+    expect(formatTime("not a date")).toBe("시각 미확인");
+    expect(formatTime(plan.time)).toBe(new Date(plan.time).toLocaleString("ko-KR"));
+  });
+});
+
+describe("error messages", () => {
+  it("passes every Rust agent_task message through and explains a missing data folder", () => {
+    for (const message of ["앱 데이터 폴더를 만들 수 없습니다.", "Runtime 작업 처리 실패", "요청 형식 오류", "입력 자료 크기 초과",
+      "Runtime 입력 오류", "Runtime 입력 전달 실패", "Runtime 출력 오류", "Runtime 출력 읽기 실패", "이미 AI 작업이 실행 중입니다."])
+      expect(bridgeFailure(message).message).toBe(message);
+    expect(bridgeFailure("DATA_DIR_UNAVAILABLE").message).toContain("AGENT_WORKSPACE_DATA_DIR");
+    expect(bridgeFailure("secret detail").message).toContain("Workflow 통신 오류");
+    expect(runErrorMessage("STRUCTURED_OUTPUT_UNSUPPORTED")).toContain("구조화 출력");
   });
 });
 

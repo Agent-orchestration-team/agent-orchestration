@@ -114,8 +114,11 @@ export const useWorkspace = create<Workspace>((set, get) => ({
       else get().notify("계획이 준비되었습니다. Workflows에서 확인하세요.");
     } else if (reply.kind === "needs_clarification") {
       set({ notice: { kind: "needs_clarification", taskId: reply.taskId, markdown: reply.markdown } });
+      // Home already shows the notice; elsewhere the person would not see it.
+      if (get().route.screen !== "home") get().notify("계획 전에 확인할 내용이 있습니다. Home에서 확인하세요.");
     } else if (reply.kind === "failed") {
       set({ notice: { kind: "failed", message: reply.message } });
+      if (get().route.screen !== "home") get().notify(reply.message);
     }
   },
   async runPlan(taskId, mode, title) {

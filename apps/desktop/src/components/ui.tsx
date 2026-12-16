@@ -102,17 +102,20 @@ export function Download({
   content,
   mime = 'text/plain',
   blob,
+  disabled,
   children,
 }: {
   name: string;
   content?: string;
   mime?: string;
   blob?: Blob;
+  disabled?: boolean;
   children: ReactNode;
 }) {
   return (
     <button
       className="button secondary"
+      disabled={disabled}
       onClick={() => {
         const url = URL.createObjectURL(blob ?? new Blob([content ?? ''], { type: mime }));
         const a = document.createElement('a');
