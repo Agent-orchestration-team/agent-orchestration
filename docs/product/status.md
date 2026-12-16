@@ -4,7 +4,7 @@
 
 ## 현재 위치
 
-디자인 프로토타입의 앱 셸·화면 구조를 팀 Runtime과 Rust 명령에 연결한 데스크톱 앱(KAN-44, [PR #11](https://github.com/Agent-orchestration-team/agent-orchestration/pull/11)). 2026-12-16에 KAN-34(PR·이슈 템플릿, Jira 키 검사, 병렬 CI)와 함께 `main`에 반영했다.
+디자인 프로토타입의 앱 셸·화면 구조를 팀 Runtime과 Rust 명령에 연결한 데스크톱 앱([PR #11](https://github.com/Agent-orchestration-team/agent-orchestration/pull/11)). 2026-12-16에 PR·이슈 템플릿, Jira 키 검사, 병렬 CI와 함께 `main`에 반영했다.
 
 | 구분 | 상태 | 구현 방식 / 한계 |
 | --- | --- | --- |
@@ -24,6 +24,7 @@
 ## 개발 운영
 
 - 작업 하나 = Jira KAN 이슈 하나 = GitHub 이슈 하나. 이름 규칙과 PR 양식은 [.github/CONTRIBUTING.md](../../.github/CONTRIBUTING.md).
+- Jira KAN 스페이스는 2026-12-16에 새로 만들어 KAN-1부터 다시 시작했다. 에픽은 KAN-1(M1 데스크톱 통합 검증)~KAN-7(특허·논문)이다. 이전 커밋·PR의 KAN 키(KAN-53 이하)는 이전 스페이스 번호다.
 
 ## 최신 사용자 UX 결정
 
@@ -36,13 +37,13 @@
 
 2026-12-15 Linux 검증 컨테이너(Node 22, Rust 1.97 대체): 프런트엔드 190개, Runtime 275개, Rust 단위 15개·Workspace IPC 2개 통과. 수신 IPC 1개는 변경 전부터 실패(ACL `Plugin not found`). 상세는 [디자인·기능 통합 검증](../validation/product-integration.md).
 
-2026-12-16 macOS(Node 26.15, Rust 1.99.1), KAN-52 폴더 구조 변경(Runtime을 `packages/agent-runtime`으로 이동) 후: 프런트엔드 190개, Runtime 275개, Rust 단위 15개·Workspace IPC 2개 통과. 문서 상대 링크 깨짐 0개. Tauri 창 실행과 Live 호출은 이 변경에서 확인하지 않았다.
+2026-12-16 macOS(Node 26.15, Rust 1.99.1), 폴더 구조 변경(Runtime을 `packages/agent-runtime`으로 이동, [PR #18](https://github.com/Agent-orchestration-team/agent-orchestration/pull/18)) 후: 프런트엔드 190개, Runtime 275개, Rust 단위 15개·Workspace IPC 2개 통과. 문서 상대 링크 깨짐 0개. Tauri 창 실행과 Live 호출은 이 변경에서 확인하지 않았다.
 
-2026-12-16 macOS, KAN-53 실행 기록 위치 변경(소스 폴더 → OS 앱 데이터 폴더) 후: 프런트엔드 190개, Runtime 275개, Rust 단위 16개(앱 데이터 폴더 결정 테스트 추가)·Workspace IPC 2개 통과. Runtime `desktop-cli`가 `AGENT_DESKTOP_TASKS_DIR`로 받은 폴더에 Demo 계획을 저장하는 것을 직접 확인했다. Tauri mock IPC로 실제 기록을 읽는 선택 검사(`WDI_VERIFY_EXISTING`)는 변경 전 `main`에서도 같은 ACL 오류(`Plugin not found`)로 실패한다. Tauri 창 실행은 확인하지 않았다.
+2026-12-16 macOS, 실행 기록 위치 변경(소스 폴더 → OS 앱 데이터 폴더, [PR #20](https://github.com/Agent-orchestration-team/agent-orchestration/pull/20)) 후: 프런트엔드 190개, Runtime 275개, Rust 단위 16개(앱 데이터 폴더 결정 테스트 추가)·Workspace IPC 2개 통과. Runtime `desktop-cli`가 `AGENT_DESKTOP_TASKS_DIR`로 받은 폴더에 Demo 계획을 저장하는 것을 직접 확인했다. Tauri mock IPC로 실제 기록을 읽는 선택 검사(`WDI_VERIFY_EXISTING`)는 변경 전 `main`에서도 같은 ACL 오류(`Plugin not found`)로 실패한다. Tauri 창 실행은 확인하지 않았다.
 
 ## 다음 순서
 
-1. macOS에서 `pnpm tauri dev`로 빌드·창 버튼·Demo 흐름 확인. 이어서 Windows 확인.
-2. 새 화면에서 Live 계획 생성·실행·검토 필요 결과 확인.
-3. Node 24·Rust 1.99.1 환경에서 전체 검증 재실행, 수신 IPC 테스트 ACL 문제 정리.
+1. macOS에서 `pnpm tauri dev`로 빌드·창 버튼·Demo 흐름 확인(KAN-8). 이어서 Windows 확인(KAN-9).
+2. 새 화면에서 Live 계획 생성·실행·검토 필요 결과 확인(KAN-10).
+3. Node 24·Rust 1.99.1 환경에서 전체 검증 재실행, 수신 IPC 테스트 ACL 문제 정리(KAN-11).
 4. 제출처 확정 후 표시명·식별자 결정, Runtime 동봉 독립 설치본 구성과 깨끗한 환경 검증.

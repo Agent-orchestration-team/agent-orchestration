@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        제목: `[KAN-번호][버그] 요약` — 예: `[KAN-31][버그] 노드 드래그 시 ResizeObserver loop 오류`
+        제목: `[KAN-번호][버그] 요약` — 예: `[KAN-11][버그] Tauri mock IPC 테스트 ACL 오류`
         일정·담당·진행 상태는 Jira에서 관리하고, 여기에는 개발에 필요한 내용만 적습니다.
   - type: input
     id: jira

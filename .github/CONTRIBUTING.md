@@ -30,8 +30,8 @@
 영역은 팀이 쓰는 이름을 그대로 쓴다: `UI·UX`, `Frontend`, `Core`, `Core·IPC`, `Core·Platform`, `Runtime`, `Agent·AI`, `Platform`, `CI`.
 
 ```
-Jira    [버그][UI·UX] 노드 드래그 시 ResizeObserver loop 오류
-GitHub  [KAN-31][버그] 노드 드래그 시 ResizeObserver loop 오류
+Jira    [버그][Core·IPC] Tauri mock IPC 테스트 ACL `Plugin not found`
+GitHub  [KAN-11][버그] Tauri mock IPC 테스트 ACL `Plugin not found`
 ```
 
 GitHub 이슈 설명:
@@ -69,7 +69,7 @@ PR 제목과 브랜치 이름에 키가 없으면 **Jira 키** 검사(`.github/w
 
 GitHub 쪽 연결은 저장소의 키 규칙으로 끝난다. 상태 전환은 Jira에서 설정한다. GitHub에 Jira 토큰을 두지 않는다.
 
-1. **GitHub for Jira** 앱으로 `Agent-orchestration-team` 조직이 연결되어 있다. 2026-12-16에 PR #11·#12가 KAN-44·KAN-34의 개발 정보에 잡히는 것을 확인했다.
+1. **GitHub for Jira** 앱으로 `Agent-orchestration-team` 조직이 연결되어 있다. KAN 스페이스는 2026-12-16에 새로 만들어 번호가 KAN-1부터 다시 시작했다. 그 전 커밋·PR에 남은 KAN 키(KAN-53 이하)는 이전 스페이스 번호라 지금 이슈와 관계없다.
 2. KAN 프로젝트 설정 → 자동화에서 아래 규칙을 만든다. KAN 보드의 상태는 `해야 할 일` · `진행 중` · `검토 중` · `완료됨`이다.
 
 | 트리거 | 조건 | 동작 |
