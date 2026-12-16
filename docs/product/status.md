@@ -47,8 +47,6 @@
 
 2026-12-16 macOS arm64(Rust 1.99.1), Tauri mock IPC 테스트 origin 수정(KAN-1): 테스트 요청 URL을 OS별 로컬 origin(Windows·Android `http://tauri.localhost`, 그 외 `tauri://localhost`)으로 바꾼 뒤 `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 전체가 통과했다(단위 16개, 수신 IPC 1개, Workspace IPC 2개). Workspace IPC는 이제 오류 내용을 단언한다(잘못된 ID는 `INVALID_ID`, 알 수 없는 action·허용되지 않는 필드는 인자 오류, ACL 거부 없음). 이전 origin으로 되돌리면 `workspace_query not allowed. Plugin not found`로 실패하는 것을 확인했다. CI Rust 작업도 전체 `cargo test`로 되돌렸고, PR #32의 CI(ubuntu-latest)에서 같은 테스트(단위 16개, 수신 IPC 1개, Workspace IPC 2개)가 통과했다.
 
-2026-12-16 macOS(Node 26.15.0), Provider 오류 분류·응답 크기 제한(KAN-3): OpenAI 직접 연결의 미완료 응답이 `MODEL_INCOMPLETE`, 거절 응답이 `MODEL_REFUSAL`로 분류된다. 실행용 HTTP 호출(`providers/http.ts`의 `post()`, OpenAI·Gemini·FactChat·도구 루프 공통)은 응답을 1MB까지만 읽고, 오류 응답 본문 취소가 실패해도 원래 HTTP 상태 오류를 유지한다(계획 생성 `generator/provider.ts`도 같게 수정). Runtime 286개 통과(회귀 테스트 5개 추가, KAN-2 병합 후). 모의 응답 검증이며 Live 호출은 하지 않았다.
-
 ## 다음 순서
 
 1. macOS에서 창 버튼 배치와 Demo 계획→승인→실행 흐름 확인. 이어서 Windows 확인.
