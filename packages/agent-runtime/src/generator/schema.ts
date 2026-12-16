@@ -38,7 +38,7 @@ export const DraftResponseSchema = z.object({
 export type DraftResponse = z.infer<typeof DraftResponseSchema>;
 export type WorkflowNode = NonNullable<DraftResponse['workflow']>['nodes'][number];
 export const GeneratorRequestSchema = z.object({
-  request: z.string().trim().min(1).max(12000),
+  request: z.string().trim().min(1).max(20000),
   execution_input_mode: z.enum(['manual', 'request']).optional(),
   draft_revision: z.object({
     feedback: z.string().trim().min(1).max(2000),

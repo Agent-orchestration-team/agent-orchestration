@@ -16,13 +16,22 @@ fn project_root() -> &'static std::path::Path {
 fn data_root<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<std::path::PathBuf, &'static str> {
-    if let Some(dir) = std::env::var_os("AGENT_WORKSPACE_DATA_DIR").filter(|d| !d.is_empty()) {
-        return Ok(dir.into());
+    if let Some(dir) = data_dir_override(std::env::var_os("AGENT_WORKSPACE_DATA_DIR")) {
+        return dir;
     }
     use tauri::Manager;
     app.path()
         .app_data_dir()
         .map_err(|_| "DATA_DIR_UNAVAILABLE")
+}
+
+/// A relative override is resolved against the app's working directory, because the
+/// Runtime (started in `packages/agent-runtime`) receives the folder as an absolute path.
+fn data_dir_override(
+    value: Option<std::ffi::OsString>,
+) -> Option<Result<std::path::PathBuf, &'static str>> {
+    let dir = value.filter(|d| !d.is_empty())?;
+    Some(std::path::absolute(dir).map_err(|_| "DATA_DIR_UNAVAILABLE"))
 }
 
 pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
@@ -75,6 +84,23 @@ mod tests {
         assert_eq!(
             super::data_root(handle).unwrap(),
             handle.path().app_data_dir().unwrap()
+        );
+    }
+
+    #[test]
+    fn data_dir_override_is_absolute_and_ignores_empty() {
+        use std::path::PathBuf;
+        assert_eq!(super::data_dir_override(None), None);
+        assert_eq!(super::data_dir_override(Some("".into())), None);
+        let cwd = std::env::current_dir().unwrap();
+        assert_eq!(
+            super::data_dir_override(Some("tmp-data/./nested".into())),
+            Some(Ok(cwd.join("tmp-data").join("nested")))
+        );
+        let absolute = std::env::temp_dir().join("agent-workspace-data");
+        assert_eq!(
+            super::data_dir_override(Some(absolute.clone().into())),
+            Some(Ok::<PathBuf, &str>(absolute))
         );
     }
 }
