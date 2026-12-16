@@ -98,6 +98,14 @@ mod platform {
         },
     };
     pub struct Dir(File);
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    fn errno() -> *mut libc::c_int {
+        unsafe { libc::__errno_location() }
+    }
+    #[cfg(target_vendor = "apple")]
+    fn errno() -> *mut libc::c_int {
+        unsafe { libc::__error() }
+    }
     impl Dir {
         pub fn anchor(path: &Path) -> Result<Self> {
             OpenOptions::new()
@@ -141,9 +149,13 @@ mod platform {
                 return Err("UNREADABLE");
             }
             let mut names = Vec::new();
+            let mut failed = false;
             loop {
+                // readdir returns NULL both at the end and on error; only errno tells them apart.
+                unsafe { *errno() = 0 };
                 let e = unsafe { libc::readdir(stream) };
                 if e.is_null() {
+                    failed = unsafe { *errno() } != 0;
                     break;
                 }
                 let s = unsafe { CStr::from_ptr((*e).d_name.as_ptr()) }.to_string_lossy();
@@ -155,7 +167,9 @@ mod platform {
                 }
             }
             unsafe { libc::closedir(stream) };
-            if names.len() > 4096 {
+            if failed {
+                Err("UNREADABLE")
+            } else if names.len() > 4096 {
                 Err("ENTRY_LIMIT")
             } else {
                 Ok(names)

@@ -396,3 +396,41 @@ fn workflow_detail_carries_port_and_task_summaries_for_the_inspector() {
     assert_eq!(node["input_ports"], json!([]));
     assert!(node["task"].is_null());
 }
+#[test]
+fn folder_open_failures_name_the_folder() {
+    let f = Fixture::new();
+    f.populate();
+    let files = |page: Value| -> Vec<String> {
+        page["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w["file"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    // A regular file where a folder is expected cannot be opened as a folder on any OS.
+    let broken = "00000000-0000-4000-8000-000000000004";
+    fs::write(f.0.join("desktop-tasks").join(broken), "not a folder").unwrap();
+    assert_eq!(files(f.list("list_workflows")), [format!("{broken}/")]);
+    fs::remove_dir_all(f.run(OTHER)).unwrap();
+    fs::write(f.run(OTHER), "not a folder").unwrap();
+    let page = f.list("list_runs");
+    assert_eq!(page["items"].as_array().unwrap().len(), 1);
+    // Tasks are visited in ID order: TASK (…0001) before the broken one (…0004).
+    assert_eq!(
+        files(page),
+        [format!("{TASK}/runs/{OTHER}/"), format!("{broken}/")]
+    );
+    fs::remove_dir_all(f.task().join("runs")).unwrap();
+    fs::write(f.task().join("runs"), "not a folder").unwrap();
+    assert_eq!(
+        files(f.list("list_runs")),
+        [format!("{TASK}/runs/"), format!("{broken}/")]
+    );
+    // A broken record is still reported against record.json.
+    fs::write(f.task().join("record.json"), "broken").unwrap();
+    assert_eq!(
+        files(f.list("list_workflows")),
+        ["record.json".to_owned(), format!("{broken}/")]
+    );
+}
