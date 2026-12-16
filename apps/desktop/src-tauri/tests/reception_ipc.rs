@@ -1,5 +1,10 @@
 use serde_json::{Value, json};
 const ID: &str = "550e8400-e29b-41d4-a716-446655440000";
+// tauri treats only this origin as the app's own; any other origin is rejected by the ACL.
+#[cfg(any(windows, target_os = "android"))]
+const LOCAL_ORIGIN: &str = "http://tauri.localhost";
+#[cfg(not(any(windows, target_os = "android")))]
+const LOCAL_ORIGIN: &str = "tauri://localhost";
 
 #[test]
 fn r000_r001_registered_command_dispatch_and_argument_errors() {
@@ -17,7 +22,7 @@ fn r000_r001_registered_command_dispatch_and_argument_errors() {
                 cmd: "receive_user_input".into(),
                 callback: tauri::ipc::CallbackFn(0),
                 error: tauri::ipc::CallbackFn(1),
-                url: "http://tauri.localhost".parse().unwrap(),
+                url: LOCAL_ORIGIN.parse().unwrap(),
                 body: tauri::ipc::InvokeBody::Json(args),
                 headers: Default::default(),
                 invoke_key: INVOKE_KEY.to_string(),
@@ -39,6 +44,12 @@ fn r000_r001_registered_command_dispatch_and_argument_errors() {
         call(json!({"request":{"requestId":ID,"rawText":"!!!"}})).unwrap()["errorCode"],
         "INVALID_INPUT"
     );
-    assert!(call(json!({"request":{"requestId":ID,"rawText":"A","extra":true}})).is_err());
-    assert!(call(json!({"requestId":ID,"rawText":"A"})).is_err());
+    for args in [
+        json!({"request":{"requestId":ID,"rawText":"A","extra":true}}),
+        json!({"requestId":ID,"rawText":"A"}),
+    ] {
+        let error = call(args).unwrap_err().to_string();
+        assert!(error.contains("invalid args"), "{error}");
+        assert!(!error.contains("not allowed"), "{error}");
+    }
 }

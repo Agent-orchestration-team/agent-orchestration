@@ -2,7 +2,13 @@ use agent_orchestration_lib::register_commands;
 use serde_json::{Value, json};
 use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
 
-fn with_app(inspect: impl FnOnce(&dyn Fn(Value) -> Result<Value, ()>)) {
+// tauri treats only this origin as the app's own; any other origin is rejected by the ACL.
+#[cfg(any(windows, target_os = "android"))]
+const LOCAL_ORIGIN: &str = "http://tauri.localhost";
+#[cfg(not(any(windows, target_os = "android")))]
+const LOCAL_ORIGIN: &str = "tauri://localhost";
+
+fn with_app(inspect: impl FnOnce(&dyn Fn(Value) -> Result<Value, String>)) {
     let app = register_commands(mock_builder())
         .build(mock_context(noop_assets()))
         .unwrap();
@@ -16,23 +22,35 @@ fn with_app(inspect: impl FnOnce(&dyn Fn(Value) -> Result<Value, ()>)) {
                 cmd: "workspace_query".into(),
                 callback: tauri::ipc::CallbackFn(0),
                 error: tauri::ipc::CallbackFn(1),
-                url: "http://tauri.localhost".parse().unwrap(),
+                url: LOCAL_ORIGIN.parse().unwrap(),
                 body: tauri::ipc::InvokeBody::Json(json!({"request":request})),
                 headers: Default::default(),
                 invoke_key: INVOKE_KEY.into(),
             },
         )
         .map(|body| body.deserialize::<Value>().unwrap())
-        .map_err(|_| ())
+        .map_err(|error| match error {
+            Value::String(text) => text,
+            other => other.to_string(),
+        })
     });
 }
 
 #[test]
 fn registered_reader_rejects_invalid_requests() {
     with_app(|call| {
-        assert!(call(json!({"action":"unknown"})).is_err());
-        assert!(call(json!({"action":"get_artifact","taskId":"invalid","runId":"invalid","name":"answer.md"})).is_err());
-        assert!(call(json!({"action":"list_workflows","root":"other"})).is_err());
+        // Each request reaches the command; none is an ACL rejection.
+        let argument_error = |request: Value| {
+            let error = call(request).unwrap_err();
+            assert!(error.contains("invalid args"), "{error}");
+            assert!(!error.contains("not allowed"), "{error}");
+        };
+        argument_error(json!({"action":"unknown"}));
+        argument_error(json!({"action":"list_workflows","root":"other"}));
+        assert_eq!(
+            call(json!({"action":"get_artifact","taskId":"invalid","runId":"invalid","name":"answer.md"})),
+            Err("INVALID_ID".to_owned())
+        );
     });
 }
 
