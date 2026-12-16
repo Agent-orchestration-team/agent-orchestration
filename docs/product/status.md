@@ -11,7 +11,7 @@
 | Home → 계획 생성 → Workflow 미리보기 → 승인 → 실행 결과 | 구현·검증 | `agent_task(plan/run)` → Node Runtime. Linux 디버그 빌드에서 Demo 전체 흐름 확인 |
 | Workflows·Runs·Artifacts·사이드바·검색 | 구현·검증 | `workspace_query`로 OS 앱 데이터 폴더의 `desktop-tasks` 조회 |
 | 단계 상세(목적·작업 지시·입출력) | 구현·검증 | `workspace_query`가 포트·작업 요약을 반환. 이전 기록도 읽음 |
-| 텍스트 첨부·필수 자료 파일 불러오기 | 구현·검증 | TXT·MD·CSV·JSON, 요청 전체 20,000자 |
+| 텍스트 첨부·필수 자료 파일 불러오기 | 구현·검증 | TXT·MD·CSV·JSON, 요청 전체 20,000자. 실행 단계 문맥(입력 합계+작업 지시) 40,000자 |
 | Settings 연결 확인 | 구현·검증 | `receive_user_input` ID·원문 대조 |
 | 브라우저 미리보기 | 고정 예시 | Runtime Demo 출력을 고정한 자료. 파일 저장·Live 없음 |
 | Demo 모드 | 고정 예시 | Runtime 고정 응답. 실제 AI 답변 아님 |
@@ -42,6 +42,8 @@
 2026-12-16 macOS, 실행 기록 위치 변경(소스 폴더 → OS 앱 데이터 폴더, [PR #20](https://github.com/Agent-orchestration-team/agent-orchestration/pull/20)) 후: 프런트엔드 190개, Runtime 275개, Rust 단위 16개(앱 데이터 폴더 결정 테스트 추가)·Workspace IPC 2개 통과. Runtime `desktop-cli`가 `AGENT_DESKTOP_TASKS_DIR`로 받은 폴더에 Demo 계획을 저장하는 것을 직접 확인했다. Tauri mock IPC로 실제 기록을 읽는 선택 검사(`WDI_VERIFY_EXISTING`)는 변경 전 `main`에서도 같은 ACL 오류(`Plugin not found`)로 실패한다. Tauri 창 실행은 확인하지 않았다.
 
 2026-12-16 macOS, `pnpm tauri dev`: 빌드 오류 없이 창(Agent Workspace)이 열렸고, 앱 데이터 폴더로 옮긴 기존 기록을 Workflow 화면에 불러왔다. 화면 구성은 접근성 트리로만 확인했다. 신호등 버튼 배치와 Demo 계획→승인→실행 흐름은 아직 확인하지 않았다.
+
+2026-12-16 macOS(Node 26.15), 요청·입력 길이 한도 정렬(KAN-10): 계획 생성기의 요청 최대 길이를 12,000자에서 20,000자로, 실행 단계 문맥 한도(`STEP_CONTEXT_CHARS`)와 `runModel` 프롬프트 한도를 10,000자에서 40,000자로 올렸다. 20,000자 요청으로 만든 계획의 Demo 실행과 20,000자 입력 하나를 받는 단계가 `CONTEXT_LIMIT` 없이 끝나고, 입력 합계가 40,000자를 넘으면 지금처럼 `CONTEXT_LIMIT`로 중단하는 것을 테스트로 확인했다. Runtime 278개, 프런트엔드 190개, 프런트엔드 타입 검사 통과. 40,000자 프롬프트가 Live 모델의 실제 문맥 한도 안에 드는지는 확인하지 않았다(미실행).
 
 ## 다음 순서
 

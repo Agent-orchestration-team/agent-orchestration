@@ -19,7 +19,7 @@ npm.cmd run execute -- --record examples/execution/record.json --input-files exa
 - 수정 상한 후에도 미해결이면 needs_review. API·JSON·취소 오류는 failed/cancelled로 구분합니다.
 - execution.json에 revisions와 각 steps의 attempt, outputs, verdict, issues를 누적 보존합니다. completed일 때만 report.md와 output.json을 생성합니다.
 
-예제는 최초 5개 AI 작업, 수정 1회당 작성·검토 2개 호출이 추가됩니다. 기본 최대 9개 호출이며 실제 API 사용량이 증가합니다. 기존 전체 5분 및 단계당 10,000 UTF-16 단위 문맥 제한을 유지합니다. 초과 시 원본을 자르지 않고 중단합니다.
+예제는 최초 5개 AI 작업, 수정 1회당 작성·검토 2개 호출이 추가됩니다. 기본 최대 9개 호출이며 실제 API 사용량이 증가합니다. 기존 전체 5분 및 단계당 40,000 UTF-16 단위 문맥 제한을 유지합니다. 초과 시 원본을 자르지 않고 중단합니다.
 
 ## 범위와 제한
 원본 그래프에 순환 edge를 추가하는 기능이 아닙니다. 실행기가 마지막 작성·검토 쌍만 제한적으로 반복합니다. 이전 조사·비교 단계부터의 의존성 기반 재실행, 사람 승인, 저장된 보류 실행 재개는 아직 이 경로에서 지원하지 않습니다. 이 명령은 새 실행으로 시작합니다.

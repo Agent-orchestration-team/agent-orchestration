@@ -8,7 +8,10 @@ import { modelFailure, parseModelJson } from './errors.js';
 import { validateDraft } from '../generator/validate.js';
 
 export type StepCall = (prompt: string, signal: AbortSignal, responseSchema?: Record<string, unknown>) => Promise<string>;
-const STEP_CONTEXT_CHARS = 10_000;
+// Whole step prompt (UTF-16, after JSON escaping). Sized so one 20,000-character input fits
+// together with the fixed instructions (~1,300), intent, task and port text, escaping headroom,
+// and the final review's draft (INTERMEDIATE_OUTPUT_CHARS split by fan-in). Inputs are summed.
+export const STEP_CONTEXT_CHARS = 40_000;
 // Reserve the remaining space for original inputs, task instructions and JSON framing.
 const INTERMEDIATE_OUTPUT_CHARS = STEP_CONTEXT_CHARS * 0.6;
 
@@ -146,7 +149,7 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
     } else if (!signal.aborted && phase === 'output_validation') {
       record.error = 'MODEL_OUTPUT_SCHEMA_INVALID'; message = 'AI 응답의 출력 포트·자료형·검토 상태가 실행 계약과 다릅니다.';
     }
-    if (record.error === 'CONTEXT_LIMIT') message = '단계 입력과 작업 지시가 전체 문맥 한도(10,000자)를 초과했습니다.';
+    if (record.error === 'CONTEXT_LIMIT') message = '단계 입력과 작업 지시가 전체 문맥 한도(40,000자)를 초과했습니다.';
     if (signal.aborted) message = '취소 또는 전체 실행 제한 시간 초과로 중단했습니다.';
     record.diagnostic = { node_id: activeNode, phase, message,
       fields: e instanceof z.ZodError ? e.issues.map(i => `${i.path.join('.')}: ${i.code}`).slice(0, 10) : [] };
