@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { PlugZap } from "lucide-react";
 import { useWorkspace } from "../app/store";
+import { useShallow } from "zustand/react/shallow";
 import { PageHead } from "../components/ui";
 import { modes } from "../components/ModePicker";
 import { inputValidationMessage } from "../domain/userInput";
@@ -80,7 +81,7 @@ export function ConnectionCheck() {
 }
 
 export function SettingsPage() {
-  const s = useWorkspace();
+  const s = useWorkspace(useShallow(state => ({ job: state.job, mode: state.mode, setMode: state.setMode })));
   return (
     <div className="page">
       <PageHead kicker="PREFERENCES" title="Settings" description="실행 모드와 데스크톱 연결, 저장 위치와 지원 범위를 확인하세요." />

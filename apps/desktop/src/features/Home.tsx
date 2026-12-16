@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Compass, ScrollText, Scale, ArrowUpRight, Workflow as WorkflowIcon, LoaderCircle } from "lucide-react";
 import { useWorkspace } from "../app/store";
+import { useShallow } from "zustand/react/shallow";
 import { TaskComposer } from "../components/TaskComposer";
 import MarkdownContent from "../components/markdown/MarkdownContent";
 import { isDesktop } from "../platform/desktop";
@@ -38,7 +39,7 @@ function Elapsed({ since }: { since: number }) {
 }
 
 export function Home() {
-  const s = useWorkspace();
+  const s = useWorkspace(useShallow(state => ({ job: state.job, mode: state.mode, notice: state.notice, setDraft: state.setDraft })));
   const planning = s.job?.kind === "plan";
   return (
     <div className="home-page">

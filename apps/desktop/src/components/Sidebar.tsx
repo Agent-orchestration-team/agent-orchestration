@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Home, Workflow, CirclePlay, Files, Settings, ChevronLeft, Plus } from "lucide-react";
 import { useWorkspace } from "../app/store";
+import { useShallow } from "zustand/react/shallow";
 import type { Screen } from "../app/routes";
 import { useQuery, type Query } from "../domain/workspace";
 import { statusLabel } from "./ui";
@@ -25,7 +26,7 @@ export function activeSection(screen: Screen): NavScreen {
 }
 
 export function Sidebar({ expanded, onCollapse }: { expanded: boolean; onCollapse(): void }) {
-  const s = useWorkspace();
+  const s = useWorkspace(useShallow(state => ({ navigate: state.navigate, revision: state.revision, route: state.route, startNewTask: state.startNewTask })));
   const [hovered, setHovered] = useState<NavScreen>();
   const sidebar = useRef<HTMLElement>(null);
   const pointerInside = useRef(false);
