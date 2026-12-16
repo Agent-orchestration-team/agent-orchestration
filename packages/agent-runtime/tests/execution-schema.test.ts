@@ -10,8 +10,9 @@ test('작업마다 포트 이름과 검토 상태를 API 스키마로 전달', a
   const result = await executeDraft({ outcome: 'draft', request: DEMO_REQUEST, response: sampleDraft() }, { proposals: 'A/B/C 자료', requirements: '첨부만 사용' }, async (raw, signal, wire) => {
     calls++;
     const p = JSON.parse(raw), review = p.task.kind === 'final_review';
-    assert.deepEqual(wire, stepResponseSchema(p.output_ports, review));
-    const properties = (wire as any).properties;
+    assert.equal(wire?.name, 'workflow_step');
+    assert.deepEqual(wire?.schema, stepResponseSchema(p.output_ports, review));
+    const properties = (wire!.schema as any).properties;
     assert.deepEqual(properties.outputs.required, p.output_ports.map((x: any) => x.name));
     assert.equal(properties.outputs.additionalProperties, false);
     assert.deepEqual(properties.verdict, review ? { type: 'string', enum: ['pass','needs_revision'] } : { type: 'null' });
@@ -25,7 +26,7 @@ for (const provider of ['openai', 'gemini', 'claude']) test(`${provider} 학교 
     const body = JSON.parse(String(init?.body));
     assert.deepEqual(body.response_format, { type: 'json_schema', json_schema: { name: 'workflow_step', strict: true, schema } });
     return Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{}' } }] });
-  }, { responseSchema: schema });
+  }, { structured: { name: 'workflow_step', schema } });
   assert.equal(result.text, '{}');
 });
 test('OpenAI 본사 Responses API 형식에 맞춰 schema 전달', async () => {
@@ -34,15 +35,15 @@ test('OpenAI 본사 Responses API 형식에 맞춰 schema 전달', async () => {
     const body = JSON.parse(String(init?.body));
     assert.deepEqual(body.text.format, { type: 'json_schema', name: 'workflow_step', strict: true, schema });
     return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: '{}' }] }] });
-  }, { responseSchema: schema });
+  }, { structured: { name: 'workflow_step', schema } });
 });
 test('스키마 미지원 모델의 HTTP 400을 일반 출력으로 자동 재시도하지 않음', async () => {
   let calls = 0;
-  await assert.rejects(runModel('openai', '작업', { AI_BACKEND: 'factchat', FACTCHAT_API_KEY: 'secret', OPENAI_MODEL: 'test' }, async () => { calls++; return new Response('', { status: 400 }); }, { responseSchema: schema }), /HTTP 400/);
+  await assert.rejects(runModel('openai', '작업', { AI_BACKEND: 'factchat', FACTCHAT_API_KEY: 'secret', OPENAI_MODEL: 'test' }, async () => { calls++; return new Response('', { status: 400 }); }, { structured: { name: 'workflow_step', schema } }), /HTTP 400/);
   assert.equal(calls, 1);
 });
 test('본사 Gemini 구조화 실행은 호출 전에 명시적으로 차단', async () => {
   let calls = 0;
-  await assert.rejects(runModel('gemini', '작업', { AI_BACKEND: 'direct', GEMINI_API_KEY: 'secret', GEMINI_MODEL: 'test' }, async () => { calls++; return Response.json({}); }, { responseSchema: schema }), /구조화 실행/);
+  await assert.rejects(runModel('gemini', '작업', { AI_BACKEND: 'direct', GEMINI_API_KEY: 'secret', GEMINI_MODEL: 'test' }, async () => { calls++; return Response.json({}); }, { structured: { name: 'workflow_step', schema } }), /구조화 실행/);
   assert.equal(calls, 0);
 });

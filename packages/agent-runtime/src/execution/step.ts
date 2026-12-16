@@ -1,10 +1,11 @@
 import { z } from 'zod';
-import { stepResponseSchema } from './schema.js';
-import { modelFailure, parseModelJson, stopFailure } from './errors.js';
+import { stepOutput } from './schema.js';
+import { modelFailure, stopFailure } from './errors.js';
+import { decodeStructured, wireOf, type StructuredWire } from '../providers/structured.js';
 import type { WorkflowNode } from '../generator/schema.js';
 
-/** Calls the model with one prompt. */
-export type StepCall = (prompt: string, signal: AbortSignal, responseSchema?: Record<string, unknown>) => Promise<string>;
+/** Calls the model with one prompt. `structured` is the answer format to request (KAN-16): name and JSON Schema. */
+export type StepCall = (prompt: string, signal: AbortSignal, structured?: StructuredWire) => Promise<string>;
 // Whole step prompt (UTF-16, after JSON escaping). Sized so one 20,000-character input fits
 // together with the fixed instructions (~1,300), intent, task and port text, escaping headroom,
 // and the final review's draft (INTERMEDIATE_OUTPUT_CHARS split by fan-in). Inputs are summed.
@@ -59,10 +60,14 @@ export function failureOf(e: unknown, phase: string): { code: string; message: s
     code = 'MODEL_OUTPUT_SCHEMA_INVALID'; message = 'AI 응답의 출력 포트·자료형·검토 상태가 실행 계약과 다릅니다.';
   }
   if (code === 'CONTEXT_LIMIT') message = '단계 입력과 작업 지시가 전체 문맥 한도(40,000자)를 초과했습니다.';
-  const fields = e instanceof z.ZodError ? e.issues.map(i => `${i.path.join('.')}: ${i.code}`).slice(0, 10) : [];
+  const fields = e instanceof StepOutputError ? e.fields.slice(0, 10) : e instanceof z.ZodError ? e.issues.map(i => `${i.path.join('.')}: ${i.code}`).slice(0, 10) : [];
   return { code, message, fields };
 }
 class HookError { constructor(readonly cause: unknown) {} }
+/** The answer was not JSON, or broke the step's output contract. `fields` holds paths and issue codes, never model text. */
+class StepOutputError extends Error {
+  constructor(readonly code: 'MODEL_INVALID_JSON' | 'MODEL_OUTPUT_SCHEMA_INVALID', readonly fields: string[]) { super(code); }
+}
 
 /** One attempt of one work step: build the prompt, call the model, check the answer. */
 export async function runStep(request: StepRequest, call: StepCall): Promise<StepResult> {
@@ -70,9 +75,8 @@ export async function runStep(request: StepRequest, call: StepCall): Promise<Ste
   let phase: StepPhase = 'input_routing';
   try {
     const isReview = n.task!.kind === 'final_review';
-    const shape: Record<string, z.ZodType> = {};
-    for (const p of n.output_ports) shape[p.name] = p.required ? z.string().trim().min(1).max(20000) : z.string().max(20000).optional();
-    const contract = z.object({ outputs: z.object(shape).strict(), verdict: isReview ? z.enum(['pass', 'needs_revision']) : z.preprocess(() => null, z.null()), issues: z.array(z.string().min(1)).max(30) }).strict();
+    // One definition: requested from the model and checked against its reply (KAN-16).
+    const output = stepOutput(n.output_ports, isReview);
     const outputLengthTargets = request.limits.outputChars;
     const prompt = JSON.stringify({
       node: { id: n.id, name: n.name },
@@ -94,13 +98,16 @@ export async function runStep(request: StepRequest, call: StepCall): Promise<Ste
     try { await request.beforeCall?.(); } catch (cause) { throw new HookError(cause); }
     signal.throwIfAborted();
     phase = 'model_call';
-    const raw = await call(prompt, signal, stepResponseSchema(n.output_ports, isReview));
+    const raw = await call(prompt, signal, wireOf(output));
     signal.throwIfAborted();
     phase = 'json_parse';
-    const parsed = parseModelJson(raw);
-    phase = 'output_validation';
-    const answer = contract.parse(parsed);
-    return { ok: true, outputs: answer.outputs as Record<string, string>, verdict: answer.verdict, issues: answer.issues };
+    const decoded = decodeStructured(raw, output);
+    if (!decoded.ok) {
+      if (decoded.code === 'MODEL_OUTPUT_SCHEMA_INVALID') phase = 'output_validation';
+      throw new StepOutputError(decoded.code, decoded.fields);
+    }
+    const answer = decoded.value;
+    return { ok: true, outputs: answer.outputs, verdict: answer.verdict, issues: answer.issues };
   } catch (e) {
     if (e instanceof HookError) throw e.cause;
     // A stopped step reports the cancellation itself, never a connection error, and is never retried (KAN-32 review).

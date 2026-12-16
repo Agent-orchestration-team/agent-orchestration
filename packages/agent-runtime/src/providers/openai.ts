@@ -1,10 +1,11 @@
 import type { ModelRequest, Provider, Settings } from "../types.js";
 import { AgentError } from "../types.js";
 import { array, object, post, requireText, text, type Transport } from "./http.js";
+import { structuredRequestFields } from "./structured.js";
 export function openai(settings: Settings, transport: Transport = fetch): Provider {
   return { async generate(r: ModelRequest) {
     const data = await post("https://api.openai.com/v1/responses", { Authorization: `Bearer ${settings.key}` }, {
-      ...(r.responseSchema ? { text: { format: { type: 'json_schema', name: 'workflow_step', strict: true, schema: r.responseSchema } } } : {}),
+      ...(r.structured ? structuredRequestFields("openai_responses", r.structured) : {}),
       model: settings.model, instructions: r.system, input: r.prompt, max_output_tokens: r.maxTokens, store: false,
     }, transport, r.signal);
     // 분류(execution/errors.ts)는 "거절"·"정상 완료" 문구로 MODEL_REFUSAL·MODEL_INCOMPLETE를 구분합니다.
