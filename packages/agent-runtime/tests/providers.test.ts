@@ -64,6 +64,16 @@ test('응답 크기 상한을 넘으면 구분되는 오류',async()=>{
  // 상한 이하의 정상 응답은 그대로 처리한다.
  assert.equal((await runModel('openai','hi',env,async()=>Response.json(outputs.openai))).text,'답변');
 });
+test('응답 크기 초과는 연결 오류가 아니라 MODEL_RESPONSE_TOO_LARGE로 분류',async()=>{
+ const chunk=new Uint8Array(64*1024).fill(32);
+ const streamed=()=>new Response(new ReadableStream({pull(c){c.enqueue(chunk);}}),{headers:{'content-type':'application/json'}});
+ const declared=()=>new Response('{}',{headers:{'content-length':String(MAX_RESPONSE_BYTES+1)}});
+ // Real errors from providers/http.ts, not a copied message.
+ assert.equal(await failureCode(runModel('openai','hi',env,async()=>streamed())),'MODEL_RESPONSE_TOO_LARGE');
+ assert.equal(await failureCode(runModel('gemini','hi',env,async()=>declared())),'MODEL_RESPONSE_TOO_LARGE');
+ try{await runModel('openai','hi',env,async()=>declared());assert.fail('오류가 나야 합니다');}
+ catch(e){const f=modelFailure(e);assert.match(f.message,/1MB/);assert.doesNotMatch(f.message,/네트워크/);}
+});
 test('본문 취소가 실패해도 원래 HTTP 상태 오류 유지',async()=>{
  const broken=(status:number)=>({ok:false,status,headers:new Headers(),body:{cancel:()=>Promise.reject(new Error('cancel failed'))}}) as unknown as Response;
  for(const status of [401,503]) {
