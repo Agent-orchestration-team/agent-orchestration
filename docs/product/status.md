@@ -43,6 +43,8 @@
 
 2026-12-16 macOS, `pnpm tauri dev`: 빌드 오류 없이 창(Agent Workspace)이 열렸고, 앱 데이터 폴더로 옮긴 기존 기록을 Workflow 화면에 불러왔다. 화면 구성은 접근성 트리로만 확인했다. 신호등 버튼 배치와 Demo 계획→승인→실행 흐름은 아직 확인하지 않았다.
 
+2026-12-16 macOS(Node 26.15), Live 설정 오류 전달과 Demo 실행 분리(KAN-2): `desktop-cli`가 계획 생성의 `CONFIG_MISSING`·`CONFIG_INVALID`·`CONFIG_UNSUPPORTED`를 `error`로 그대로 전달하고(그 외는 `RUNTIME_ERROR`), Demo 실행은 `WORKFLOW_PROVIDER` 값과 무관하게 동작한다. Live 실행의 `WORKFLOW_PROVIDER`는 trim한 뒤 실행 기록 저장 전에 검사한다. 보고서 비밀정보 가림은 trim한 키 값도 가린다. Runtime 281개 통과(Demo·Live 실행 2개, 공백 키 가림 1개, `desktop-cli` 프로세스 테스트 3개 추가). Live 호출과 Tauri 창은 이 변경에서 확인하지 않았다.
+
 2026-12-16 macOS arm64(Rust 1.99.1), Tauri mock IPC 테스트 origin 수정(KAN-1): 테스트 요청 URL을 OS별 로컬 origin(Windows·Android `http://tauri.localhost`, 그 외 `tauri://localhost`)으로 바꾼 뒤 `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 전체가 통과했다(단위 16개, 수신 IPC 1개, Workspace IPC 2개). Workspace IPC는 이제 오류 내용을 단언한다(잘못된 ID는 `INVALID_ID`, 알 수 없는 action·허용되지 않는 필드는 인자 오류, ACL 거부 없음). 이전 origin으로 되돌리면 `workspace_query not allowed. Plugin not found`로 실패하는 것을 확인했다. CI Rust 작업도 전체 `cargo test`로 되돌렸고, PR #32의 CI(ubuntu-latest)에서 같은 테스트(단위 16개, 수신 IPC 1개, Workspace IPC 2개)가 통과했다.
 
 ## 다음 순서
