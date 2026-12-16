@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,readdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {desktopTask,desktopDemoProvider} from '../src/task/desktop.js';
@@ -49,6 +49,28 @@ test('missing required material returns readiness failure before model execution
   assert.equal(plan.status,'draft');assert.equal(plan.inputs[0].name,'source');assert.equal(plan.inputs[0].type,'text');assert.deepEqual(plan.blockers,[]);
   const result=await desktopTask({action:'run',taskId:plan.taskId,inputs:{}},{root,env:{}});
   assert.equal(result.error,'MISSING_INPUT');assert.equal(result.markdown,'');
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+test('demo run ignores WORKFLOW_PROVIDER, live run rejects it before saving a run record',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'desktop-task-'));
+ try{
+  const bad={WORKFLOW_PROVIDER:'OpenAI-typo',WORKFLOW_MODEL:'  m  '};
+  const plan=await desktopTask({action:'plan',request:'개념을 설명해줘',mode:'demo'},{root,env:bad});
+  const result=await desktopTask({action:'run',taskId:plan.taskId,inputs:{}},{root,env:bad});
+  assert.equal(result.status,'completed');assert.equal(result.error,null);
+  const live=await desktopTask({action:'plan',request:'개념을 설명해줘',mode:'live'},{root,env:{},provider:desktopDemoProvider()});
+  assert.equal(live.status,'draft');
+  await assert.rejects(desktopTask({action:'run',taskId:live.taskId,inputs:{}},{root,env:bad}),/공급자/);
+  await assert.rejects(readdir(join(root,live.taskId,'runs')));
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+test('live run trims WORKFLOW_PROVIDER before choosing the provider',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'desktop-task-'));
+ try{
+  const live=await desktopTask({action:'plan',request:'개념을 설명해줘',mode:'live'},{root,env:{},provider:desktopDemoProvider()});
+  // A trimmed provider passes the check; the run then fails at the missing model key, inside a saved run.
+  const result=await desktopTask({action:'run',taskId:live.taskId,inputs:{}},{root,env:{WORKFLOW_PROVIDER:' openai '}});
+  assert.equal(result.status,'failed');assert.equal(result.error,'MODEL_CONFIG_ERROR');assert.ok(result.runId);
  }finally{await rm(root,{recursive:true,force:true});}
 });
 test('12,001자와 20,000자 요청도 계획을 만들고 Demo 실행이 CONTEXT_LIMIT 없이 끝난다',async()=>{

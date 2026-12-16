@@ -43,7 +43,9 @@
 
 2026-12-16 macOS, `pnpm tauri dev`: 빌드 오류 없이 창(Agent Workspace)이 열렸고, 앱 데이터 폴더로 옮긴 기존 기록을 Workflow 화면에 불러왔다. 화면 구성은 접근성 트리로만 확인했다. 신호등 버튼 배치와 Demo 계획→승인→실행 흐름은 아직 확인하지 않았다.
 
-2026-12-16 macOS(Node 26.15), 요청·입력 길이 한도 정렬(KAN-10): 계획 생성기의 요청 최대 길이를 12,000자에서 20,000자로, 실행 단계 문맥 한도(`STEP_CONTEXT_CHARS`)와 `runModel` 프롬프트 한도를 10,000자에서 40,000자로 올렸다. 20,000자 요청으로 만든 계획의 Demo 실행과 20,000자 입력 하나를 받는 단계가 `CONTEXT_LIMIT` 없이 끝나고, 입력 합계가 40,000자를 넘으면 지금처럼 `CONTEXT_LIMIT`로 중단하는 것을 테스트로 확인했다. Runtime 278개, 프런트엔드 190개, 프런트엔드 타입 검사 통과. 40,000자 프롬프트가 Live 모델의 실제 문맥 한도 안에 드는지는 확인하지 않았다(미실행).
+2026-12-16 macOS(Node 26.15), Live 설정 오류 전달과 Demo 실행 분리(KAN-2): `desktop-cli`가 계획 생성의 `CONFIG_MISSING`·`CONFIG_INVALID`·`CONFIG_UNSUPPORTED`를 `error`로 그대로 전달하고(그 외는 `RUNTIME_ERROR`), Demo 실행은 `WORKFLOW_PROVIDER` 값과 무관하게 동작한다. Live 실행의 `WORKFLOW_PROVIDER`는 trim한 뒤 실행 기록 저장 전에 검사한다. 보고서 비밀정보 가림은 trim한 키 값도 가린다. Runtime 281개 통과(Demo·Live 실행 2개, 공백 키 가림 1개, `desktop-cli` 프로세스 테스트 3개 추가). Live 호출과 Tauri 창은 이 변경에서 확인하지 않았다.
+
+2026-12-16 macOS(Node 26.15), 요청·입력 길이 한도 정렬(KAN-10): 계획 생성기의 요청 최대 길이를 12,000자에서 20,000자로, 실행 단계 문맥 한도(`STEP_CONTEXT_CHARS`)와 `runModel` 프롬프트 한도를 10,000자에서 40,000자로 올렸다. 20,000자 요청으로 만든 계획의 Demo 실행과 20,000자 입력 하나를 받는 단계가 `CONTEXT_LIMIT` 없이 끝나고, 입력 합계가 40,000자를 넘으면 지금처럼 `CONTEXT_LIMIT`로 중단하는 것을 테스트로 확인했다. Runtime 284개(KAN-2 병합 후), 프런트엔드 190개, 프런트엔드 타입 검사 통과. 40,000자 프롬프트가 Live 모델의 실제 문맥 한도 안에 드는지는 확인하지 않았다(미실행).
 
 ## 다음 순서
 
