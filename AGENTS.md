@@ -15,21 +15,7 @@
 - 변경 범위에 맞게 검증한다. 브라우저 미리보기와 jsdom 테스트는 Tauri 창·AppKit·OS 동작이나 실제 Provider 호출 검증을 대신하지 않는다. 같은 결과 폴더를 쓰는 브라우저 검사를 동시에 실행하지 않는다.
 - 기능 작업 완료 시 `docs/product/status.md`의 갱신일·완료·미구현·검증·다음 순서를 반드시 갱신한다. 실제 / 고정 예시(Demo·브라우저 미리보기) / 미구현을 구분하고, 상세 증거는 `docs/validation/`에, 설계 결정은 관련 문서에 기록한다.
 
-폴더 역할: 앱 `apps/desktop/`(프런트엔드는 `src/app`·`components`·`features`·`domain`·`platform`), Runtime `agent-runtime/`, 제품 설명 `docs/product/`, 구조 `docs/architecture/`, 검증 `docs/validation/`, 과거 기록 `docs/archive/`, 제출 자료 안내 `submission/`.
-
-## 역할 세션
-
-사용자가 세션에 역할을 지정하면(예: "dev-runtime 역할", "Runtime 개발 맡아", 또는 `scripts/agent-session.sh dev-runtime`) 다른 일보다 먼저 `.claude/agents/<역할>.md`를 읽고 그 파일의 **세션 시작 절차**를 따른다. 역할 목록·호칭·문서 소통 규칙은 `docs/agents/README.md`에 있다. 역할을 지정하지 않으면 이 문서의 일반 규칙대로 작업한다.
-
-| 역할 | 호칭 |
-| --- | --- |
-| `manager` | 매니저, PM |
-| `dev-runtime` | Runtime 개발, 실행 개발 |
-| `dev-ai` | AI 개발, Agent 개발 |
-| `dev-desktop` | 데스크톱 개발, 앱 개발 |
-| `code-reviewer` | 코드 리뷰, 품질 관리 |
-| `design-reviewer` | 디자인 리뷰, UI/UX 검수 |
-| `research` | 논문, 특허 |
+폴더 역할: 앱 `apps/desktop/`(프런트엔드는 `src/app`·`components`·`features`·`domain`·`platform`), Runtime `agent-runtime/`, 제품 설명 `docs/product/`, 구조 `docs/architecture/`, 검증 `docs/validation/`, 과거 기록 `docs/archive/`.
 
 UI 설계·개선·접근성·디자인 점검 작업에서 로컬에 `.agents/skills/orchestration-design/SKILL.md`가 있으면 함께 참고하되, 위 디자인 기준과 충돌하면 프로토타입 기준을 우선한다.
 

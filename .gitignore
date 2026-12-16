@@ -53,10 +53,15 @@ Desktop.ini
 /.agents/vendor/taste-skill/
 /.agents/skills/orchestration-design/
 
-# Agent local work documents (docs/agents/README.md)
+# Local-only: agent roles and handoff docs, paper·patent·contest preparation
 /.agents/work/
 /.agents/drafts/
 /.agents/research/
+/.claude/agents
+/docs/agents
+/scripts/agent-session.sh
+/submission/
+/CLAUDE.local.md
 
 # Local AI tool outputs
 /Claude outputs/

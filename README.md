@@ -2,7 +2,7 @@
 
 Agent Workspace는 자연어로 요청한 업무를 **실행 전 계획, 단계별 작업, 검토 가능한 결과물**로 연결하는 데스크톱 애플리케이션입니다. 사용자는 요청을 입력하고, Runtime이 만든 Workflow를 그래프로 확인하고, 필요한 자료를 채운 뒤 승인해야 실행됩니다. 실행이 끝나면 답변·초안·검토 의견과 단계별 기록이 로컬에 남고 언제든 다시 열 수 있습니다.
 
-[설치 및 첫 실행](#설치-및-첫-실행) · [사용 방법](#사용-방법) · [실제 AI 설정](#실제-ai-설정) · [테스트와 검증](#테스트와-검증) · [등록·공모전 준비](submission/README.md)
+[설치 및 첫 실행](#설치-및-첫-실행) · [사용 방법](#사용-방법) · [실제 AI 설정](#실제-ai-설정) · [테스트와 검증](#테스트와-검증)
 
 ![Workflow 미리보기](docs/product/screenshots/workflow-preview.png)
 
@@ -63,7 +63,6 @@ agent-orchestration/
 │   ├── architecture/             실행·저장 구조
 │   ├── validation/               검증 결과
 │   └── archive/                  과거 PoC, 통합 이력, 디자인 프로토타입 기록
-├── submission/                   소프트웨어 등록·공모전 제출 자료 안내
 └── scripts/                      Windows 개발 명령 실행(dev-env.cmd)
 ```
 

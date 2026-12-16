@@ -4,7 +4,7 @@
 
 ## 현재 위치
 
-디자인 프로토타입의 앱 셸·화면 구조를 팀 Runtime과 Rust 명령에 연결한 데스크톱 앱(KAN-44, [PR #11](https://github.com/Agent-orchestration-team/agent-orchestration/pull/11)). 2026-12-16에 KAN-34(PR·이슈 템플릿, Jira 키 검사, 병렬 CI)와 KAN-51(역할 에이전트·문서 소통 규칙)과 함께 `main`에 반영했다. 소프트웨어 등록·공모전 제출용으로 폴더를 정리했다.
+디자인 프로토타입의 앱 셸·화면 구조를 팀 Runtime과 Rust 명령에 연결한 데스크톱 앱(KAN-44, [PR #11](https://github.com/Agent-orchestration-team/agent-orchestration/pull/11)). 2026-12-16에 KAN-34(PR·이슈 템플릿, Jira 키 검사, 병렬 CI)와 함께 `main`에 반영했다.
 
 | 구분 | 상태 | 구현 방식 / 한계 |
 | --- | --- | --- |
@@ -23,7 +23,6 @@
 
 ## 개발 운영
 
-- 개발은 역할 에이전트(manager, dev-runtime, dev-ai, dev-desktop, code-reviewer, design-reviewer, research)가 md 문서(brief·report·review)로 일을 주고받으며 진행한다. 규칙은 [에이전트 역할과 문서 소통 규칙](../agents/README.md), 역할 세션은 `scripts/agent-session.sh <역할>`로 연다.
 - 작업 하나 = Jira KAN 이슈 하나 = GitHub 이슈 하나. 이름 규칙과 PR 양식은 [.github/CONTRIBUTING.md](../../.github/CONTRIBUTING.md).
 
 ## 최신 사용자 UX 결정
