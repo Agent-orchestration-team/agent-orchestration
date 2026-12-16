@@ -45,6 +45,8 @@
 
 2026-12-16 macOS(Node 26.15), Live 설정 오류 전달과 Demo 실행 분리(KAN-2): `desktop-cli`가 계획 생성의 `CONFIG_MISSING`·`CONFIG_INVALID`·`CONFIG_UNSUPPORTED`를 `error`로 그대로 전달하고(그 외는 `RUNTIME_ERROR`), Demo 실행은 `WORKFLOW_PROVIDER` 값과 무관하게 동작한다. Live 실행의 `WORKFLOW_PROVIDER`는 trim한 뒤 실행 기록 저장 전에 검사한다. 보고서 비밀정보 가림은 trim한 키 값도 가린다. Runtime 281개 통과(Demo·Live 실행 2개, 공백 키 가림 1개, `desktop-cli` 프로세스 테스트 3개 추가). Live 호출과 Tauri 창은 이 변경에서 확인하지 않았다.
 
+2026-12-16 macOS arm64, WebView 콘텐츠 보안 정책(KAN-7): `tauri.conf.json`에 `csp`(빌드본: 스크립트·스타일 모두 앱 자체 출처만, Tauri IPC 허용)와 `devCsp`(Vite 인라인 스타일·HMR 허용)를 두었다. 빌드본을 같은 정책으로 띄운 Chrome 헤드리스에서 Home→Demo 계획→그래프→실행→결과까지 CSP 위반 0건, 실제 Tauri 빌드본 창에서 Home 화면 표시를 확인했다. 실제 창의 전체 흐름·콘솔 확인과 `pnpm tauri dev`는 하지 않았다. 상세는 [Tauri CSP 검증](../validation/tauri-csp.md).
+
 ## 다음 순서
 
 1. macOS에서 창 버튼 배치와 Demo 계획→승인→실행 흐름 확인. 이어서 Windows 확인.
