@@ -62,7 +62,7 @@ export function createOpenAIProvider(settings: { key: string; model: string; gat
           }),
         });
         if (!response.ok) {
-          await response.body?.cancel();
+          await response.body?.cancel().catch(() => {});
           const retryable = [408, 429, 500, 502, 503, 504].includes(response.status);
           throw new GenerationError(`HTTP_${response.status}`, `API HTTP ${response.status}. 모델 ID·권한·사용 한도를 확인하세요.`, retryable);
         }
