@@ -1,6 +1,6 @@
 # v0.19.0 — 실행 단계 Structured Output
 
-> 현재 구조는 [Structured Output 틀](structured-output.md)을 참고한다. 요청 형식 생성과 본사 Gemini 차단은 `src/providers/structured.ts`로 옮겼다(KAN-16).
+> 현재 구조는 [Structured Output 틀](structured-output.md)을 참고한다. 요청 형식 생성과 본사 Gemini 차단은 `src/providers/structured.ts`로 옮겼다(KAN-16). 학교 Gateway의 Claude는 이제 실행 단계에 Claude가 거절하는 키워드를 뺀 스키마(relaxed)를, 계획 생성에 프롬프트 지정 방식을 쓴다. 아래 본문은 v0.19.0 당시 기록이다.
 
 생성기뿐 아니라 실행기의 각 작업도 API에 JSON Schema를 전달합니다. 스키마는 현재 노드의 output_ports에서 생성합니다. outputs에 실제 포트 이름과 문자열 타입을 정의하고 추가 필드를 금지합니다. 일반 작업 verdict는 null, 최종 검토 verdict는 pass/needs_revision만 요청합니다. 로컬 Zod 검증 및 검토 보류·수정 상한은 유지합니다.
 

@@ -4,6 +4,7 @@ import { stepResponseSchema } from '../src/execution/schema.js';
 import { executeDraft } from '../src/execution/run.js';
 import { sampleDraft, DEMO_REQUEST } from '../src/generator/demo.js';
 import { runModel } from '../src/run.js';
+import { relaxedSchema } from '../src/providers/structured.js';
 const schema = stepResponseSchema([{ name: 'report', required: true }, { name: 'note', required: false }], true);
 test('작업마다 포트 이름과 검토 상태를 API 스키마로 전달', async () => {
   let calls = 0;
@@ -20,11 +21,12 @@ test('작업마다 포트 이름과 검토 상태를 API 스키마로 전달', a
   }, new AbortController().signal);
   assert.equal(result.status, 'completed'); assert.equal(calls, 5);
 });
-for (const provider of ['openai', 'gemini', 'claude']) test(`${provider} 학교 Gateway 요청에 strict JSON schema 포함`, async () => {
+for (const provider of ['openai', 'gemini', 'claude']) test(`${provider} 학교 Gateway 요청에 strict JSON schema 포함(Claude는 거절 키워드 제외)`, async () => {
   const result = await runModel(provider, '작업', { AI_BACKEND: 'factchat', FACTCHAT_API_KEY: 'secret', [`${provider.toUpperCase()}_MODEL`]: 'test-model' }, async (url, init) => {
     assert.match(String(url), /gateway\/chat\/completions\/$/);
     const body = JSON.parse(String(init?.body));
-    assert.deepEqual(body.response_format, { type: 'json_schema', json_schema: { name: 'workflow_step', strict: true, schema } });
+    const sent = provider === 'claude' ? relaxedSchema(schema) : schema;
+    assert.deepEqual(body.response_format, { type: 'json_schema', json_schema: { name: 'workflow_step', strict: true, schema: sent } });
     return Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{}' } }] });
   }, { structured: { name: 'workflow_step', schema } });
   assert.equal(result.text, '{}');

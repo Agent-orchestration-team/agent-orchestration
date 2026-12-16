@@ -2,12 +2,14 @@ import { resolveSettings, factchatEndpoint } from '../providers/config.js';
 import { AgentError } from '../types.js';
 import { array, object, text, type Transport } from '../providers/http.js';
 import { workflowDraftOutput } from './schema.js';
-import { structuredRequestFields } from '../providers/structured.js';
+import { parseLooseModelJson, structuredInstruction, structuredRequestFields, structuredSupport, wireOf, type StructuredMode } from '../providers/structured.js';
 export interface Usage { input_tokens: number; output_tokens: number; total_tokens: number }
 export interface ProviderReply { value: unknown; usage: Usage | null; response_id: string | null }
 export interface GenerationProvider {
   readonly model: string;
   readonly mode: 'live' | 'demo' | 'test';
+  /** How the plan schema is requested (providers/structured.ts). Live providers only. */
+  readonly structuredMode?: StructuredMode;
   generate(input: { system: string; context: string; maxOutputTokens: number; signal: AbortSignal }): Promise<ProviderReply>;
 }
 export class GenerationError extends Error {
@@ -39,12 +41,19 @@ async function readBounded(response: Response, signal: AbortSignal): Promise<unk
     throw new GenerationError('API_RESPONSE_INVALID', 'API 응답 형식을 확인하세요.');
   } finally { reader.releaseLock(); }
 }
-export function createOpenAIProvider(settings: { key: string; model: string; gatewayBaseUrl?: string }, transport: Transport = fetch): GenerationProvider {
+export function createOpenAIProvider(settings: { key: string; model: string; gatewayBaseUrl?: string; structuredMode?: StructuredMode }, transport: Transport = fetch): GenerationProvider {
   if (!settings.key.trim() || !settings.model.trim()) throw new GenerationError('CONFIG_MISSING', 'OPENAI_API_KEY와 WORKFLOW_MODEL 또는 OPENAI_MODEL을 .env에 입력하세요.');
   const gateway = settings.gatewayBaseUrl !== undefined;
   const endpoint = gateway ? factchatEndpoint(settings.gatewayBaseUrl!, 'chat/completions') : 'https://api.openai.com/v1/responses';
+  const request = { ...wireOf(workflowDraftOutput()), mode: settings.structuredMode ?? 'strict' };
+  const system = (text: string) => text + structuredInstruction(request);
+  // Invalid model JSON is handled by the repair loop, not an API retry. Prompt mode also keeps the first complete object.
+  const decode = (answer: string): unknown => {
+    if (request.mode === 'prompt') return parseLooseModelJson(answer);
+    try { return JSON.parse(answer); } catch { return answer; }
+  };
   return {
-    model: settings.model, mode: 'live',
+    model: settings.model, mode: 'live', structuredMode: request.mode,
     async generate(input) {
       const timeout = AbortSignal.timeout(60_000);
       const signal = AbortSignal.any([input.signal, timeout]);
@@ -55,11 +64,11 @@ export function createOpenAIProvider(settings: { key: string; model: string; gat
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settings.key}` },
           body: JSON.stringify(gateway ? {
             model: settings.model, stream: false, max_tokens: input.maxOutputTokens,
-            messages: [{ role: 'system', content: input.system }, { role: 'user', content: input.context }],
-            ...structuredRequestFields('chat_completions', workflowDraftOutput()),
-          } : { model: settings.model, store: false, instructions: input.system, input: input.context,
+            messages: [{ role: 'system', content: system(input.system) }, { role: 'user', content: input.context }],
+            ...structuredRequestFields('chat_completions', request),
+          } : { model: settings.model, store: false, instructions: system(input.system), input: input.context,
             max_output_tokens: input.maxOutputTokens,
-            ...structuredRequestFields('openai_responses', workflowDraftOutput()),
+            ...structuredRequestFields('openai_responses', request),
           }),
         });
         if (!response.ok) {
@@ -77,18 +86,14 @@ export function createOpenAIProvider(settings: { key: string; model: string; gat
           if (array(message.tool_calls).length) throw new GenerationError('API_RESPONSE_INVALID', '계획 생성 중 예상하지 않은 도구 호출이 반환되었습니다.', false, usage);
           const answer = text(message.content);
           if (!answer.trim()) throw new GenerationError('EMPTY_RESPONSE', '학교 AI 텍스트 출력이 없습니다.', false, usage);
-          let value: unknown;
-          try { value = JSON.parse(answer); } catch { value = answer; }
-          return { value, usage, response_id: typeof data.id === 'string' ? data.id : null };
+          return { value: decode(answer), usage, response_id: typeof data.id === 'string' ? data.id : null };
         }
         const content = array(data.output).filter(x => object(x).type === 'message').flatMap(x => array(object(x).content));
         if (content.some(x => object(x).type === 'refusal')) throw new GenerationError('MODEL_REFUSAL', '모델이 요청에 대한 생성을 거절했습니다.', false, usage);
         if (data.status !== 'completed') throw new GenerationError('INCOMPLETE_RESPONSE', '출력이 완료되지 않았습니다. 모델의 출력 한도와 응답 상태를 확인하세요.', false, usage);
         const answer = content.filter(x => object(x).type === 'output_text').map(x => text(object(x).text)).join('');
         if (!answer.trim()) throw new GenerationError('EMPTY_RESPONSE', '모델의 텍스트 출력이 없습니다.', false, usage);
-        let value: unknown;
-        try { value = JSON.parse(answer); } catch { value = answer; } // Invalid model JSON is handled by the repair loop, not an API retry.
-        return { value, usage, response_id: typeof data.id === 'string' ? data.id : null };
+        return { value: decode(answer), usage, response_id: typeof data.id === 'string' ? data.id : null };
       } catch (e) {
         if (input.signal.aborted) throw new GenerationError('CANCELLED', '생성 요청이 중단되었습니다.');
         if (timeout.aborted) throw new GenerationError('API_TIMEOUT', '개별 API 요청의 60초 제한을 초과했습니다.', true);
@@ -103,9 +108,10 @@ export function createOpenAIProvider(settings: { key: string; model: string; gat
 export function createGenerationProvider(env: NodeJS.ProcessEnv, transport: Transport = fetch): GenerationProvider {
   try {
     const settings = resolveSettings(env.WORKFLOW_PROVIDER?.trim() || 'openai', env, env.WORKFLOW_MODEL);
-    if (settings.backend === 'factchat') return createOpenAIProvider({ key: settings.key, model: settings.model, gatewayBaseUrl: settings.baseUrl }, transport);
-    if (settings.provider !== 'openai') throw new GenerationError('CONFIG_UNSUPPORTED', 'Gemini/Claude Workflow 생성은 AI_BACKEND=factchat을 사용하세요.');
-    return createOpenAIProvider(settings, transport);
+    const structuredMode = structuredSupport(settings).generator;
+    if (!structuredMode) throw new GenerationError('CONFIG_UNSUPPORTED', 'Gemini/Claude Workflow 생성은 AI_BACKEND=factchat을 사용하세요.');
+    return createOpenAIProvider({ key: settings.key, model: settings.model, structuredMode,
+      ...(settings.backend === 'factchat' ? { gatewayBaseUrl: settings.baseUrl } : {}) }, transport);
   } catch (e) {
     if (e instanceof GenerationError) throw e;
     throw new GenerationError('CONFIG_INVALID', e instanceof AgentError ? e.message : '모델 연결 설정을 확인하세요.');
