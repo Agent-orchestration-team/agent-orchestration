@@ -1,10 +1,10 @@
 # 개발 진행 상황
 
-최종 갱신 **2026-12-15 · Asia/Seoul**. 이 문서는 현재 구현 상태의 기준 문서다. 대화 기록이 없는 에이전트도 [제품 개요](overview.md), [README](../../README.md), [통합 아키텍처](../architecture/integrated-architecture.md)와 함께 읽고 이어서 작업한다.
+최종 갱신 **2026-12-16 · Asia/Seoul**. 이 문서는 현재 구현 상태의 기준 문서다. 대화 기록이 없는 에이전트도 [제품 개요](overview.md), [README](../../README.md), [통합 아키텍처](../architecture/integrated-architecture.md)와 함께 읽고 이어서 작업한다.
 
 ## 현재 위치
 
-디자인 프로토타입의 앱 셸·화면 구조를 팀 Runtime과 Rust 명령에 연결한 데스크톱 앱(브랜치 `feat/KAN-44-product-integration`, [PR #11](https://github.com/Agent-orchestration-team/agent-orchestration/pull/11)에서 리뷰 중, Jira KAN-44). 소프트웨어 등록·공모전 제출용으로 폴더를 정리했다.
+디자인 프로토타입의 앱 셸·화면 구조를 팀 Runtime과 Rust 명령에 연결한 데스크톱 앱(KAN-44, [PR #11](https://github.com/Agent-orchestration-team/agent-orchestration/pull/11)). 2026-12-16에 KAN-34(PR·이슈 템플릿, Jira 키 검사, 병렬 CI)와 KAN-51(역할 에이전트·문서 소통 규칙)과 함께 `main`에 반영했다. 소프트웨어 등록·공모전 제출용으로 폴더를 정리했다.
 
 | 구분 | 상태 | 구현 방식 / 한계 |
 | --- | --- | --- |
@@ -20,6 +20,11 @@
 | Windows 창(웹 창 제어) | 미검증 | 테두리 없는 창의 이동·최대화 확인 필요 |
 | 실시간 단계 진행·실행 중 취소·그래프 편집 | 미구현 | 실행이 끝난 뒤 기록으로 표시 |
 | 독립 설치본(Runtime·Node 동봉) | 미구현 | 현재 빌드 시점 소스 경로와 시스템 Node 사용 |
+
+## 개발 운영
+
+- 개발은 역할 에이전트(manager, dev-runtime, dev-ai, dev-desktop, code-reviewer, design-reviewer, research)가 md 문서(brief·report·review)로 일을 주고받으며 진행한다. 규칙은 [에이전트 역할과 문서 소통 규칙](../agents/README.md), 역할 세션은 `scripts/agent-session.sh <역할>`로 연다.
+- 작업 하나 = Jira KAN 이슈 하나 = GitHub 이슈 하나. 이름 규칙과 PR 양식은 [.github/CONTRIBUTING.md](../../.github/CONTRIBUTING.md).
 
 ## 최신 사용자 UX 결정
 
