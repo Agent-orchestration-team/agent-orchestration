@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   ArrowLeft,
   Play,
@@ -336,6 +336,7 @@ function InputsSection({ taskId, fields, disabled }: { taskId: string; fields: I
   const notify = useWorkspace(s => s.notify);
   const fileInput = useRef<HTMLInputElement>(null);
   const [target, setTarget] = useState("");
+  const labelId = useId();
   if (!fields.length)
     return (
       <div className="inspector-section">
@@ -346,14 +347,16 @@ function InputsSection({ taskId, fields, disabled }: { taskId: string; fields: I
   return (
     <div className="inspector-section">
       <h3>필요한 자료</h3>
-      {fields.map(field => (
-        <label className="field-label" key={field.name}>
-          <span>
+      {fields.map((field, index) => (
+        // A div, not a label: the field also holds the file button, which a label must not contain.
+        <div className="field-label" key={field.name}>
+          <span id={`${labelId}-${index}`}>
             {field.description || field.name} <span>{field.required ? "필수" : "선택"}</span>
           </span>
           {field.type === "text" ? (
             <>
               <textarea
+                aria-labelledby={`${labelId}-${index}`}
                 rows={4}
                 maxLength={inputLimit}
                 disabled={disabled}
@@ -376,7 +379,7 @@ function InputsSection({ taskId, fields, disabled }: { taskId: string; fields: I
           ) : (
             <small className="subtle">지원하지 않는 입력 형식 · {field.type}</small>
           )}
-        </label>
+        </div>
       ))}
       <input
         ref={fileInput}

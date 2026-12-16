@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { PlugZap } from "lucide-react";
 import { useWorkspace } from "../app/store";
 import { PageHead } from "../components/ui";
@@ -20,6 +20,8 @@ export function ConnectionCheck() {
   const [text, setText] = useState("연결 확인 메시지");
   const { state, send } = useTransmission();
   const problem = inputValidationMessage(text);
+  const problemId = useId();
+  const shownProblem = problem && text ? problem : "";
   let result: { tone: "ok" | "error"; message: string } | undefined;
   if (state.status === "received" || state.status === "rejected") {
     const checked = validateCoreResponse(state.request, state.response);
@@ -52,12 +54,22 @@ export function ConnectionCheck() {
           if (request) void send(request);
         }}
       >
-        <input aria-label="수신 확인 메시지" value={text} onChange={event => setText(event.target.value)} />
+        <input
+          aria-label="수신 확인 메시지"
+          aria-invalid={shownProblem ? true : undefined}
+          aria-describedby={shownProblem ? problemId : undefined}
+          value={text}
+          onChange={event => setText(event.target.value)}
+        />
         <button className="button secondary" disabled={!!problem || state.status === "sending"}>
           {state.status === "sending" ? "확인 중…" : "수신 확인"}
         </button>
       </form>
-      {problem && text && <p className="field-problem">{problem}</p>}
+      {shownProblem && (
+        <p id={problemId} className="field-problem" role="alert">
+          {shownProblem}
+        </p>
+      )}
       {result && (
         <p className={`connection-result ${result.tone}`} role="status">
           {result.message}

@@ -89,7 +89,8 @@ export function LibraryPage() {
                 <button
                   className="button secondary"
                   onClick={() => {
-                    s.setDraft(sample.request);
+                    // While a job runs, keep the request the person typed; just go Home.
+                    if (!s.job) s.setDraft(sample.request);
                     s.navigate({ screen: "home" });
                   }}
                 >
@@ -183,7 +184,7 @@ export function RunsPage() {
                     <th>상태</th>
                     <th>갱신</th>
                     <th>Artifacts</th>
-                    <th />
+                    <th aria-label="열기" />
                   </tr>
                 </thead>
                 <tbody>

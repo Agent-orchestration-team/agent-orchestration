@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { X, Check, Circle, LoaderCircle, AlertTriangle, Ban } from 'lucide-react';
 // Saved record states from agent-runtime, plus step states derived for the graph.
 export const statusLabels: Record<string, string> = {
@@ -70,13 +70,19 @@ export function Dialog({
   onClose(): void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  // Callers pass inline handlers; keep the latest one so a parent re-render does not reopen the dialog.
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
   useEffect(() => {
     const dialog = ref.current!;
     const previous = document.activeElement as HTMLElement;
     dialog.showModal();
     const cancel = (e: Event) => {
       e.preventDefault();
-      onClose();
+      close.current();
     };
     dialog.addEventListener('cancel', cancel);
     return () => {
@@ -84,11 +90,11 @@ export function Dialog({
       dialog.close();
       previous?.focus();
     };
-  }, [onClose]);
+  }, []);
   return (
-    <dialog ref={ref} className="dialog" aria-labelledby="dialog-title">
+    <dialog ref={ref} className="dialog" aria-labelledby={titleId}>
       <div className="row">
-        <h2 id="dialog-title">{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <button className="icon-button" aria-label="닫기" onClick={onClose}>
           <X size={18} />
         </button>

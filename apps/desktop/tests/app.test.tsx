@@ -197,3 +197,95 @@ it("checks the Rust reception bridge from Settings and flags mismatched replies"
   fireEvent.click(screen.getByRole("button", { name: "Live" }));
   expect(useWorkspace.getState().mode).toBe("live");
 });
+
+it("keeps an open dialog open when its parent re-renders", async () => {
+  history.replaceState(null, "", `/workflows/${taskId}`);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Workflow 실행" }));
+  const dialog = await screen.findByRole("dialog", { name: "실행 전 확인" });
+  const showModal = vi.spyOn(HTMLDialogElement.prototype, "showModal");
+  const close = vi.spyOn(HTMLDialogElement.prototype, "close");
+  // A background job finishing re-renders the screen with a fresh inline onClose.
+  act(() => useWorkspace.getState().refresh());
+  act(() => useWorkspace.getState().notify("실행이 끝났습니다"));
+  expect(showModal).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  expect(dialog).toHaveAttribute("open");
+  // The latest handler still closes it on Escape (cancel).
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  showModal.mockRestore();
+  close.mockRestore();
+});
+
+it("keeps the clarification notice when no attached file is accepted", async () => {
+  routes = call =>
+    call.command === "agent_task" ? { taskId, mode: "demo", status: "needs_clarification", markdown: "## 질문", inputs: [] } : backend(call);
+  render(<App />);
+  type("보고서 써줘");
+  fireEvent.click(screen.getByRole("button", { name: "계획 생성" }));
+  expect(await screen.findByRole("heading", { name: "계획 전에 확인할 내용이 있습니다" })).toBeVisible();
+  const image = new File(["x"], "image.png", { type: "image/png" });
+  fireEvent.change(screen.getByLabelText("첨부 파일"), { target: { files: [image] } });
+  expect(await screen.findByText(/image\.png/)).toBeVisible();
+  expect(screen.getByRole("heading", { name: "계획 전에 확인할 내용이 있습니다" })).toBeVisible();
+});
+
+it("clears request and attachments on a new task, but not while a job runs", async () => {
+  let resolve!: (value: unknown) => void;
+  render(<App />);
+  type("첨부와 함께 정리");
+  const file = new File(["메모"], "notes.md", { type: "text/markdown" });
+  fireEvent.change(screen.getByLabelText("첨부 파일"), { target: { files: [file] } });
+  expect(await screen.findByText("notes.md")).toBeVisible();
+  const newTask = () => {
+    // The collapsed sidebar shows the Home panel, with 새 업무 시작, when the Home icon gets focus.
+    fireEvent.focus(within(screen.getByRole("navigation", { name: "주요 메뉴" })).getByRole("button", { name: "Home" }));
+    fireEvent.click(screen.getByRole("button", { name: /새 업무 시작/ }));
+  };
+  newTask();
+  expect(request().value).toBe("");
+  expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
+  expect(useWorkspace.getState().attachments).toEqual([]);
+
+  routes = call => (call.command === "agent_task" ? new Promise(ok => (resolve = ok)) : backend(call));
+  type("진행 중인 요청");
+  fireEvent.change(screen.getByLabelText("첨부 파일"), { target: { files: [file] } });
+  expect(await screen.findByText("notes.md")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "계획 생성" }));
+  expect(await screen.findByText(/계획을 만들고 있습니다/)).toBeVisible();
+  act(() => useWorkspace.getState().navigate({ screen: "library" }));
+  fireEvent.click(await screen.findByRole("button", { name: "요청 예시" }));
+  fireEvent.click(screen.getAllByRole("button", { name: /이 요청으로 시작/ })[0]);
+  expect(location.pathname).toBe("/");
+  expect(request().value).toBe("진행 중인 요청");
+  newTask();
+  expect(location.pathname).toBe("/");
+  expect(request().value).toBe("진행 중인 요청");
+  expect(screen.getByText("notes.md")).toBeVisible();
+  await act(async () => resolve({ status: "failed", error: "NETWORK_ERROR" }));
+});
+
+it("names the run table's action column and links the Settings problem to its input", async () => {
+  history.replaceState(null, "", "/runs");
+  const { unmount } = render(<App />);
+  expect(await screen.findByRole("columnheader", { name: "열기" })).toBeInTheDocument();
+  unmount();
+  history.replaceState(null, "", "/settings");
+  render(<App />);
+  const input = screen.getByRole("textbox", { name: "수신 확인 메시지" });
+  expect(input).not.toHaveAttribute("aria-describedby");
+  fireEvent.change(input, { target: { value: "!!!" } });
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  expect(input).toHaveAccessibleDescription("이모지 밖의 글자나 숫자를 하나 이상 입력해 주세요.");
+  expect(screen.getByRole("alert")).toHaveTextContent("이모지 밖의 글자나 숫자를 하나 이상 입력해 주세요.");
+});
+
+it("labels each required input by its description, separate from the file button", async () => {
+  history.replaceState(null, "", `/workflows/${taskId}`);
+  useWorkspace.setState({ plans: { [taskId]: { kind: "generated", ...plan, mode: "demo" } as never } });
+  render(<App />);
+  const field = await screen.findByRole("textbox", { name: /회의록 원문/ });
+  expect(field.closest("label")).toBeNull();
+  expect(screen.getByRole("button", { name: /텍스트 파일에서 불러오기/ }).closest("label")).toBeNull();
+});

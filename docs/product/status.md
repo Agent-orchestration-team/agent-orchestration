@@ -32,6 +32,7 @@
 - 입력창의 모델 선택은 Demo/Live 실행 모드 선택으로 바꿨다. 실제 모델은 `packages/agent-runtime/.env`에서 정한다.
 - 그래프는 저장된 계획을 읽기 전용으로 보여 주고 카드 배치만 이 컴퓨터에 기억한다.
 - 실행은 항상 실행 전 확인 창에서 승인한 뒤에 시작한다.
+- 새 업무 시작은 요청과 첨부를 함께 비운다. AI 작업이 진행 중이면 Home으로 이동만 하고 입력과 첨부는 그대로 둔다(Workflows의 요청 예시 카드도 같다).
 
 ## 검증
 
@@ -42,6 +43,8 @@
 2026-12-16 macOS, 실행 기록 위치 변경(소스 폴더 → OS 앱 데이터 폴더, [PR #20](https://github.com/Agent-orchestration-team/agent-orchestration/pull/20)) 후: 프런트엔드 190개, Runtime 275개, Rust 단위 16개(앱 데이터 폴더 결정 테스트 추가)·Workspace IPC 2개 통과. Runtime `desktop-cli`가 `AGENT_DESKTOP_TASKS_DIR`로 받은 폴더에 Demo 계획을 저장하는 것을 직접 확인했다. Tauri mock IPC로 실제 기록을 읽는 선택 검사(`WDI_VERIFY_EXISTING`)는 변경 전 `main`에서도 같은 ACL 오류(`Plugin not found`)로 실패한다. Tauri 창 실행은 확인하지 않았다.
 
 2026-12-16 macOS, `pnpm tauri dev`: 빌드 오류 없이 창(Agent Workspace)이 열렸고, 앱 데이터 폴더로 옮긴 기존 기록을 Workflow 화면에 불러왔다. 화면 구성은 접근성 트리로만 확인했다. 신호등 버튼 배치와 Demo 계획→승인→실행 흐름은 아직 확인하지 않았다.
+
+2026-12-16 macOS(Node 26.15, pnpm 10.34.9), Dialog·첨부·접근성 정리(KAN-5): Dialog가 열린 채 부모가 다시 그려져도 `showModal`/`close`가 다시 호출되지 않고, 읽기에 실패한 첨부는 거부 목록에 들어가며, 허용된 파일이 없으면 추가 설명 요청 안내를 지우지 않는다. 필요한 자료 입력과 파일 버튼을 label에서 분리했고(입력 이름은 설명 그대로), Settings 오류 문구를 입력에 연결했고, 실행 이력 표의 빈 머리글에 이름을 줬다. `pnpm test` 196개(새 6개, 변경 전 코드에서는 6개 모두 실패), `pnpm test:typecheck`, `pnpm build` 통과. jsdom 검증이라 Tauri 창의 포커스 동작과 화면 낭독기는 확인하지 않았다.
 
 ## 다음 순서
 

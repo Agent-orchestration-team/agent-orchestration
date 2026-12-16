@@ -22,7 +22,8 @@ export function TaskComposer() {
   async function attach(files: FileList | null) {
     if (!files?.length) return;
     const { accepted, rejected } = await readTextFiles(Array.from(files));
-    addAttachments(accepted);
+    // Adding nothing must not clear a clarification notice.
+    if (accepted.length) addAttachments(accepted);
     if (rejected.length) notify(`TXT·MD·CSV·JSON 텍스트 파일(2MiB 이하)만 첨부할 수 있습니다 · ${rejected.join(", ")}`);
   }
   return (

@@ -118,6 +118,13 @@ describe("app helpers", () => {
     expect(composeRequest(" 정리해줘 ", accepted)).toBe("정리해줘\n\n[첨부 자료: notes.md]\n회의 내용");
     expect(requestProblem("가".repeat(19990), accepted)).toContain("첨부");
   });
+  it("rejects a text file that can no longer be read", async () => {
+    const gone = new File(["x"], "moved.md");
+    gone.text = () => Promise.reject(new DOMException("gone", "NotFoundError"));
+    const { accepted, rejected } = await readTextFiles([gone, new File(["남은 파일"], "kept.txt")]);
+    expect(accepted.map(file => file.name)).toEqual(["kept.txt"]);
+    expect(rejected).toEqual(["moved.md"]);
+  });
   it("lays out the Runtime demo graph and derives node states from saved steps", () => {
     const positions = defaultPositions(graph);
     expect(Object.keys(positions)).toEqual(graph.nodes.map(node => node.id));
