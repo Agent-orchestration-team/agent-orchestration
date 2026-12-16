@@ -69,3 +69,7 @@ test('파일 로드부터 실행·원본 검토·Markdown 결과까지 연결', 
 test('Markdown·JSON 저장에 사용하는 비밀정보 제거', () => {
   assert.equal(redactSecrets('보고서 abcdef-key', { FACTCHAT_API_KEY: 'abcdef-key' }), '보고서 [REDACTED]');
 });
+test('앞뒤 공백이 붙은 키도 Provider가 쓰는 trim 값으로 가림', () => {
+  assert.equal(redactSecrets('보고서 abcdef-key 끝', { OPENAI_API_KEY: '  abcdef-key\n' }), '보고서 [REDACTED] 끝');
+  assert.equal(redactSecrets('원문  abcdef-key\n', { OPENAI_API_KEY: '  abcdef-key\n' }), '원문[REDACTED]');
+});
