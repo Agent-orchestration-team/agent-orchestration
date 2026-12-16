@@ -8,12 +8,27 @@
 | --- | --- | :---: | --- | --- |
 | 총괄(사람) | 최종 결정·승인, macOS 실기 검수, UI/UX 판정, Live 결과 판단 | ✓ | — | ✓ |
 | `manager` | 일정·조율, Jira·Slack·GitHub 이슈, 작업 분배, 초안 승격 | ✗ | `brief.md`, `drafts/` | 총괄 승인 후 |
+| 체키(Orca Bot) | GitHub PR·이슈·CI, Slack 멘션, 정기 점검을 감시하고 지연·상태 불일치 보고 | ✗ | `drafts/` | 총괄 승인 후 |
 | `dev-runtime` | Runtime 실행 엔진·저장·IPC | 자기 범위 | `report.md` | ✗ |
 | `dev-ai` | Provider·계획 생성·평가·도구 루프 | 자기 범위 | `report.md` | ✗ |
 | `dev-desktop` | Tauri·Rust 명령·화면 연결 | 자기 범위 | `report.md` | ✗ |
 | `code-reviewer` | PR 리뷰, CI 명령 검증, 품질 관리 | ✗ | `review.md`, 이슈 초안 | ✗ |
 | `design-reviewer` | 프로토타입 기준 화면 점검, 접근성, macOS 검수 준비 | ✗ | `review.md`, 이슈 초안 | ✗ |
 | `research` | 논문·특허 초안, 관련 연구 조사 | ✗ | `.agents/research/` | ✗ |
+
+### 매니저가 둘일 때의 권한 구분
+
+매니저 역할은 둘로 나뉘어 있다. 대상마다 쓰는 쪽은 하나만 둔다.
+
+| | `manager` 세션 | 체키(Orca Bot) |
+| --- | --- | --- |
+| 일하는 방식 | 총괄과 대화하며 계획·결정 정리 | 이벤트·일정에 깨어나 감시·보고 |
+| 쓰기 권한 | Jira, `brief.md`, 초안 승격 | `drafts/`의 초안만 |
+| 외부 행동 | 총괄 승인 후 Jira·GitHub·Slack | 총괄 승인 후 Slack 게시(Bot 이름) |
+
+- 작업 분배(brief 작성)와 Jira 수정은 `manager` 세션만 한다. 체키는 Jira를 읽기만 하고, 바꿀 내용은 초안으로 남긴다.
+- 체키는 총괄 개인의 Orca Bot이다(설정 `~/.orca/bots/`). 팀원 컴퓨터에는 없다.
+- 매니저를 더 나눌 때는 담당 대상이나 리듬이 겹치지 않게 나눈다(예: 논문·특허 트랙, 릴리스 시기). 같은 Jira 보드나 같은 개발 에이전트에게 쓰는 매니저를 둘 두지 않는다.
 
 역할 정의는 `.claude/agents/<이름>.md`에 있다. 각 파일은 그 자체로 완결되어 있어서 새 세션도 역할만 지정하면 바로 일할 수 있다.
 
