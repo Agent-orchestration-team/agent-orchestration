@@ -16,7 +16,7 @@
 | 브라우저 미리보기 | 고정 예시 | Runtime Demo 출력을 고정한 자료. 파일 저장·Live 없음 |
 | Demo 모드 | 고정 예시 | Runtime 고정 응답. 실제 AI 답변 아님 |
 | Live 모드 | 이전 UI에서만 검증 | 팀 Windows에서 FactChat 검증 기록. 새 화면에서는 미검증 |
-| macOS 창(신호등 버튼 재배치) | 미검증 | 프로토타입 코드를 옮김. 이 크레이트에서 macOS 빌드 안 함 |
+| macOS 창(신호등 버튼 재배치) | 일부 확인 | `pnpm tauri dev`로 창이 열리고 앱 데이터 폴더의 기존 기록을 불러옴. 신호등 버튼 배치와 Demo 실행은 미확인 |
 | Windows 창(웹 창 제어) | 미검증 | 테두리 없는 창의 이동·최대화 확인 필요 |
 | 실시간 단계 진행·실행 중 취소·그래프 편집 | 미구현 | 실행이 끝난 뒤 기록으로 표시 |
 | 독립 설치본(Runtime·Node 동봉) | 미구현 | 현재 빌드 시점 소스 경로와 시스템 Node 사용 |
@@ -24,7 +24,7 @@
 ## 개발 운영
 
 - 작업 하나 = Jira KAN 이슈 하나 = GitHub 이슈 하나. 이름 규칙과 PR 양식은 [.github/CONTRIBUTING.md](../../.github/CONTRIBUTING.md).
-- Jira KAN 스페이스는 2026-12-16에 새로 만들어 KAN-1부터 다시 시작했다. 에픽은 KAN-1(M1 데스크톱 통합 검증)~KAN-7(특허·논문)이다. 이전 커밋·PR의 KAN 키(KAN-53 이하)는 이전 스페이스 번호다.
+- Jira KAN 스페이스는 2026-12-16에 새로 만들었다(상태: 할 일·진행 중·완료). 이전 커밋·PR에 남은 KAN 키는 이전 스페이스 번호라 지금 이슈와 관계없다.
 
 ## 최신 사용자 UX 결정
 
@@ -41,9 +41,11 @@
 
 2026-12-16 macOS, 실행 기록 위치 변경(소스 폴더 → OS 앱 데이터 폴더, [PR #20](https://github.com/Agent-orchestration-team/agent-orchestration/pull/20)) 후: 프런트엔드 190개, Runtime 275개, Rust 단위 16개(앱 데이터 폴더 결정 테스트 추가)·Workspace IPC 2개 통과. Runtime `desktop-cli`가 `AGENT_DESKTOP_TASKS_DIR`로 받은 폴더에 Demo 계획을 저장하는 것을 직접 확인했다. Tauri mock IPC로 실제 기록을 읽는 선택 검사(`WDI_VERIFY_EXISTING`)는 변경 전 `main`에서도 같은 ACL 오류(`Plugin not found`)로 실패한다. Tauri 창 실행은 확인하지 않았다.
 
+2026-12-16 macOS, `pnpm tauri dev`: 빌드 오류 없이 창(Agent Workspace)이 열렸고, 앱 데이터 폴더로 옮긴 기존 기록을 Workflow 화면에 불러왔다. 화면 구성은 접근성 트리로만 확인했다. 신호등 버튼 배치와 Demo 계획→승인→실행 흐름은 아직 확인하지 않았다.
+
 ## 다음 순서
 
-1. macOS에서 `pnpm tauri dev`로 빌드·창 버튼·Demo 흐름 확인(KAN-8). 이어서 Windows 확인(KAN-9).
-2. 새 화면에서 Live 계획 생성·실행·검토 필요 결과 확인(KAN-10).
-3. Node 24·Rust 1.99.1 환경에서 전체 검증 재실행, 수신 IPC 테스트 ACL 문제 정리(KAN-11).
+1. macOS에서 창 버튼 배치와 Demo 계획→승인→실행 흐름 확인. 이어서 Windows 확인.
+2. 새 화면에서 Live 계획 생성·실행·검토 필요 결과 확인.
+3. Node 24·Rust 1.99.1 환경에서 전체 검증 재실행, 수신 IPC 테스트 ACL 문제 정리.
 4. 제출처 확정 후 표시명·식별자 결정, Runtime 동봉 독립 설치본 구성과 깨끗한 환경 검증.
