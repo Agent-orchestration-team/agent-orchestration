@@ -43,6 +43,8 @@
 
 2026-12-16 macOS, `pnpm tauri dev`: 빌드 오류 없이 창(Agent Workspace)이 열렸고, 앱 데이터 폴더로 옮긴 기존 기록을 Workflow 화면에 불러왔다. 화면 구성은 접근성 트리로만 확인했다. 신호등 버튼 배치와 Demo 계획→승인→실행 흐름은 아직 확인하지 않았다.
 
+2026-12-16 macOS(Node 26.15), Live 설정 오류 전달과 Demo 실행 분리(KAN-2): `desktop-cli`가 계획 생성의 `CONFIG_MISSING`·`CONFIG_INVALID`·`CONFIG_UNSUPPORTED`를 `error`로 그대로 전달하고(그 외는 `RUNTIME_ERROR`), Demo 실행은 `WORKFLOW_PROVIDER` 값과 무관하게 동작한다. Live 실행의 `WORKFLOW_PROVIDER`는 trim한 뒤 실행 기록 저장 전에 검사한다. 보고서 비밀정보 가림은 trim한 키 값도 가린다. Runtime 281개 통과(Demo·Live 실행 2개, 공백 키 가림 1개, `desktop-cli` 프로세스 테스트 3개 추가). Live 호출과 Tauri 창은 이 변경에서 확인하지 않았다.
+
 2026-12-16 macOS(Node 26.15, pnpm 10.34.9), 응답 검증·오류 안내 정리(KAN-6): 화면이 `mode`·노드 `type`을 문자열인지 확인한 뒤 비교하고, 읽을 수 없는 시각은 목록 전체를 실패시키지 않고 '시각 미확인'으로 보여 준다. Rust `agent_task` 오류 문구 8개와 `DATA_DIR_UNAVAILABLE`, Runtime `STRUCTURED_OUTPUT_UNSUPPORTED`를 구체적으로 안내한다. 결과 문서는 불러오는 중과 조회 실패를 표시하고(실패하면 저장된 단계 출력을 대신 보여 줌), 결과물 내려받기는 내용을 받기 전에만 비활성이다. 계획 생성 실패·추가 설명 요청은 Home이 아닌 화면에서만 알림으로 띄운다. 모드를 알 수 없는 기록은 세 곳 모두 `MODE UNKNOWN`으로 표시한다. `pnpm test` 195개(새 5개, 변경 전 코드에서는 5개 모두 실패), `pnpm test:typecheck`, `pnpm build` 통과. Tauri 창에서는 확인하지 않았다.
 
 ## 다음 순서
