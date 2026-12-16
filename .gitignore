@@ -52,3 +52,11 @@ Desktop.ini
 /.agents/vendor/supanova-design-skill/
 /.agents/vendor/taste-skill/
 /.agents/skills/orchestration-design/
+
+# Agent local work documents (docs/agents/README.md)
+/.agents/work/
+/.agents/drafts/
+/.agents/research/
+
+# Local AI tool outputs
+/Claude outputs/

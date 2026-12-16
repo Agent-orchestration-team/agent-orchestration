@@ -66,13 +66,7 @@
 | 로컬 | `.agents/drafts/` | 이슈·Slack·공유 문서 초안 |
 | 로컬 | `.agents/research/` | 논문·특허 초안 |
 
-로컬 폴더는 각자 `.git/info/exclude`에 등록한다(`.gitignore`는 바꾸지 않는다).
-
-```
-/.agents/work/
-/.agents/drafts/
-/.agents/research/
-```
+로컬 폴더(`/.agents/work/`, `/.agents/drafts/`, `/.agents/research/`)는 `.gitignore`에 등록되어 있어 커밋되지 않는다. `scripts/agent-session.sh`가 없으면 만들어 준다.
 
 **worktree에서 읽기:** 개발 에이전트는 다른 worktree에서 일하므로 로컬 문서는 메인 저장소 경로로 찾는다. worktree에서 연 세션은 기본적으로 그 worktree 밖을 읽을 수 없으므로 `scripts/agent-session.sh`(또는 `--add-dir`)로 연다.
 
