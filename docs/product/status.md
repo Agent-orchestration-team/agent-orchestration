@@ -47,8 +47,6 @@
 
 2026-12-16 macOS arm64(Rust 1.99.1), Tauri mock IPC 테스트 origin 수정(KAN-1): 테스트 요청 URL을 OS별 로컬 origin(Windows·Android `http://tauri.localhost`, 그 외 `tauri://localhost`)으로 바꾼 뒤 `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 전체가 통과했다(단위 16개, 수신 IPC 1개, Workspace IPC 2개). Workspace IPC는 이제 오류 내용을 단언한다(잘못된 ID는 `INVALID_ID`, 알 수 없는 action·허용되지 않는 필드는 인자 오류, ACL 거부 없음). 이전 origin으로 되돌리면 `workspace_query not allowed. Plugin not found`로 실패하는 것을 확인했다. CI Rust 작업도 전체 `cargo test`로 되돌렸고, PR #32의 CI(ubuntu-latest)에서 같은 테스트(단위 16개, 수신 IPC 1개, Workspace IPC 2개)가 통과했다.
 
-2026-12-16 macOS(Node 26.15, pnpm 10.34.9), 응답 검증·오류 안내 정리(KAN-6): 화면이 `mode`·노드 `type`을 문자열인지 확인한 뒤 비교하고, 읽을 수 없는 시각은 목록 전체를 실패시키지 않고 '시각 미확인'으로 보여 준다. Rust `agent_task` 오류 문구 8개와 `DATA_DIR_UNAVAILABLE`, Runtime `STRUCTURED_OUTPUT_UNSUPPORTED`를 구체적으로 안내한다. 결과 문서는 불러오는 중과 조회 실패를 표시하고(실패하면 저장된 단계 출력을 대신 보여 줌), 결과물 내려받기는 내용을 받기 전에만 비활성이다. 계획 생성 실패·추가 설명 요청은 Home이 아닌 화면에서만 알림으로 띄운다. 모드를 알 수 없는 기록은 세 곳 모두 `MODE UNKNOWN`으로 표시한다. `pnpm test` 195개(새 5개, 변경 전 코드에서는 5개 모두 실패), `pnpm test:typecheck`, `pnpm build` 통과. Tauri 창에서는 확인하지 않았다.
-
 ## 다음 순서
 
 1. macOS에서 창 버튼 배치와 Demo 계획→승인→실행 흐름 확인. 이어서 Windows 확인.
