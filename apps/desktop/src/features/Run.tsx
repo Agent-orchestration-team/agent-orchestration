@@ -10,6 +10,7 @@ import {
   Play,
 } from "lucide-react";
 import { useWorkspace } from "../app/store";
+import { useShallow } from "zustand/react/shallow";
 import { useGraphLayout } from "../app/useGraphLayout";
 import { Graph } from "../components/Graph";
 import { Dialog, Download, Empty, PageHead, Status } from "../components/ui";
@@ -118,7 +119,7 @@ function ResultDocument({ run, taskId, runId }: { run: Run; taskId: string; runI
 }
 
 export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
-  const s = useWorkspace();
+  const s = useWorkspace(useShallow(state => ({ navigate: state.navigate, revision: state.revision, runResults: state.runResults[runId], select: state.select, selected: state.selected })));
   const [retry, setRetry] = useState(0);
   const { page, error } = useQuery({ action: "get_run", taskId, runId }, s.revision + retry);
   const run = page?.items.find((item): item is Run => item.kind === "run");
@@ -130,7 +131,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
   const [artifact, setArtifact] = useState<FileName>();
   const steps = useMemo(() => run?.steps ?? [], [run]);
   const statuses = useMemo(() => (graph && run ? nodeStatuses(graph, run, steps) : {}), [graph, run, steps]);
-  const session = s.runResults[runId];
+  const session = s.runResults;
   if (!page || !run)
     return (
       <div className="page">

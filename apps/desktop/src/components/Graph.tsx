@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import {
   ReactFlow,
   Handle,
   Position,
   MarkerType,
   Controls,
+  type Edge,
   type NodeProps,
   type Node,
   type NodeChange,
@@ -100,11 +101,13 @@ function Step({ id, data, selected }: NodeProps<Node<StepData>>) {
   );
 }
 const nodeTypes = { step: Step };
+const noStatuses: Record<string, string> = {};
 
-export function Graph({
+/** Memoized: a parent re-render (for example typing in an input) does not redraw the canvas. */
+export const Graph = memo(function Graph({
   graph,
   positions,
-  statuses = {},
+  statuses = noStatuses,
   running = false,
   selected,
   onSelect,
@@ -160,6 +163,38 @@ export function Graph({
       };
     });
   }, [graph, positions, statuses, selected, sizes]);
+  const edges = useMemo<Edge[]>(
+    () =>
+      graph.edges.map((edge, index) => {
+        const id = `${edge.source_node}:${edge.source_port}>${edge.target_node}:${edge.target_port}:${index}`;
+        const isSelected = selected === `edge:${id}`;
+        const color = isSelected ? "#7350a6" : "#aaa39a";
+        const sourceSide = nodes.find(node => node.id === edge.source_node)?.data.outputs.find(port => port.id === edge.source_port)?.position;
+        const targetSide = nodes.find(node => node.id === edge.target_node)?.data.inputs.find(port => port.id === edge.target_port)?.position;
+        // Same-side ports need an outside lane to clear other cards in that column.
+        const sameSide = sourceSide !== undefined && sourceSide === targetSide;
+        return {
+          id,
+          source: edge.source_node,
+          sourceHandle: edge.source_port,
+          target: edge.target_node,
+          targetHandle: edge.target_port,
+          type: sameSide ? "smoothstep" : "default",
+          pathOptions: sameSide ? { borderRadius: 16, offset: 28 } : { curvature: 0.25 },
+          animated: running,
+          selected: isSelected,
+          markerEnd: { type: MarkerType.ArrowClosed, color, width: 22, height: 22, markerUnits: "userSpaceOnUse" },
+          style: {
+            stroke: color,
+            strokeWidth: isSelected ? 2.25 : 1.75,
+            strokeLinecap: "round",
+            strokeLinejoin: "round",
+            vectorEffect: "non-scaling-stroke",
+          },
+        };
+      }),
+    [graph.edges, nodes, selected, running],
+  );
   if (list)
     return (
       <div className="step-list">
@@ -192,34 +227,7 @@ export function Graph({
   return (
     <ReactFlow
       nodes={nodes}
-      edges={graph.edges.map((edge, index) => {
-        const id = `${edge.source_node}:${edge.source_port}>${edge.target_node}:${edge.target_port}:${index}`;
-        const isSelected = selected === `edge:${id}`;
-        const color = isSelected ? "#7350a6" : "#aaa39a";
-        const sourceSide = nodes.find(node => node.id === edge.source_node)?.data.outputs.find(port => port.id === edge.source_port)?.position;
-        const targetSide = nodes.find(node => node.id === edge.target_node)?.data.inputs.find(port => port.id === edge.target_port)?.position;
-        // Same-side ports need an outside lane to clear other cards in that column.
-        const sameSide = sourceSide !== undefined && sourceSide === targetSide;
-        return {
-          id,
-          source: edge.source_node,
-          sourceHandle: edge.source_port,
-          target: edge.target_node,
-          targetHandle: edge.target_port,
-          type: sameSide ? "smoothstep" : "default",
-          pathOptions: sameSide ? { borderRadius: 16, offset: 28 } : { curvature: 0.25 },
-          animated: running,
-          selected: isSelected,
-          markerEnd: { type: MarkerType.ArrowClosed, color, width: 22, height: 22, markerUnits: "userSpaceOnUse" },
-          style: {
-            stroke: color,
-            strokeWidth: isSelected ? 2.25 : 1.75,
-            strokeLinecap: "round",
-            strokeLinejoin: "round",
-            vectorEffect: "non-scaling-stroke",
-          },
-        };
-      })}
+      edges={edges}
       nodeTypes={nodeTypes}
       fitView
       fitViewOptions={{ padding: 0.15, maxZoom: 0.88 }}
@@ -237,4 +245,4 @@ export function Graph({
       <Controls showInteractive={false} />
     </ReactFlow>
   );
-}
+});

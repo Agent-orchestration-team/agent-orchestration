@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Plus, Search, ArrowUpRight, FileText, Workflow as WorkflowIcon } from "lucide-react";
 import { useWorkspace } from "../app/store";
+import { useShallow } from "zustand/react/shallow";
 import { Empty, PageHead, Status, statusLabel } from "../components/ui";
 import { formatTime, queryErrorMessage, useQuery, type Query, type Warning } from "../domain/workspace";
 import { ArtifactPreview } from "./Run";
@@ -44,7 +45,7 @@ const modeLabel = (mode: string) => (mode === "live" ? "Live" : mode === "demo" 
 const storage = () => (isDesktop() ? "앱 데이터 폴더 · desktop-tasks" : "브라우저 미리보기 · 이 탭");
 
 export function LibraryPage() {
-  const s = useWorkspace();
+  const s = useWorkspace(useShallow(state => ({ job: state.job, navigate: state.navigate, setDraft: state.setDraft })));
   const [tab, setTab] = useState<"saved" | "samples">("saved");
   const [search, setSearch] = useState("");
   const { page, fallback } = useList({ action: "list_workflows" });
@@ -143,7 +144,7 @@ export function LibraryPage() {
 }
 
 export function RunsPage() {
-  const s = useWorkspace();
+  const s = useWorkspace(useShallow(state => ({ navigate: state.navigate })));
   const [search, setSearch] = useState("");
   const { page, fallback } = useList({ action: "list_runs" });
   const runs = (page?.items ?? []).filter(item => item.kind === "run");
@@ -227,7 +228,7 @@ export function RunsPage() {
 }
 
 export function ArtifactsPage() {
-  const s = useWorkspace();
+  const s = useWorkspace(useShallow(state => ({ navigate: state.navigate })));
   const [selected, setSelected] = useState<{ taskId: string; runId: string; name: FileName }>();
   const { page, fallback } = useList({ action: "list_artifacts" });
   const artifacts = (page?.items ?? []).filter(item => item.kind === "artifact");
