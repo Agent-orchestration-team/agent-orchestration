@@ -1,11 +1,11 @@
 import type { ModelRequest, Provider, Settings } from "../types.js";
 import { AgentError } from "../types.js";
 import { array, object, post, requireText, text, type Transport } from "./http.js";
-import { structuredRequestFields } from "./structured.js";
+import { StructuredOutputUnsupportedError } from "./structured.js";
 export function gemini(settings: Settings, transport: Transport = fetch): Provider {
   return { async generate(r: ModelRequest) {
     // Fails before the call: see providers/structured.ts. Never downgrades to plain text.
-    if (r.structured) structuredRequestFields("gemini_direct", r.structured);
+    if (r.structured) throw new StructuredOutputUnsupportedError();
     const data = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(settings.model)}:generateContent`,
       { "x-goog-api-key": settings.key }, {
         systemInstruction: { parts: [{ text: r.system }] },
