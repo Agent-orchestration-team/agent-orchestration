@@ -208,3 +208,12 @@ test('잘못된 수정 한도는 호출 전에 거부', async () => {
   }
   assert.equal(calls, 0);
 });
+test('모델 응답 크기 초과는 실행 기록에 MODEL_RESPONSE_TOO_LARGE와 원인 문구로 남는다', async () => {
+  const { runModel } = await import('../src/run.js');
+  const { MAX_RESPONSE_BYTES } = await import('../src/providers/http.js');
+  const env = { OPENAI_API_KEY: 'test-openai', OPENAI_MODEL: 'test-gpt' };
+  const big = () => new Response('{}', { headers: { 'content-length': String(MAX_RESPONSE_BYTES + 1) } });
+  const r = await executeDraft(saved(), inputs, async (prompt, sig) => (await runModel('openai', prompt, env, async () => big(), { signal: sig })).text, signal());
+  assert.equal(r.status, 'failed'); assert.equal(r.error, 'MODEL_RESPONSE_TOO_LARGE');
+  assert.equal(r.diagnostic?.phase, 'model_call'); assert.match(r.diagnostic!.message, /크기 한도\(1MB\)/);
+});
