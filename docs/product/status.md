@@ -43,6 +43,8 @@
 
 2026-12-16 macOS, `pnpm tauri dev`: 빌드 오류 없이 창(Agent Workspace)이 열렸고, 앱 데이터 폴더로 옮긴 기존 기록을 Workflow 화면에 불러왔다. 화면 구성은 접근성 트리로만 확인했다. 신호등 버튼 배치와 Demo 계획→승인→실행 흐름은 아직 확인하지 않았다.
 
+2026-12-16 macOS(Node 26.15.0), Provider 오류 분류·응답 크기 제한(KAN-3): OpenAI 직접 연결의 미완료 응답이 `MODEL_INCOMPLETE`, 거절 응답이 `MODEL_REFUSAL`로 분류된다. 실행용 HTTP 호출(`providers/http.ts`의 `post()`, OpenAI·Gemini·FactChat·도구 루프 공통)은 응답을 1MB까지만 읽고, 오류 응답 본문 취소가 실패해도 원래 HTTP 상태 오류를 유지한다(계획 생성 `generator/provider.ts`도 같게 수정). Runtime 280개 통과(회귀 테스트 5개 추가). 모의 응답 검증이며 Live 호출은 하지 않았다.
+
 ## 다음 순서
 
 1. macOS에서 창 버튼 배치와 Demo 계획→승인→실행 흐름 확인. 이어서 Windows 확인.

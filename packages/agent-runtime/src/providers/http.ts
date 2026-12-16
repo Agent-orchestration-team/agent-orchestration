@@ -4,6 +4,33 @@ export const object = (x: unknown): Record<string, unknown> =>
   x !== null && typeof x === "object" && !Array.isArray(x) ? x as Record<string, unknown> : {};
 export const array = (x: unknown): unknown[] => Array.isArray(x) ? x : [];
 export const text = (x: unknown): string => typeof x === "string" ? x : "";
+// 계획 생성(generator/provider.ts)의 응답 한도와 같은 값. 출력 한도(최대 16,384 토큰)의 JSON 응답보다 충분히 크다.
+export const MAX_RESPONSE_BYTES = 1_000_000;
+const TOO_LARGE = "API 응답 크기 한도(1MB)를 초과했습니다. 출력 한도 설정을 확인하세요.";
+
+async function readJson(response: Response, signal: AbortSignal): Promise<unknown> {
+  if (Number(response.headers.get("content-length")) > MAX_RESPONSE_BYTES) {
+    await response.body?.cancel().catch(() => {});
+    throw new AgentError(TOO_LARGE);
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("empty body");
+  const chunks: Uint8Array[] = []; let size = 0;
+  try {
+    while (true) {
+      signal.throwIfAborted();
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > MAX_RESPONSE_BYTES) throw new AgentError(TOO_LARGE);
+      chunks.push(part.value);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  } finally { reader.releaseLock(); }
+}
 
 export async function post(url: string, headers: Record<string, string>, body: unknown, transport: Transport, cancellation?: AbortSignal): Promise<Record<string, unknown>> {
   const timeout = AbortSignal.timeout(60_000);
@@ -15,14 +42,15 @@ export async function post(url: string, headers: Record<string, string>, body: u
       body: JSON.stringify(body), signal, redirect: "error",
     });
     if (!response.ok) {
-      await response.body?.cancel();
+      // 본문 취소가 실패해도 원래 HTTP 상태 오류를 유지합니다.
+      await response.body?.cancel().catch(() => {});
       const hint = response.status === 401 || response.status === 403 ? "API 키와 접근 권한을 확인하세요."
         : response.status === 429 ? "요청 한도 또는 API 사용 잔액을 확인하세요."
         : response.status === 400 || response.status === 404 ? "모델 ID와 해당 API 지원 여부를 확인하세요."
         : "공급자 서비스 상태를 확인하세요.";
       throw new AgentError(`API HTTP ${response.status}: ${hint}`);
     }
-    return object(await response.json());
+    return object(await readJson(response, signal));
   } catch (error) {
     if (error instanceof AgentError) throw error;
     // 공급자 응답 원문·인증 헤더를 오류 로그에 포함하지 않습니다.
