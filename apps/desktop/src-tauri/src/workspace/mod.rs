@@ -354,6 +354,9 @@ fn visit_task(
     }
     Ok(())
 }
+// Grouping these into a struct changes the reader's structure, not just its style.
+// Left for a separate refactor; KAN-4 also changes this signature.
+#[allow(clippy::too_many_arguments)]
 fn visit_run(
     dir: &Dir,
     task: &str,
@@ -476,10 +479,10 @@ pub(super) fn query(data: &Path, q: Query) -> Result<Value> {
         }
         Ok(())
     })();
-    if let Err(code) = read {
-        if !(code == "MISSING" && q.list()) {
-            return Err(code);
-        }
+    if let Err(code) = read
+        && !(code == "MISSING" && q.list())
+    {
+        return Err(code);
     }
     if !q.list() && page.items.is_empty() {
         return Err("MISSING");
