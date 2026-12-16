@@ -32,6 +32,8 @@ type Workspace = {
   restorePath(path: string): void;
   setMode(mode: PlanMode): void;
   setDraft(draft: string): void;
+  /** Clears the request and attachments, unless a job is running: its request stays as typed. */
+  startNewTask(): void;
   addAttachments(files: Attachment[]): void;
   removeAttachment(id: string): void;
   setInput(taskId: string, name: string, value: string): void;
@@ -75,6 +77,11 @@ export const useWorkspace = create<Workspace>((set, get) => ({
   setDraft(draft) {
     // Keep clarification questions visible while the person rewrites the request.
     set(state => ({ draft, notice: state.notice?.kind === "failed" ? undefined : state.notice }));
+  },
+  startNewTask() {
+    if (get().job) return;
+    get().setDraft("");
+    set({ attachments: [] });
   },
   addAttachments(files) {
     set(state => ({ attachments: [...state.attachments, ...files], notice: undefined }));

@@ -43,7 +43,7 @@ export function Sidebar({ expanded, onCollapse }: { expanded: boolean; onCollaps
     s.navigate({ screen });
   };
   const newTask = () => {
-    s.setDraft("");
+    s.startNewTask();
     navigate("home");
   };
   const unavailable = error && <p className="subtle">저장 기록을 불러오지 못했습니다.</p>;
