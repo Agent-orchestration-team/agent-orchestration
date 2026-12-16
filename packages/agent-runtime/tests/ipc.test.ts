@@ -76,3 +76,15 @@ test('통신 데모 클라이언트는 같은 자식 프로세스로 실행과 �
   cwd:fileURLToPath(new URL('../',import.meta.url)),env:{PATH:process.env.PATH,AGENT_RUNTIME_DB:join(dir,'runs.sqlite')},encoding:'utf8',timeout:20000});
  assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/IPC DEMO PASS/);assert.match(result.stdout,/조회 완료/);assert.match(result.stdout,/실제 text_stats 결과/);
 });
+test('이벤트마다 저장 여부(persistence)를 싣고, 저장할 이벤트에는 요청별 순번(seq)을 붙인다',async t=>{
+ const store=new SqliteWorkflowStore(':memory:');t.after(()=>store.close());const messages:Message[]=[];
+ const service=createService(store,m=>messages.push(m),{onDelta:()=>{}});
+ await service(start('seq-1'));await service(start('seq-2'));
+ for (const id of ['seq-1','seq-2']) {
+  const events=messages.filter(m=>m.type==='event'&&m.requestId===id) as Extract<Message,{type:'event'}>[];
+  assert.ok(events.length>=2);
+  const stored=events.filter(e=>e.persistence==='persistent');
+  assert.deepEqual(stored.map(e=>e.seq),stored.map((_,i)=>i+1),id);
+  assert.ok(events.every(e=>e.persistence===(e.event==='step.delta'?'transient':'persistent')&&(e.event!=='step.delta'||e.seq===undefined)));
+ }
+});

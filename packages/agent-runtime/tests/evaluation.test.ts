@@ -72,3 +72,15 @@ test('기준 미지정은 미평가이며 API 실패는 조건 검사 분모에 
  const m=metrics([withRules,withoutRules]);assert.equal(m.prerequisites_evaluated,1);assert.equal(m.prerequisites_pass_rate,0);
  assert.equal(metrics([withoutRules]).prerequisites_pass_rate,null);
 });
+test('확장 평가 세트: 35개 사례, 기본 5개 포함, 상태·선행 조건 기준이 고르게 있고 데모 평가를 통과',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const {SuiteSchema,evaluateSuite,fixtureProvider}=await import('../src/evaluation/generator.js');
+  const base=SuiteSchema.parse(JSON.parse(await readFile('examples/generator/evaluation-cases.json','utf8')));
+  const ext=SuiteSchema.parse(JSON.parse(await readFile('examples/generator/evaluation-cases-extended.json','utf8')));
+  assert.equal(ext.length,35);
+  assert.deepEqual(ext.slice(0,5),base);
+  assert.equal(ext.filter(c=>c.expected_status==='needs_clarification').length,12);
+  for (const kind of ['input','human','tool'] as const) assert.ok(ext.some(c=>c.prerequisite_checks?.required_any.includes(kind)),kind);
+  const report=await evaluateSuite(ext,{mode:'demo'},fixtureProvider,new AbortController().signal,async()=>{});
+  assert.equal(report.metrics.automatic_pass_rate,1);
+});

@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "parallel-compare",
+  "name": "기능·가격 병렬 정리 후 비교",
+  "steps": [
+    {
+      "id": "scope", "provider": "openai",
+      "workStep": {
+        "prompt": "topic에서 비교할 대상과 기준을 한 문장으로 정리해 criteria에 작성하세요.",
+        "bindings": [{"port":"topic","from":"goal"}],
+        "outputs": [{"name":"criteria","type":"text"}]
+      }
+    },
+    {
+      "id": "features", "provider": "openai",
+      "workStep": {
+        "prompt": "material에 적힌 자료에서 criteria 기준의 기능만 뽑아 제품별로 findings에 정리하세요. material에 없는 내용은 추측하지 말고 '자료에 없음'이라고 적으세요.",
+        "bindings": [
+          {"port":"criteria","from":"step","stepId":"scope","outputPort":"criteria"},
+          {"port":"material","from":"goal"}
+        ],
+        "outputs": [{"name":"findings","type":"text"}]
+      }
+    },
+    {
+      "id": "prices", "provider": "openai",
+      "workStep": {
+        "prompt": "material에 적힌 자료에서 criteria 기준의 가격만 뽑아 제품별로 findings에 정리하세요. 가격이 적혀 있지 않으면 추측하지 말고 '자료에 없음'이라고 적으세요.",
+        "bindings": [
+          {"port":"criteria","from":"step","stepId":"scope","outputPort":"criteria"},
+          {"port":"material","from":"goal"}
+        ],
+        "outputs": [{"name":"findings","type":"text"}]
+      }
+    },
+    {
+      "id": "compare", "provider": "openai",
+      "workStep": {
+        "prompt": "feature_notes와 price_notes를 함께 비교해 제품별 장단점과 추천 상황을 report에 작성하세요.",
+        "bindings": [
+          {"port":"feature_notes","from":"step","stepId":"features","outputPort":"findings"},
+          {"port":"price_notes","from":"step","stepId":"prices","outputPort":"findings"}
+        ],
+        "outputs": [{"name":"report","type":"text"}]
+      }
+    }
+  ]
+}

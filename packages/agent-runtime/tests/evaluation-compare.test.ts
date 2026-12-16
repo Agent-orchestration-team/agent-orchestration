@@ -35,3 +35,18 @@ test('행 순서와 객체 키 순서는 비교 결과를 바꾸지 않는다',(
  const after=structuredClone(base);after.rows.reverse();assert.equal(compareReports(base,after).delta_percentage_points,0);
  const c=cases[0]!;assert.equal(caseFingerprint(c),caseFingerprint({...c,input:{...c.input,request:c.input.request}}));
 });
+test('모델 비교: 모델·프롬프트 이름, 첫 시도 통과율, 토큰 합계를 함께 보여준다',()=>{
+ const before=structuredClone(base),after=structuredClone(base);
+ before.rows.forEach(r=>{r.model='claude-haiku';r.total_tokens=10000;});
+ after.rows.forEach(r=>{r.model='claude-sonnet';r.total_tokens=12000;});
+ after.rows[0]!.first_structure_passed=false;
+ const r=compareReports(before,after);
+ assert.equal(r.before_model,'claude-haiku');assert.equal(r.after_model,'claude-sonnet');
+ assert.equal(r.before_tokens,10000*base.rows.length);assert.equal(r.after_tokens,12000*base.rows.length);
+ assert.equal(r.before_first_pass_rate,1);assert.equal(r.after_first_pass_rate,(base.rows.length-1)/base.rows.length);
+ const md=comparisonMarkdown(r);
+ assert.match(md,/모델: claude-haiku → claude-sonnet/);
+ assert.match(md,/토큰 합계: 50,000 → 60,000/);
+ const old=structuredClone(base) as any;old.rows.forEach((x:any)=>{delete x.first_structure_passed;delete x.total_tokens;});
+ assert.equal(compareReports(old,after).before_first_pass_rate,null);
+});

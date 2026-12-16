@@ -1,0 +1,302 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "missing_tool",
+  "request": {
+    "request": "제공할 메모를 보고서로 정리하고 PDF 파일로 저장하는 절차를 만들어줘.",
+    "confirmed_requirements": [],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "사용자가 제공하는 메모를 읽기 쉬운 보고서로 정리하고, 그 결과를 PDF 파일로 저장한다.",
+      "requirements": [
+        "제공된 메모를 보고서로 정리한다.",
+        "정리한 보고서를 PDF 파일로 저장한다."
+      ],
+      "assumptions": [
+        "보고서 구성은 제목, 요약, 주요 내용, 정리 및 후속 확인 사항으로 한다(사용자가 바꿀 수 있음).",
+        "보고서는 제공된 메모 내용만 근거로 작성하며, 메모에 없는 사실은 추가하지 않는다. 외부 검색은 필요하지 않다고 본다.",
+        "메모 원문은 실행 시 입력으로 제공된다. 아직 제공되지 않았으므로 메모 입력을 필수 선행 조건으로 둔다.",
+        "PDF 생성·저장 기능은 실행 환경에서 제공되어야 한다. 현재 등록된 도구가 없어 도구 ID는 지정하지 않는다.",
+        "보고서 파일명과 저장 위치는 사용자가 따로 지정하지 않으면 실행 환경의 기본 위치에 저장한다(사용자가 바꿀 수 있음)."
+      ],
+      "deliverable": "메모를 정리한 보고서 본문(Markdown)과 그 보고서를 담은 PDF 파일 참조."
+    },
+    "questions": [],
+    "workflow": {
+      "name": "메모 보고서 정리 및 PDF 저장 절차",
+      "nodes": [
+        {
+          "id": "memo_input",
+          "type": "input",
+          "name": "메모 원문 입력",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "memo",
+              "type": "text",
+              "description": "보고서로 정리할 메모 원문",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "draft_report",
+          "type": "work_step",
+          "name": "메모 보고서 초안 작성",
+          "input_ports": [
+            {
+              "name": "memo",
+              "type": "text",
+              "description": "보고서로 정리할 메모 원문",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "report_draft",
+              "type": "text",
+              "description": "메모 내용을 정리한 보고서 초안(Markdown)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "입력된 메모 원문을 읽고 내용을 보고서 형식으로 정리한다.",
+            "instructions": "메모 원문을 전부 검토해 핵심 내용을 파악한다. 제목, 요약, 주요 내용, 정리 및 후속 확인 사항 순서의 Markdown 보고서로 작성한다. 메모에 없는 사실, 수치, 결론은 추가하지 않는다. 메모가 모호하거나 빠진 부분은 '메모에 명시되지 않음'으로 표시한다.",
+            "completion_criteria": [
+              "메모의 핵심 내용이 모두 보고서에 반영되어 있다.",
+              "보고서가 제목, 요약, 주요 내용, 정리 및 후속 확인 사항으로 구성되어 있다.",
+              "보고서에 메모에 없는 사실이 포함되지 않는다.",
+              "결과가 Markdown 텍스트로 report_draft 출력 포트에 제공된다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "보고서 정리는 입력 메모만으로 수행 가능하므로 별도 참고 자료 없이 구조를 제안한다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "보고서로 정리할 메모 원문 제공",
+                "input_port": "memo"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "제공된 메모를 보고서로 정리한다."
+            ]
+          }
+        },
+        {
+          "id": "render_pdf",
+          "type": "work_step",
+          "name": "보고서 PDF 저장",
+          "input_ports": [
+            {
+              "name": "report_draft",
+              "type": "text",
+              "description": "메모 내용을 정리한 보고서 초안(Markdown)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "report_text",
+              "type": "text",
+              "description": "PDF 생성에 사용한 보고서 본문(Markdown)",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "pdf_file",
+              "type": "file_ref",
+              "description": "보고서를 담은 PDF 파일 참조",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "보고서 초안을 PDF 파일로 만들어 저장한다.",
+            "instructions": "report_draft의 내용을 그대로 PDF로 변환해 저장한다. 내용을 바꾸지 않는다. 저장된 PDF 파일 참조와 사용한 보고서 본문을 각각 출력한다.",
+            "completion_criteria": [
+              "PDF 파일이 실제로 생성되어 저장되었다.",
+              "PDF 내용이 report_draft의 제목과 본문을 포함한다.",
+              "pdf_file 출력 포트에 저장된 파일 참조가 제공된다.",
+              "report_text 출력 포트에 PDF 생성에 사용한 보고서 본문이 제공된다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "PDF 저장은 도구 기능이 필요하므로 도구 선행 조건으로 분리하고, 검토 단계가 본문을 확인할 수 있도록 보고서 본문도 함께 넘긴다."
+            },
+            "prerequisites": [
+              {
+                "kind": "tool",
+                "description": "보고서 텍스트를 PDF 파일로 생성하고 저장하는 기능",
+                "input_port": null
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "정리한 보고서를 PDF 파일로 저장한다."
+            ]
+          }
+        },
+        {
+          "id": "final_review",
+          "type": "work_step",
+          "name": "보고서 및 PDF 최종 검토",
+          "input_ports": [
+            {
+              "name": "original_memo",
+              "type": "text",
+              "description": "보고서로 정리할 메모 원문",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "report_text",
+              "type": "text",
+              "description": "PDF 생성에 사용한 보고서 본문(Markdown)",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "pdf_file",
+              "type": "file_ref",
+              "description": "보고서를 담은 PDF 파일 참조",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "final_answer",
+              "type": "text",
+              "description": "검토를 마친 보고서 본문과 PDF 저장 결과를 담은 최종 답변(Markdown)",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "final_pdf",
+              "type": "file_ref",
+              "description": "검토를 마친 PDF 파일 참조",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "보고서가 원본 메모와 맞고 PDF 저장 요구를 충족하는지 검토한다.",
+            "instructions": "원본 메모, 보고서 본문, PDF 파일 참조를 대조한다. 메모의 핵심 내용이 빠지거나 바뀌지 않았는지, 메모에 없는 내용이 추가되지 않았는지 확인한다. 확인된 결과를 바탕으로 최종 답변을 Markdown으로 작성한다. 최종 답변에는 보고서 전체 내용과 PDF 파일 참조, 검토 결과와 미해결 문제를 포함한다. 미해결 문제가 있으면 명확히 표시한다.",
+            "completion_criteria": [
+              "원본 메모와 보고서 사이의 누락·왜곡·추가 내용이 검토되었다.",
+              "PDF 파일 참조가 보고서 본문과 대응하는지 확인되었다.",
+              "final_answer에 보고서 전체 내용과 검토 결과가 포함되어 있다.",
+              "핵심 미해결 문제가 있으면 final_answer에 표시되어 있다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "정리 결과와 원본 메모를 대조해야 하므로 원본 입력과 직전 작업 결과를 함께 받는 최종 검토를 둔다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "제공된 메모를 보고서로 정리한다.",
+              "정리한 보고서를 PDF 파일로 저장한다."
+            ]
+          }
+        },
+        {
+          "id": "result_output",
+          "type": "output",
+          "name": "최종 결과 출력",
+          "input_ports": [
+            {
+              "name": "final_answer",
+              "type": "text",
+              "description": "검토를 마친 보고서 본문과 PDF 저장 결과를 담은 최종 답변(Markdown)",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "final_pdf",
+              "type": "file_ref",
+              "description": "검토를 마친 PDF 파일 참조",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "memo_input",
+          "source_port": "memo",
+          "target_node": "draft_report",
+          "target_port": "memo"
+        },
+        {
+          "source_node": "draft_report",
+          "source_port": "report_draft",
+          "target_node": "render_pdf",
+          "target_port": "report_draft"
+        },
+        {
+          "source_node": "memo_input",
+          "source_port": "memo",
+          "target_node": "final_review",
+          "target_port": "original_memo"
+        },
+        {
+          "source_node": "render_pdf",
+          "source_port": "report_text",
+          "target_node": "final_review",
+          "target_port": "report_text"
+        },
+        {
+          "source_node": "render_pdf",
+          "source_port": "pdf_file",
+          "target_node": "final_review",
+          "target_port": "pdf_file"
+        },
+        {
+          "source_node": "final_review",
+          "source_port": "final_answer",
+          "target_node": "result_output",
+          "target_port": "final_answer"
+        },
+        {
+          "source_node": "final_review",
+          "source_port": "final_pdf",
+          "target_node": "result_output",
+          "target_port": "final_pdf"
+        }
+      ]
+    }
+  }
+}

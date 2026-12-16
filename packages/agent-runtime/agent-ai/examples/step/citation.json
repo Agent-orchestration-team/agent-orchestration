@@ -1,0 +1,11 @@
+{
+  "stepId": "summarize",
+  "prompt": "측정 기록을 바탕으로 A안의 처리 시간을 한 문장으로 알려줘.",
+  "inputs": [{
+    "port": "notes",
+    "source": {"node": "input", "port": "measurements"},
+    "type": "file",
+    "value": {"artifactId": "trial-01", "excerpt": "📋 시험 기록\nA안의 처리 시간은 12분이다.\nB안은 18분이다."}
+  }],
+  "outputs": [{"name": "summary", "type": "text"}]
+}

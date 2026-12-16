@@ -1,0 +1,42 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "conflict_deadline_scope",
+  "request": {
+    "request": "오늘 안에 끝나게 3단계 이하로, 경쟁사 20곳을 각각 심층 분석하는 절차를 만들어줘.",
+    "confirmed_requirements": [
+      "작업 3단계 이하",
+      "경쟁사 20곳 각각 심층 분석"
+    ],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "needs_clarification",
+    "intent": {
+      "goal": "오늘 안에 끝낼 수 있도록 3단계 이하의 절차로, 경쟁사 20곳을 각각 심층 분석하는 Workflow를 설계한다.",
+      "requirements": [
+        "작업 3단계 이하",
+        "경쟁사 20곳 각각 심층 분석",
+        "오늘 안에 끝나야 함"
+      ],
+      "assumptions": [
+        "외부 검색은 허용되어 있으므로 공개 자료(공식 홈페이지, 보도자료, 공시, 뉴스 등)를 근거로 사용할 수 있다.",
+        "제공된 첨부 자료는 아직 없다.",
+        "20곳을 각각 심층 분석하려면 하루 안에 완료하기 어려울 수 있으므로, 완료 기준과 분석 깊이는 시간 안에 맞춰 조정이 필요할 수 있다.",
+        "가정한 평가 기준: 각 경쟁사의 제품·서비스 구성, 가격 정책, 타깃 고객, 강점과 약점, 최근 주요 동향을 분석 항목으로 삼는다(사용자가 바꿀 수 있음)."
+      ],
+      "deliverable": "경쟁사 20곳 각각의 심층 분석 결과를 담은 최종 보고서(Markdown)"
+    },
+    "questions": [
+      "분석 대상 경쟁사들이 속한 제품·서비스·시장은 무엇인가요?",
+      "경쟁사 20곳 목록을 직접 제공하실 수 있나요, 아니면 외부 검색으로 시장 기준에 맞춰 선정해도 되나요?"
+    ],
+    "workflow": null
+  }
+}

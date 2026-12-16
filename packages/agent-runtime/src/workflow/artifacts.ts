@@ -25,7 +25,7 @@ export function renderReport(run: WorkflowRun) {
     ...(run.approvedSteps?.length ? ['## 승인된 단계', '', literal(run.approvedSteps.join(', ')), ''] : []),
     ...(run.approval ? ['이번 실행의 승인 기록:', '', literal(JSON.stringify(run.approval)), ''] : []),
     '## 단계별 상태', '', '| 단계 | 역할 | 공급자 | 상태 |', '|---|---|---|---|',
-    ...run.steps.map(s => `| ${s.id} | ${s.agent} | ${s.provider} | ${s.status} |`), '',
+    ...run.steps.map(s => `| ${s.id} | ${s.agent ?? '—'} | ${s.provider} | ${s.status} |`), '',
     '## 단계별 원문', '',
     '초안과 검토 의견을 각각 보존합니다. 검토 의견을 수정 완료된 최종 문서로 취급하지 않습니다.', '',
   ];

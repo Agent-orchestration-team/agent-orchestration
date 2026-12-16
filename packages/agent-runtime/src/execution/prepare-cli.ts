@@ -3,6 +3,7 @@ import {readFile,stat,mkdir,mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {resolve,relative,join} from 'node:path';
 import {prepareInputs,inputGuide,PrepareInputError} from './prepare.js';
 import {redactSecrets} from './report.js';
+import { printArgError } from 'agent-ai-execution/cli-args.js';
 async function main(){
  const {values:v}=parseArgs({options:{record:{type:'string'},help:{type:'boolean'}},strict:true});
  if(v.help){console.log('npm.cmd run prepare:execution -- --record .local/generations/ID/record.json\nAPI 호출 없이 새 입력 양식 폴더를 만듭니다. 필수 TXT 자료와 files.json, 입력 안내, 생성 기록 사본을 저장합니다.');return;}
@@ -22,4 +23,4 @@ async function main(){
  }catch(e){await rm(dir,{recursive:true,force:true});throw e;}
  console.log(`[PREPARE] API 호출 없음\n입력 안내: ${join(dir,'README.md')}\n자료 폴더: ${join(dir,'materials')}\n파일 목록: ${join(dir,'files.json')}\n빈 자료를 채운 뒤 안내 문서의 준비 검사 명령을 실행하세요.`);
 }
-main().catch(e=>{console.error(e instanceof PrepareInputError?e.message:'입력 기록·파일 경로·저장 권한을 확인하세요. npm.cmd run prepare:execution -- --help');process.exitCode=1;});
+main().catch((e: unknown) => { if (printArgError(e)) return; console.error(e instanceof PrepareInputError?e.message:'입력 기록·파일 경로·저장 권한을 확인하세요. npm.cmd run prepare:execution -- --help');process.exitCode=1;});

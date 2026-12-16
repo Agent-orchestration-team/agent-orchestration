@@ -1,0 +1,534 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "clear_survey_analysis",
+  "request": {
+    "request": "설문 응답 CSV 텍스트를 받아 문항별 응답 분포를 집계하고 주관식 의견을 주제별로 묶은 결과 보고서를 만드는 절차를 만들어줘.",
+    "confirmed_requirements": [
+      "문항별 응답 분포 집계",
+      "주관식 의견 주제별 분류",
+      "결과 보고서 작성"
+    ],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "설문 응답 CSV 텍스트에서 문항별 응답 분포를 집계하고, 주관식 의견을 주제별로 묶어 결과 보고서를 작성하는 절차를 설계한다.",
+      "requirements": [
+        "문항별 응답 분포 집계",
+        "주관식 의견 주제별 분류",
+        "결과 보고서 작성"
+      ],
+      "assumptions": [
+        "가정: 입력 CSV의 첫 행은 헤더이며, 각 열은 문항 또는 응답자 식별자다. 실제 형식이 다르면 사용자가 알려 주면 수정할 수 있다.",
+        "가정한 집계 방식: 선택형 문항은 선택지별 응답 수와 비율(%)을 계산하고, 빈 응답은 '무응답'으로 따로 집계한다. 비율은 해당 문항의 응답자 수를 분모로 한다.",
+        "가정한 주제 분류 방식: 주관식 의견을 내용 기준으로 묶고, 한 의견은 가장 중심이 되는 주제 하나로 분류한다. 주제명은 제공된 의견에서 분석 과정에 도출한다.",
+        "가정한 보고서 형식: Markdown 텍스트로 작성하며, 문항별 응답 분포표, 주제별 주관식 의견 요약, 핵심 요약 순으로 구성한다.",
+        "외부 자료 조회는 필요하지 않으며, 제공된 CSV 데이터 범위 안에서만 집계와 분류를 수행한다.",
+        "실행 시 CSV 원문이 제공되어야 집계를 시작할 수 있다."
+      ],
+      "deliverable": "문항별 응답 분포 집계표와 주관식 의견 주제 분류 결과를 포함한 Markdown 형식의 결과 보고서 텍스트"
+    },
+    "questions": [],
+    "workflow": {
+      "name": "설문 응답 집계 및 결과 보고서 작성",
+      "nodes": [
+        {
+          "id": "input",
+          "type": "input",
+          "name": "설문 응답 CSV 입력",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "csv_text",
+              "type": "text",
+              "description": "사용자가 제공하는 설문 응답 CSV 원문 텍스트",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "tally_step",
+          "type": "work_step",
+          "name": "문항별 응답 분포 집계",
+          "input_ports": [
+            {
+              "name": "csv_text",
+              "type": "text",
+              "description": "사용자가 제공하는 설문 응답 CSV 원문 텍스트",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "tally_table",
+              "type": "table",
+              "description": "문항별·선택지별 응답 수와 비율 표. 무응답 행 포함",
+              "required": true,
+              "fields": [
+                {
+                  "name": "question_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "question_text",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "option_label",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "count",
+                  "type": "number",
+                  "required": true
+                },
+                {
+                  "name": "percent",
+                  "type": "number",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "opinion_table",
+              "type": "table",
+              "description": "주관식 문항의 응답 원문 목록",
+              "required": true,
+              "fields": [
+                {
+                  "name": "response_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "question_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "opinion_text",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "CSV 원문을 파싱해 문항별 응답 분포를 집계하고, 주관식 응답 원문을 분리한다.",
+            "instructions": "제공된 CSV 원문의 헤더와 행을 읽어 각 문항을 식별한다. 선택형 문항은 선택지별 응답 수와 비율을 계산하고, 빈 응답은 무응답으로 별도 집계한다. 비율은 해당 문항의 응답자 수를 분모로 소수점 첫째 자리까지 표시한다. 주관식 문항의 응답은 가공하지 말고 원문 그대로 opinion_table에 응답 식별자와 함께 옮긴다. 집계 과정에서 CSV를 읽을 수 없거나 헤더가 불명확하면 추측으로 채우지 말고 해당 항목을 '자료 부족'으로 표시한다.",
+            "completion_criteria": [
+              "모든 문항이 tally_table에 빠짐없이 나타난다",
+              "각 문항의 선택지별 응답 수 합계가 해당 문항의 응답자 수와 일치한다",
+              "주관식 응답 원문이 누락 없이 opinion_table에 들어 있다",
+              "읽을 수 없거나 불명확한 값은 '자료 부족'으로 표시되어 있다"
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "집계와 원문 분리를 먼저 수행해야 이후 주제 분류와 보고서가 같은 기준 데이터를 쓸 수 있다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "설문 응답 CSV 원문 텍스트가 제공되어야 한다",
+                "input_port": "csv_text"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "문항별 응답 분포 집계"
+            ]
+          }
+        },
+        {
+          "id": "classify_step",
+          "type": "work_step",
+          "name": "주관식 의견 주제 분류",
+          "input_ports": [
+            {
+              "name": "opinions",
+              "type": "table",
+              "description": "주관식 문항의 응답 원문 목록",
+              "required": true,
+              "fields": [
+                {
+                  "name": "response_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "question_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "opinion_text",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "theme_table",
+              "type": "table",
+              "description": "주관식 의견별 주제 분류 결과 표",
+              "required": true,
+              "fields": [
+                {
+                  "name": "theme_name",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "response_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "question_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "opinion_text",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "주관식 의견을 내용 기준 주제로 묶는다.",
+            "instructions": "opinion_table의 각 의견을 읽고 내용이 비슷한 의견끼리 주제를 도출한다. 주제명은 의견 내용을 대표하는 짧은 명사구로 쓴다. 한 의견은 가장 중심이 되는 주제 하나에만 분류하고, 어느 주제에도 맞지 않는 의견은 '기타'로 묶는다. 의견 원문을 바꾸지 말고 response_id와 question_id를 그대로 유지한다. 의견 수가 적어 주제를 묶기 어려우면 그 사실을 명시한다.",
+            "completion_criteria": [
+              "모든 주관식 의견이 정확히 하나의 주제에 분류되어 있다",
+              "주제명이 의견 내용을 설명하며 서로 겹치지 않는다",
+              "의견 원문과 식별자가 입력과 동일하다",
+              "의견 수가 적어 분류가 불충분하면 그 사실이 명시되어 있다"
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "주제별 분류는 집계와 별도 단계로 두어 원문과 분류 결과를 대조할 수 있게 한다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "주관식 의견 주제별 분류"
+            ]
+          }
+        },
+        {
+          "id": "report_step",
+          "type": "work_step",
+          "name": "결과 보고서 작성",
+          "input_ports": [
+            {
+              "name": "tally_table",
+              "type": "table",
+              "description": "문항별·선택지별 응답 수와 비율 표. 무응답 행 포함",
+              "required": true,
+              "fields": [
+                {
+                  "name": "question_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "question_text",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "option_label",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "count",
+                  "type": "number",
+                  "required": true
+                },
+                {
+                  "name": "percent",
+                  "type": "number",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "theme_table",
+              "type": "table",
+              "description": "주관식 의견별 주제 분류 결과 표",
+              "required": true,
+              "fields": [
+                {
+                  "name": "theme_name",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "response_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "question_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "opinion_text",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "report_md",
+              "type": "text",
+              "description": "문항별 응답 분포와 주제별 의견 요약을 담은 Markdown 보고서 초안",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "집계 결과와 주제 분류 결과를 바탕으로 읽기 쉬운 결과 보고서 초안을 작성한다.",
+            "instructions": "tally_table의 문항별 분포를 Markdown 표로 정리하고, theme_table의 주제별 의견을 주제마다 묶어 대표 의견을 인용과 함께 요약한다. 마지막에 핵심 요약을 쓴다. 집계표나 분류표에 없는 수치나 결론을 새로 만들지 않는다. 자료 부족 항목은 보고서에서도 자료 부족으로 표시한다.",
+            "completion_criteria": [
+              "보고서에 문항별 분포표가 모두 포함되어 있다",
+              "보고서의 모든 수치가 tally_table과 일치한다",
+              "주제별 의견 요약이 theme_table의 분류와 일치한다",
+              "Markdown 형식이며 핵심 요약이 마지막에 있다"
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "집계와 분류 결과를 하나의 보고서로 합치는 단계가 필요하다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "결과 보고서 작성"
+            ]
+          }
+        },
+        {
+          "id": "final_review",
+          "type": "work_step",
+          "name": "최종 보고서 검토",
+          "input_ports": [
+            {
+              "name": "report_md",
+              "type": "text",
+              "description": "문항별 응답 분포와 주제별 의견 요약을 담은 Markdown 보고서 초안",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "csv_text",
+              "type": "text",
+              "description": "사용자가 제공하는 설문 응답 CSV 원문 텍스트",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "tally_table",
+              "type": "table",
+              "description": "문항별·선택지별 응답 수와 비율 표. 무응답 행 포함",
+              "required": true,
+              "fields": [
+                {
+                  "name": "question_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "question_text",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "option_label",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "count",
+                  "type": "number",
+                  "required": true
+                },
+                {
+                  "name": "percent",
+                  "type": "number",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "theme_table",
+              "type": "table",
+              "description": "주관식 의견별 주제 분류 결과 표",
+              "required": true,
+              "fields": [
+                {
+                  "name": "theme_name",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "response_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "question_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "opinion_text",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "reviewed_report",
+              "type": "text",
+              "description": "검토를 거친 전체 Markdown 최종 보고서",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "요구사항 충족, 집계 정확성, 주제 분류 적절성, 보고서 완성도를 검토하고 최종 보고서를 확정한다.",
+            "instructions": "원본 CSV와 tally_table, theme_table을 대조해 집계 수치와 주제 분류가 원문과 맞는지 확인한다. report_md의 수치와 인용이 원본 및 중간 산출물과 일치하는지 검사하고, 어긋나면 수정한다. 세 가지 요구사항(문항별 분포 집계, 주관식 주제별 분류, 결과 보고서 작성)이 모두 충족되었는지 확인한다. 핵심 미해결 문제가 있으면 보고서 끝에 표시한다. 최종 출력에는 검토를 마친 전체 Markdown 보고서를 그대로 담는다.",
+            "completion_criteria": [
+              "세 가지 요구사항이 모두 보고서에 충족되어 있다",
+              "보고서의 수치와 인용이 원본 CSV 및 중간 산출물과 일치한다",
+              "핵심 미해결 문제가 있으면 명시되어 있다",
+              "reviewed_report에 전체 Markdown 보고서가 들어 있다"
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "집계와 분류 결과가 원본과 일치하는지 마지막에 대조해야 보고서를 신뢰할 수 있다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "문항별 응답 분포 집계",
+              "주관식 의견 주제별 분류",
+              "결과 보고서 작성"
+            ]
+          }
+        },
+        {
+          "id": "output",
+          "type": "output",
+          "name": "최종 결과 보고서 출력",
+          "input_ports": [
+            {
+              "name": "final_report",
+              "type": "text",
+              "description": "검토를 거친 전체 Markdown 최종 보고서",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "input",
+          "source_port": "csv_text",
+          "target_node": "tally_step",
+          "target_port": "csv_text"
+        },
+        {
+          "source_node": "tally_step",
+          "source_port": "opinion_table",
+          "target_node": "classify_step",
+          "target_port": "opinions"
+        },
+        {
+          "source_node": "tally_step",
+          "source_port": "tally_table",
+          "target_node": "report_step",
+          "target_port": "tally_table"
+        },
+        {
+          "source_node": "classify_step",
+          "source_port": "theme_table",
+          "target_node": "report_step",
+          "target_port": "theme_table"
+        },
+        {
+          "source_node": "report_step",
+          "source_port": "report_md",
+          "target_node": "final_review",
+          "target_port": "report_md"
+        },
+        {
+          "source_node": "input",
+          "source_port": "csv_text",
+          "target_node": "final_review",
+          "target_port": "csv_text"
+        },
+        {
+          "source_node": "tally_step",
+          "source_port": "tally_table",
+          "target_node": "final_review",
+          "target_port": "tally_table"
+        },
+        {
+          "source_node": "classify_step",
+          "source_port": "theme_table",
+          "target_node": "final_review",
+          "target_port": "theme_table"
+        },
+        {
+          "source_node": "final_review",
+          "source_port": "reviewed_report",
+          "target_node": "output",
+          "target_port": "final_report"
+        }
+      ]
+    }
+  }
+}

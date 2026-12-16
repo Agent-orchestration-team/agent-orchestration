@@ -38,7 +38,7 @@ Rust는 Node 자식 프로세스와 JSON 한 건을 주고받고, 응답 형식�
 |---|---|
 | Frontend | React 19.2, TypeScript 5.9, Vite 8, React Flow(@xyflow/react) 12, Zustand 5, lucide-react |
 | 데스크톱 / Core | Tauri 2, Rust 1.99.1, Serde JSON, macOS 창 제어(objc2) |
-| AI Runtime | Node.js 24, TypeScript, Agent Runtime 0.32.0, Zod 스키마 검증 |
+| AI Runtime | Node.js 24, TypeScript, Agent Runtime 0.58.44, Zod 스키마 검증 |
 | AI Provider | OpenAI 직접 연결, FactChat Gateway를 통한 OpenAI·Gemini·Claude 연결 |
 | 문서 출력 | react-markdown, remark-gfm |
 | 테스트 | Vitest, React Testing Library, Node 테스트 러너, Cargo 및 Tauri IPC 테스트 |

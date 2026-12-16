@@ -1,0 +1,600 @@
+{
+  "note": "Haiku, workflow-generator-0.1.9 Guidance pattern evaluation (2026-12-02). Passed all automatic checks.",
+  "case": "rs_related_work",
+  "request": {
+    "request": "제공한 논문 5편을 읽고 'AI 에이전트 워크플로 도구가 사람 승인 단계를 어떻게 다루는가'에 대한 관련 연구 정리를 만드는 절차를 만들어줘.",
+    "pattern": {
+      "id": "research-synthesis",
+      "version": "0.1"
+    },
+    "confirmed_requirements": [
+      "제공한 논문 5편만 사용",
+      "주장마다 출처 표시"
+    ],
+    "policies": {
+      "allow_external_search": false
+    }
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "제공한 논문 5편만 근거로 'AI 에이전트 워크플로 도구가 사람 승인 단계를 어떻게 다루는가'에 대한 관련 연구 정리를 작성한다.",
+      "requirements": [
+        "제공한 논문 5편만 사용",
+        "주장마다 출처 표시",
+        "AI 에이전트 워크플로 도구가 사람 승인 단계를 어떻게 다루는가에 답한다"
+      ],
+      "assumptions": [
+        "외부 검색이 꺼져 있으므로 제공된 논문 5편 범위에서만 판단하고, 외부 자료로 보충하지 않는다.",
+        "조사 기간과 대상 범위는 사용자가 지정하지 않았으므로 제공 논문 전체를 대상으로 하고, 질문과 무관한 논문은 제외 사유를 밝힌다.",
+        "논문 5편은 아직 첨부되지 않았으므로 실행 전에 원문 또는 본문을 확보해야 한다.",
+        "사람 승인 단계는 논문이 명시한 승인·검토·개입 방식을 가리키며, 논문이 다루지 않는 항목은 '논문에서 다루지 않음'으로 표시한다.",
+        "논문 사이에 상충하는 주장이 있으면 삭제하지 않고 함께 표시한다.",
+        "결과 형식은 Markdown 관련 연구 정리로 하며 별도 평가 기준이나 우선순위 산정은 포함하지 않는다."
+      ],
+      "deliverable": "제공 논문 5편의 출처와 원문 인용이 붙은 관련 연구 정리(Markdown)와 확인하지 못한 점을 담은 미해결 문제 목록."
+    },
+    "questions": [],
+    "workflow": {
+      "name": "AI 에이전트 워크플로 도구의 사람 승인 단계 관련 연구 정리",
+      "nodes": [
+        {
+          "id": "input",
+          "type": "input",
+          "name": "논문 5편 입력",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "papers",
+              "type": "file_ref",
+              "description": "분석할 제공 논문 5편 파일 또는 본문. 아직 첨부되지 않았다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "question",
+          "type": "work_step",
+          "name": "조사 질문과 범위 확정",
+          "input_ports": [
+            {
+              "name": "papers",
+              "type": "file_ref",
+              "description": "분석할 제공 논문 5편 파일 또는 본문. 아직 첨부되지 않았다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "research_scope",
+              "type": "object",
+              "description": "확정된 조사 질문, 기간, 대상, 제외 범위와 가정",
+              "required": true,
+              "fields": [
+                {
+                  "name": "research_question",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "period",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "subject",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "exclusions",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "assumptions",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "screened_papers",
+              "type": "table",
+              "description": "논문별 질문 관련 여부와 이유",
+              "required": true,
+              "fields": [
+                {
+                  "name": "paper_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "title",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "relevant",
+                  "type": "boolean",
+                  "required": true
+                },
+                {
+                  "name": "reason",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "조사 질문과 범위를 확정하고 제공 논문을 질문과 관련 있음·없음으로 나눈다.",
+            "instructions": "'AI 에이전트 워크플로 도구가 사람 승인 단계를 어떻게 다루는가'를 조사 질문으로 한두 문장 확정하라. 기간, 대상, 제외할 내용을 적고, 사용자가 주지 않은 범위는 가정으로 표시하라. 제공된 논문 5편 각각의 제목을 확인해 질문과 관련 있음 또는 없음으로 나누고 이유를 한 문장으로 적어라. 외부 자료는 사용하지 않는다.",
+            "completion_criteria": [
+              "조사 질문이 한두 문장으로 적혀 있다.",
+              "기간·대상·제외 범위와 가정이 구분되어 적혀 있다.",
+              "제공 논문 5편이 모두 관련 있음 또는 없음으로 분류되고 각 이유가 적혀 있다."
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "research-synthesis@0.1",
+              "location": "question",
+              "reason": "참고 절차의 질문 설정 단계를 사용자 조건(제공 논문 5편, 외부 검색 없음)에 맞춰 구체화했다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "제공한 논문 5편이 필요하다. 현재 첨부 자료가 없어 실행 전에 확보해야 한다.",
+                "input_port": "papers"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "제공한 논문 5편만 사용",
+              "AI 에이전트 워크플로 도구가 사람 승인 단계를 어떻게 다루는가에 답한다"
+            ]
+          }
+        },
+        {
+          "id": "extract",
+          "type": "work_step",
+          "name": "관련 논문의 주장과 근거 추출",
+          "input_ports": [
+            {
+              "name": "papers",
+              "type": "file_ref",
+              "description": "분석할 제공 논문 5편 파일 또는 본문. 아직 첨부되지 않았다.",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "scope",
+              "type": "object",
+              "description": "확정된 조사 질문, 기간, 대상, 제외 범위와 가정",
+              "required": true,
+              "fields": [
+                {
+                  "name": "research_question",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "period",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "subject",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "exclusions",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "assumptions",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "screened_papers",
+              "type": "table",
+              "description": "논문별 질문 관련 여부와 이유",
+              "required": true,
+              "fields": [
+                {
+                  "name": "paper_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "title",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "relevant",
+                  "type": "boolean",
+                  "required": true
+                },
+                {
+                  "name": "reason",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "claims",
+              "type": "table",
+              "description": "관련 논문별 주장, 원문 인용, 위치, 수치와 단위, 상충 표시",
+              "required": true,
+              "fields": [
+                {
+                  "name": "paper_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "claim",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_location",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "value_with_unit",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "conflict_note",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "관련 있는 논문마다 질문에 답하는 주장과 근거를 뽑는다.",
+            "instructions": "질문 범위에서 관련 있음으로 분류된 논문만 대상으로 하라. 각 논문에서 사람 승인 단계를 다루는 주장을 찾아 claim에 적고, 근거 문장을 source_quote에 원문 그대로 인용하며, 쪽 번호나 절 제목을 source_location에 적어라. 수치가 있으면 value_with_unit에 단위와 기준 시점을 함께 적어라. 다른 논문과 상충하는 주장은 지우지 말고 conflict_note에 표시하라. 논문이 다루지 않는 항목은 claim에 '논문에서 다루지 않음'으로 적고 인용을 비워 두지 말고 그 사실을 명시하라.",
+            "completion_criteria": [
+              "관련 있음으로 분류된 논문마다 최소 한 행 이상 또는 '논문에서 다루지 않음' 행이 있다.",
+              "모든 주장 행에 원문 인용과 위치가 적혀 있다.",
+              "수치가 있는 행에는 단위와 기준 시점이 적혀 있다.",
+              "상충하는 주장은 conflict_note로 표시되어 있다."
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "research-synthesis@0.1",
+              "location": "extract",
+              "reason": "참고 절차의 근거 추출 단계에 따라 주장마다 출처와 인용을 연결하도록 설계했다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "제공한 논문 5편의 원문 또는 본문이 필요하다. 아직 첨부되지 않았다.",
+                "input_port": "papers"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "주장마다 출처 표시",
+              "제공한 논문 5편만 사용"
+            ]
+          }
+        },
+        {
+          "id": "synthesize",
+          "type": "work_step",
+          "name": "주장 종합과 관련 연구 정리 작성",
+          "input_ports": [
+            {
+              "name": "scope",
+              "type": "object",
+              "description": "확정된 조사 질문, 기간, 대상, 제외 범위와 가정",
+              "required": true,
+              "fields": [
+                {
+                  "name": "research_question",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "period",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "subject",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "exclusions",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "assumptions",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "claims",
+              "type": "table",
+              "description": "관련 논문별 주장, 원문 인용, 위치, 수치와 단위, 상충 표시",
+              "required": true,
+              "fields": [
+                {
+                  "name": "paper_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "claim",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_location",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "value_with_unit",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "conflict_note",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "synthesis_draft",
+              "type": "text",
+              "description": "질문에 대한 답을 주제별로 정리한 Markdown 초안. 각 주장에 출처를 표시한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "추출된 주장을 주제별로 묶어 질문에 대한 답을 관련 연구 정리 형태로 작성한다.",
+            "instructions": "claims 표의 주장을 사람 승인 단계의 처리 방식별 주제로 묶어라. 여러 논문이 함께 뒷받침하는 내용과 한 논문만 말하는 내용을 구분하라. 논문끼리 차이가 있으면 차이와 가능한 이유를 적고, 근거가 부족한 부분은 결론을 유보하라. 모든 주장 뒤에 논문 번호와 위치를 출처로 붙여라. 결과는 읽기 쉬운 Markdown으로 작성하라.",
+            "completion_criteria": [
+              "질문에 대한 답이 주제별 Markdown 섹션으로 정리되어 있다.",
+              "여러 논문이 뒷받침하는 내용과 단일 논문 내용이 구분되어 있다.",
+              "모든 주장에 출처 표시가 붙어 있다.",
+              "근거가 부족한 부분은 결론을 유보한다고 적혀 있다."
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "research-synthesis@0.1",
+              "location": "synthesize",
+              "reason": "참고 절차의 종합 단계를 따르되, 사용자 조건인 출처 표시를 모든 주장에 적용하도록 구체화했다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "주장마다 출처 표시",
+              "AI 에이전트 워크플로 도구가 사람 승인 단계를 어떻게 다루는가에 답한다"
+            ]
+          }
+        },
+        {
+          "id": "review",
+          "type": "work_step",
+          "name": "출처·인용·범위 최종 검토",
+          "input_ports": [
+            {
+              "name": "papers",
+              "type": "file_ref",
+              "description": "분석할 제공 논문 5편 파일 또는 본문. 아직 첨부되지 않았다.",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "claims",
+              "type": "table",
+              "description": "관련 논문별 주장, 원문 인용, 위치, 수치와 단위, 상충 표시",
+              "required": true,
+              "fields": [
+                {
+                  "name": "paper_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "claim",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_location",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "value_with_unit",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "conflict_note",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            },
+            {
+              "name": "synthesis_draft",
+              "type": "text",
+              "description": "질문에 대한 답을 주제별로 정리한 Markdown 초안. 각 주장에 출처를 표시한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "final_report",
+              "type": "text",
+              "description": "검토 후 고친 전체 관련 연구 정리 Markdown과 끝의 미해결 문제 목록",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "모든 주장이 출처와 인용으로 연결되는지, 인용이 원문과 일치하는지, 질문 범위를 벗어나지 않았는지 검토한다.",
+            "instructions": "원본 논문 입력과 대조하여 synthesis_draft의 주요 주장이 claims 표의 출처와 인용으로 연결되는지 확인하라. source_quote가 원문과 일치하는지 대조하고, 불일치하거나 출처가 없는 주장은 고치거나 삭제하라. 질문 범위를 벗어난 내용이 있으면 제거하라. 고친 전체 관련 연구 정리를 Markdown으로 출력하고, 마지막에 '미해결 문제' 섹션으로 확인하지 못한 점을 남겨라.",
+            "completion_criteria": [
+              "모든 주장이 출처와 인용에 연결되어 있다.",
+              "확인된 인용이 원문과 일치한다.",
+              "질문 범위를 벗어난 내용이 제거되어 있다.",
+              "최종 출력에 전체 관련 연구 정리가 포함되고 끝에 '미해결 문제' 섹션이 있다."
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "research-synthesis@0.1",
+              "location": "review",
+              "reason": "참고 절차의 최종 검토 단계에 따라 원본 논문, 직전 결과, 근거 표를 함께 대조하도록 설계했다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "검토를 위해 제공한 논문 5편 원문 또는 본문이 필요하다.",
+                "input_port": "papers"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "주장마다 출처 표시",
+              "제공한 논문 5편만 사용",
+              "AI 에이전트 워크플로 도구가 사람 승인 단계를 어떻게 다루는가에 답한다"
+            ]
+          }
+        },
+        {
+          "id": "output",
+          "type": "output",
+          "name": "관련 연구 정리 결과",
+          "input_ports": [
+            {
+              "name": "final_report",
+              "type": "text",
+              "description": "검토 후 고친 전체 관련 연구 정리 Markdown과 끝의 미해결 문제 목록",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "input",
+          "source_port": "papers",
+          "target_node": "question",
+          "target_port": "papers"
+        },
+        {
+          "source_node": "input",
+          "source_port": "papers",
+          "target_node": "extract",
+          "target_port": "papers"
+        },
+        {
+          "source_node": "input",
+          "source_port": "papers",
+          "target_node": "review",
+          "target_port": "papers"
+        },
+        {
+          "source_node": "question",
+          "source_port": "research_scope",
+          "target_node": "extract",
+          "target_port": "scope"
+        },
+        {
+          "source_node": "question",
+          "source_port": "screened_papers",
+          "target_node": "extract",
+          "target_port": "screened_papers"
+        },
+        {
+          "source_node": "question",
+          "source_port": "research_scope",
+          "target_node": "synthesize",
+          "target_port": "scope"
+        },
+        {
+          "source_node": "extract",
+          "source_port": "claims",
+          "target_node": "synthesize",
+          "target_port": "claims"
+        },
+        {
+          "source_node": "extract",
+          "source_port": "claims",
+          "target_node": "review",
+          "target_port": "claims"
+        },
+        {
+          "source_node": "synthesize",
+          "source_port": "synthesis_draft",
+          "target_node": "review",
+          "target_port": "synthesis_draft"
+        },
+        {
+          "source_node": "review",
+          "source_port": "final_report",
+          "target_node": "output",
+          "target_port": "final_report"
+        }
+      ]
+    }
+  }
+}

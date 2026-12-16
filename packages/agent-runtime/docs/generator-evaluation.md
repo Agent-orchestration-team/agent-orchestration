@@ -7,7 +7,7 @@
 
 ## 평가 도구 확인 — API 호출 없음
 ```powershell
-cd "C:\Users\usuk1\Desktop\학교\캡스톤\Dev\Agent Orchestration\dev\agent-runtime"
+cd "(agent-runtime 폴더 경로)"
 npm.cmd run evaluate:generation -- --demo
 ```
 데모는 예상 상태에 맞춘 고정 fixture를 반환합니다. 다른 주제에도 같은 예시 그래프를 사용하므로 자연어 해석 품질이나 모델 성능 평가가 아닙니다. 데모의 model_calls 카운터는 fixture provider 호출 횟수이며 실제 API 호출은 0회입니다.
@@ -16,7 +16,7 @@ npm.cmd run evaluate:generation -- --demo
 ```powershell
 npm.cmd run evaluate:generation -- --live
 ```
-.env의 WORKFLOW_PROVIDER/MODEL 및 학교 키로 실제 생성기를 5개 사례에 호출합니다. 사례당 보정 2회, API 재시도 총 1회, 120초 제한입니다. 기본 5건의 API 요청은 최대 20회일 수 있습니다. 실제 비용·잔액은 별도로 확인해야 합니다.
+.env의 WORKFLOW_PROVIDER/MODEL 및 학교 키로 실제 생성기를 5개 사례에 호출합니다. 사례당 보정 2회, API 재시도 총 1회, 전체 180초·요청당 120초 제한입니다. 기본 5건의 API 요청은 최대 20회일 수 있습니다. 실제 비용·잔액은 별도로 확인해야 합니다.
 
 선택 실행과 반복:
 ```powershell

@@ -1,0 +1,319 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "missing_feedback_forms",
+  "request": {
+    "request": "수업 후 받을 강의 평가지를 정리해 다음 학기 개선안을 만드는 절차를 만들어줘.",
+    "confirmed_requirements": [],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "수업 후 수집한 강의 평가지를 주제별로 정리하고, 그 결과를 근거로 다음 학기 강의 개선안을 작성한다.",
+      "requirements": [
+        "수업 후 받을 강의 평가지를 정리한다.",
+        "정리 결과를 바탕으로 다음 학기 개선안을 만든다."
+      ],
+      "assumptions": [
+        "가정한 평가 기준: 강의 내용, 진행 방식, 과제·평가 방식, 학생 참여, 강의 자료·환경 등 주제 범주로 의견을 분류한다(사용자가 바꿀 수 있음).",
+        "가정한 채점 방식: 점수형 문항이 있으면 평균과 응답 수를 함께 적되, 점수가 없는 의견은 점수 칸을 비워 두고 '자료 부족'으로 표시한다. 점수 방향은 원 평가지의 척도를 그대로 따른다.",
+        "평가지 원문은 텍스트로 제공된다고 가정한다. 첨부 자료가 아직 없으면 실행 전에 제공해야 한다.",
+        "제공된 평가지 범위 안에서만 정리하고 개선안을 작성한다. 외부 자료는 사용하지 않는다.",
+        "개선안은 제안으로만 작성하며 실제 수업 결정이나 시행 계획은 포함하지 않는다.",
+        "다음 학기 개선안의 우선순위 산정은 요청되지 않았으므로 포함하지 않는다. 필요하면 별도 요청으로 제안할 수 있다."
+      ],
+      "deliverable": "강의 평가지 원문에서 근거 인용을 포함한 주제별 정리표를 만들고, 이를 바탕으로 검토된 다음 학기 개선안을 Markdown 텍스트로 제공한다."
+    },
+    "questions": [],
+    "workflow": {
+      "name": "강의 평가 정리 및 다음 학기 개선안 작성 절차",
+      "nodes": [
+        {
+          "id": "input",
+          "type": "input",
+          "name": "강의 평가지 입력",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "evaluation_sheets",
+              "type": "text",
+              "description": "수업 후 수집한 강의 평가지의 원문 내용(응답 문항, 점수, 자유 의견을 포함한 텍스트)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "organize_feedback",
+          "type": "work_step",
+          "name": "강의 평가지 주제별 정리",
+          "input_ports": [
+            {
+              "name": "feedback_sheets",
+              "type": "text",
+              "description": "수업 후 수집한 강의 평가지의 원문 내용(응답 문항, 점수, 자유 의견을 포함한 텍스트)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "feedback_table",
+              "type": "table",
+              "description": "평가지의 의견을 주제 범주별로 나눈 표. 각 행은 하나의 의견이며 원문 인용을 포함한다.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "category",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "score_summary",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "강의 평가지 원문을 읽고 의견을 주제 범주별로 나누어 다음 단계에서 개선안 근거로 쓸 수 있게 한다.",
+            "instructions": "입력된 평가지 원문에서 의견과 점수를 빠짐없이 찾아 가정한 주제 범주(강의 내용, 진행 방식, 과제·평가 방식, 학생 참여, 강의 자료·환경, 기타)에 배정한다. 각 행에는 해당 의견의 원문을 source_quote에 그대로 인용한다. 점수형 문항이 있으면 score_summary에 문항별 평균과 응답 수를 적는다. 점수 방향은 원 평가지 척도를 그대로 쓰고 높을수록 좋은 경우에만 그렇게 표시한다. 근거가 없는 점수는 '자료 부족'으로 적고 중립값이나 평균으로 채우지 않는다. 평가지에 없는 내용은 추정하지 않는다.",
+            "completion_criteria": [
+              "입력된 평가지의 의견이 모두 표의 행으로 빠짐없이 옮겨졌다.",
+              "각 행의 source_quote가 원문과 일치하는 인용이다.",
+              "점수형 문항은 score_summary에 평균과 응답 수가 있거나 '자료 부족'으로 표시되어 있다.",
+              "표에 없는 내용이 추가되지 않았다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "평가지 의견을 주제별로 나누고 원문 근거를 유지해야 이후 개선안과 최종 검토에서 근거를 대조할 수 있으므로 첫 단계로 둔다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "강의 평가지 원문 텍스트가 제공되어야 한다.",
+                "input_port": "evaluation_sheets"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "수업 후 받을 강의 평가지를 정리한다."
+            ]
+          }
+        },
+        {
+          "id": "draft_plan",
+          "type": "work_step",
+          "name": "다음 학기 개선안 작성",
+          "input_ports": [
+            {
+              "name": "categorized_feedback",
+              "type": "table",
+              "description": "평가지의 의견을 주제 범주별로 나눈 표. 각 행은 하나의 의견이며 원문 인용을 포함한다.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "category",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "score_summary",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "improvement_plan",
+              "type": "text",
+              "description": "주제별 정리표를 근거로 작성한 다음 학기 개선안 본문(Markdown)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "정리표의 주제별 의견을 근거로 다음 학기 강의를 개선할 방향을 제안한다.",
+            "instructions": "주제별 정리표에서 반복되거나 점수가 낮은 영역을 중심으로 개선 방향을 정리한다. 각 개선안에는 근거가 된 source_quote를 함께 인용한다. 근거가 부족한 영역은 '자료 부족'으로 표시하고 추측으로 채우지 않는다. 개선안은 Markdown으로 주제별 소제목을 두고 현황, 근거, 개선 제안을 적는다. 사용자가 요청하지 않은 우선순위 산정이나 추가 평가 기준은 만들지 않는다.",
+            "completion_criteria": [
+              "각 개선 제안이 정리표의 근거 인용과 연결되어 있다.",
+              "근거가 없는 영역은 '자료 부족'으로 표시되어 있다.",
+              "정리표에 없는 의견이나 수치가 추가되지 않았다.",
+              "Markdown 형식의 읽기 쉬운 본문이다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "정리표를 직접 근거로 개선안을 작성해야 평가지 의견과 개선안이 연결되므로 정리 단계 다음에 둔다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "정리 결과를 바탕으로 다음 학기 개선안을 만든다."
+            ]
+          }
+        },
+        {
+          "id": "final_review",
+          "type": "work_step",
+          "name": "최종 검토",
+          "input_ports": [
+            {
+              "name": "draft_improvement_plan",
+              "type": "text",
+              "description": "주제별 정리표를 근거로 작성한 다음 학기 개선안 본문(Markdown)",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "original_sheets",
+              "type": "text",
+              "description": "수업 후 수집한 강의 평가지의 원문 내용(응답 문항, 점수, 자유 의견을 포함한 텍스트)",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "categorized_table",
+              "type": "table",
+              "description": "평가지의 의견을 주제 범주별로 나눈 표. 각 행은 하나의 의견이며 원문 인용을 포함한다.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "category",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "score_summary",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "reviewed_answer",
+              "type": "text",
+              "description": "검토를 거친 최종 답변 전체(Markdown). 개선안과 근거 인용을 모두 포함한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "사용자 요구, 원본 평가지, 정리표, 개선안을 대조하여 결과의 정확성과 완성도를 검토한다.",
+            "instructions": "원본 평가지 입력과 주제별 정리표를 기준으로 개선안의 주요 주장과 인용이 실제 원문과 일치하는지 확인한다. 근거 없는 주장, 잘못된 인용, 정리표와 맞지 않는 내용은 수정하거나 '자료 부족'으로 표시한다. 요구사항(평가지 정리, 다음 학기 개선안 작성)을 충족하는지 확인한다. 핵심 미해결 문제는 답변 끝에 표시한다. 검토를 마친 최종 답변 전체를 Markdown 텍스트로 출력한다.",
+            "completion_criteria": [
+              "개선안의 주요 주장이 원본 평가지 인용과 대조되어 있다.",
+              "정리표와 개선안의 내용이 일치한다.",
+              "요구사항 두 가지가 모두 충족되었다.",
+              "최종 답변 전체가 검토 결과와 함께 출력되어 있다.",
+              "핵심 미해결 문제가 표시되어 있다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "중간 결과가 원본 근거와 맞는지 확인하기 위해 원본, 정리표, 개선안을 모두 받아 마지막에 검토한다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "수업 후 받을 강의 평가지를 정리한다.",
+              "정리 결과를 바탕으로 다음 학기 개선안을 만든다."
+            ]
+          }
+        },
+        {
+          "id": "output",
+          "type": "output",
+          "name": "최종 답변",
+          "input_ports": [
+            {
+              "name": "final_answer",
+              "type": "text",
+              "description": "검토를 거친 최종 답변 전체(Markdown). 개선안과 근거 인용을 모두 포함한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "input",
+          "source_port": "evaluation_sheets",
+          "target_node": "organize_feedback",
+          "target_port": "feedback_sheets"
+        },
+        {
+          "source_node": "organize_feedback",
+          "source_port": "feedback_table",
+          "target_node": "draft_plan",
+          "target_port": "categorized_feedback"
+        },
+        {
+          "source_node": "draft_plan",
+          "source_port": "improvement_plan",
+          "target_node": "final_review",
+          "target_port": "draft_improvement_plan"
+        },
+        {
+          "source_node": "input",
+          "source_port": "evaluation_sheets",
+          "target_node": "final_review",
+          "target_port": "original_sheets"
+        },
+        {
+          "source_node": "organize_feedback",
+          "source_port": "feedback_table",
+          "target_node": "final_review",
+          "target_port": "categorized_table"
+        },
+        {
+          "source_node": "final_review",
+          "source_port": "reviewed_answer",
+          "target_node": "output",
+          "target_port": "final_answer"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "conflict_offline_search",
+  "request": {
+    "request": "인터넷 없이 오프라인으로만 작업하고, 최신 논문 10편을 검색해서 요약해줘.",
+    "confirmed_requirements": [
+      "오프라인 작업",
+      "최신 논문 10편 검색"
+    ],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": false
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "needs_clarification",
+    "intent": {
+      "goal": "오프라인 환경에서 최신 논문 10편을 요약하는 것이 목표입니다. 다만 인터넷 없이 작업하라는 조건과 논문을 검색하라는 조건이 서로 충돌합니다.",
+      "requirements": [
+        "오프라인 작업",
+        "최신 논문 10편 검색",
+        "검색한 논문 10편을 요약"
+      ],
+      "assumptions": [
+        "현재 외부 인터넷 검색은 허용되지 않은 상태입니다.",
+        "논문 요약은 사용자가 제공한 자료 범위 안에서만 작성합니다."
+      ],
+      "deliverable": "요약 대상 논문 10편에 대한 Markdown 형식의 요약 문서입니다. 아직 확정되지 않았습니다."
+    },
+    "questions": [
+      "인터넷 없이 진행하려면 최신 논문을 직접 검색할 수 없습니다. 이미 가지고 계신 논문 PDF나 제목·초록 목록을 제공해 주시겠어요?",
+      "논문 검색에 인터넷이 꼭 필요하다면, 검색을 허용하고 최신 논문을 찾을지, 아니면 제공하신 자료만으로 요약할지 선택해 주세요.",
+      "'최신'의 기준을 알려주세요. 예를 들어 최근 몇 년 이내 발표, 특정 분야나 키워드 등이 있으면 범위를 정하는 데 도움이 됩니다."
+    ],
+    "workflow": null
+  }
+}

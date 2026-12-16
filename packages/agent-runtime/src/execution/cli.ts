@@ -10,6 +10,7 @@ import { loadInputFiles, InputFileError } from './files.js';
 import { reportMarkdown, redactSecrets, pendingArtifacts } from './report.js';
 import { runModel } from '../run.js';
 import { providerId, PREFIXES } from '../providers/config.js';
+import { printArgError } from 'agent-ai-execution/cli-args.js';
 async function readJson(path: string) {
   if ((await stat(path)).size > 2000000) throw new Error('FILE_LIMIT');
   return JSON.parse(await readFile(path, 'utf8'));
@@ -84,4 +85,4 @@ async function main() {
     if (result.status !== 'completed') process.exitCode = 1;
   } finally { process.removeListener('SIGINT', interrupt); }
 }
-main().catch(e => { if (e instanceof InputFileError || e instanceof ExecutionSaveError || e instanceof ResumeError || e instanceof ReviewEditError) console.error(e.message); console.error('명령 옵션·파일·설정을 확인하세요. npm.cmd run execute -- --help'); process.exitCode = 1; });
+main().catch((e: unknown) => { if (printArgError(e)) return;  if (e instanceof InputFileError || e instanceof ExecutionSaveError || e instanceof ResumeError || e instanceof ReviewEditError) console.error(e.message); console.error('명령 옵션·파일·설정을 확인하세요. npm.cmd run execute -- --help'); process.exitCode = 1; });

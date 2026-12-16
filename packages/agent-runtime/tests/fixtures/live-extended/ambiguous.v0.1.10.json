@@ -1,0 +1,36 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "ambiguous",
+  "request": {
+    "request": "캡디 관련해서 뭐 좀 만들어줘.",
+    "confirmed_requirements": [],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "needs_clarification",
+    "intent": {
+      "goal": "캡디 관련 결과물을 만드는 것으로 보이지만, 무엇을 만들지와 목적이 아직 특정되지 않았다.",
+      "requirements": [
+        "사용자 요청: 캡디 관련해서 뭐 좀 만들어줘."
+      ],
+      "assumptions": [
+        "현재 확정된 조건이 없고, 첨부 자료와 도구도 아직 없다.",
+        "외부 검색은 허용되어 있으나, 무엇을 찾아야 할지 정해지지 않았다."
+      ],
+      "deliverable": "아직 정해지지 않았다."
+    },
+    "questions": [
+      "'캡디'가 무엇을 가리키는지, 그리고 만들고 싶은 결과물이 문서·보고서, 설계안, 워크플로 중 무엇인지 알려주세요.",
+      "결과물을 누가 어떤 목적으로 사용하는지(예: 학습, 발표, 업무 적용 등) 알려주세요.",
+      "참고할 자료나 조건(분량, 형식, 꼭 포함할 내용, 제외할 내용 등)이 있다면 알려주세요. 없다면 기본 방향으로 진행하겠습니다."
+    ],
+    "workflow": null
+  }
+}

@@ -52,12 +52,20 @@ test('도구 거부 결과를 모델에 돌려주고 후속 응답 허용',async
  }};const r=await runToolLoop(s);assert.equal(r.status,'Completed');assert.equal(r.tools[0]?.ok,false);
 });
 test('반복 도구 요청은 모델 호출 한도에서 중지',async()=>{
- const r=await runToolLoop({next:async()=>({text:'',calls:[call]})},{maxModelCalls:3,maxToolCalls:8});
+ let i=0;const r=await runToolLoop({next:async()=>({text:'',calls:[{...call,id:`v${i}`,args:{text:`요청 ${i++}`}}]})},{maxModelCalls:3,maxToolCalls:8});
  assert.equal(r.status,'Failed');assert.equal(r.modelTurns,3);assert.equal(r.tools.length,2);
+ // the same call over and over stops earlier, as a repeat
+ const same=await runToolLoop({next:async()=>({text:'',calls:[call]})},{maxModelCalls:3,maxToolCalls:8});
+ assert.equal(same.status,'Failed');assert.equal(same.modelTurns,2);assert.equal(same.tools.length,1);
 });
-test('도구 호출 수 제한은 배치 실행 전에 검사',async()=>{
- const r=await runToolLoop({next:async()=>({text:'',calls:[call,{...call,id:'2'}]})},{maxModelCalls:4,maxToolCalls:1});
- assert.equal(r.status,'Failed');assert.equal(r.tools.length,0);
+test('도구 호출 수 제한: 한도를 넘는 묶음은 한도까지만 실행하고 나머지는 LIMIT_REACHED로 돌려준다. 한도가 다 찬 뒤 또 부르면 실패',async()=>{
+ const seen:unknown[][]=[];
+ const answered=await runToolLoop({next:async(res)=>{seen.push(res);return seen.length===1?{text:'',calls:[call,{...call,id:'2',args:{text:'다른'}}]}:{text:'받은 결과로 답함',calls:[]};}},{maxModelCalls:4,maxToolCalls:1});
+ assert.equal(answered.status,'Completed');assert.equal(answered.tools.length,1);
+ assert.deepEqual((seen[1] as {ok:boolean;code?:string}[]).map(r=>r.ok?'ok':r.code),['ok','LIMIT_REACHED']);
+ let n=0;const again=await runToolLoop({next:async()=>({text:'',calls:[{...call,id:`g${++n}`,args:{text:`요청 ${n}`}}]})},{maxModelCalls:4,maxToolCalls:1});
+ assert.equal(again.status,'Failed');assert.equal(again.tools.length,1);
+ if(again.status==='Failed')assert.match(again.error,/도구 호출 한도/);
 });
 test('중복 호출 ID·빈 최종 답변 거부',async()=>{
  for(const turn of [{text:'',calls:[call,call]},{text:'',calls:[]}]){
@@ -78,6 +86,23 @@ test('잘못된 실행 한도는 모델 미호출',async()=>{
 test('데모 CLI는 키 없이 실제 도구 결과 표시',()=>{
  const r=spawnSync(process.execPath,['--import','tsx','src/demo.ts','안녕 세상'],{cwd:fileURLToPath(new URL('../',import.meta.url)),env:{PATH:process.env.PATH},encoding:'utf8',timeout:10000});
  assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/\[DEMO\]/);assert.match(r.stdout,/글자 5개, 공백 기준 단어 2개, 줄 1개/);
+});
+test('같은 도구를 같은 인자로 다시 부르면 실행하지 않고 중단하지만, 인자가 다르면 계속한다',async()=>{
+ let dispatched=0;const dispatch=(c:{id:string;name:string})=>{dispatched++;return{id:c.id,name:c.name,ok:true as const,data:{characters:1,words:1,lines:1}};};
+ let n=0;
+ const same=await runToolLoop({next:async()=>({text:'',calls:[{...call,id:`c${++n}`}]})},{maxModelCalls:6,maxToolCalls:8},undefined,undefined,dispatch);
+ assert.equal(same.status,'Failed');assert.match(same.status==='Failed'?same.error:'',/반복되어 중단/);assert.equal(dispatched,1);assert.equal(same.modelTurns,2);
+ dispatched=0;let k=0;
+ const varied=await runToolLoop({next:async()=>k<3?{text:'',calls:[{...call,id:`d${k}`,args:{text:`다른 ${k++}`}}]}:{text:'끝',calls:[]}},{maxModelCalls:6,maxToolCalls:8},undefined,undefined,dispatch);
+ assert.equal(varied.status,'Completed');assert.equal(dispatched,3);
+ // key order in arguments does not hide a repeat
+ let m=0;const keyed=await runToolLoop({next:async()=>({text:'',calls:[{id:`e${++m}`,name:'text_stats',args:m%2?{text:'a',x:1}:{x:1,text:'a'}}]})},{maxModelCalls:6,maxToolCalls:8},undefined,undefined,dispatch);
+ assert.equal(keyed.status,'Failed');
+});
+test('실패한 호출은 한 번 다시 시도할 수 있고 세 번째부터 중단',async()=>{
+ let dispatched=0;const failing=(c:{id:string;name:string})=>{dispatched++;return{id:c.id,name:c.name,ok:false as const,code:'GATEWAY_ERROR' as const};};
+ let n=0;const r=await runToolLoop({next:async()=>({text:'',calls:[{...call,id:`f${++n}`}]})},{maxModelCalls:8,maxToolCalls:8},undefined,undefined,failing);
+ assert.equal(r.status,'Failed');assert.equal(dispatched,2);
 });
 test('OpenAI 도구 루프: 거절 응답은 MODEL_REFUSAL로 분류되고 도구 미실행',async()=>{
  const refusal={status:'completed',output:[{type:'message',content:[{type:'refusal',refusal:'도울 수 없습니다'}]}]};

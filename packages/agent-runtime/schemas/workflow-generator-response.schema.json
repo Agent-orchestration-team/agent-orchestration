@@ -109,7 +109,8 @@
                             "text",
                             "table",
                             "object",
-                            "file_ref"
+                            "file_ref",
+                            "url"
                           ]
                         },
                         "description": {
@@ -177,7 +178,8 @@
                             "text",
                             "table",
                             "object",
-                            "file_ref"
+                            "file_ref",
+                            "url"
                           ]
                         },
                         "description": {

@@ -1,0 +1,31 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "ambiguous_for_team",
+  "request": {
+    "request": "우리 팀 위한 거 하나 정리해줘.",
+    "confirmed_requirements": [],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "needs_clarification",
+    "intent": {
+      "goal": "우리 팀을 위해 무언가를 정리하는 작업. 정리할 대상과 목적이 아직 특정되지 않았다.",
+      "requirements": [],
+      "assumptions": [],
+      "deliverable": "아직 정해지지 않음"
+    },
+    "questions": [
+      "정리할 대상이 무엇인가요? 회의 내용, 자료, 아이디어, 업무 목록, 문서 등 구체적으로 알려 주세요.",
+      "정리 결과를 어떤 형태로 받고 싶은가요? 요약문, 표, 체크리스트, 보고서 등을 말씀해 주세요.",
+      "정리 결과를 누가 어떤 목적으로 쓰나요? 예를 들어 팀 공유, 의사결정, 교육 등 목적을 알려 주세요."
+    ],
+    "workflow": null
+  }
+}

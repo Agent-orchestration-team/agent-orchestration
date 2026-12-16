@@ -1,0 +1,673 @@
+{
+  "note": "Haiku, workflow-generator-0.1.9 Guidance pattern evaluation (2026-12-02). Passed all automatic checks.",
+  "case": "dd_app_feedback",
+  "request": {
+    "request": "앱 리뷰와 설문 결과로 우리 캡스톤 앱의 가장 큰 사용자 불편을 정의하고, 해결 아이디어를 비교해 하나를 제안하는 절차를 만들어줘.",
+    "pattern": {
+      "id": "double-diamond",
+      "version": "0.1"
+    },
+    "confirmed_requirements": [
+      "해결 아이디어는 구현 난이도와 사용자 효과로 비교"
+    ],
+    "policies": {
+      "allow_external_search": false
+    }
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "앱 리뷰와 설문 결과로 캡스톤 앱의 가장 큰 사용자 불편을 정의하고, 해결 아이디어를 구현 난이도와 사용자 효과로 비교해 하나를 제안하는 절차를 만든다.",
+      "requirements": [
+        "해결 아이디어는 구현 난이도와 사용자 효과로 비교",
+        "앱 리뷰와 설문 결과로 가장 큰 사용자 불편을 정의",
+        "해결 아이디어를 비교해 하나를 제안하는 절차를 만든다"
+      ],
+      "assumptions": [
+        "외부 검색이 꺼져 있어 제공된 앱 리뷰와 설문 결과 범위에서만 판단한다.",
+        "첨부 자료가 아직 없어 앱 리뷰와 설문 결과 입력은 실행 전에 준비되어야 한다.",
+        "가정한 평가 기준: 구현 난이도는 1~5점으로 높을수록 구현이 어렵다(1 매우 쉬움, 5 매우 어려움). 사용자 효과는 1~5점으로 높을수록 사용자에게 좋다. 합계는 (6 - 구현 난이도) + 사용자 효과로 계산한다(사용자가 바꿀 수 있음).",
+        "근거가 없어 점수를 줄 수 없는 칸은 '자료 부족'으로 표시하고, 자료 부족이 있는 안은 합계 대신 '비교 불가'로 둔다.",
+        "문제 후보는 1~3개로 좁히며, 그중 최우선 문제 하나를 해결안 제안의 대상으로 삼는다.",
+        "사용자 불편의 우선순위 산정은 요청되지 않아 별도 작업으로 만들지 않았다. 필요하면 추가로 제안할 수 있다."
+      ],
+      "deliverable": "앱 리뷰와 설문 결과를 근거로 한 핵심 사용자 불편 정의, 해결 아이디어 비교표, 제안 해결안 1개를 담은 Markdown 보고서"
+    },
+    "questions": [],
+    "workflow": {
+      "name": "캡스톤 앱 사용자 불편 정의와 해결안 제안 절차",
+      "nodes": [
+        {
+          "id": "input",
+          "type": "input",
+          "name": "입력 자료",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "app_reviews",
+              "type": "text",
+              "description": "캡스톤 앱의 앱 리뷰 원문 또는 요약 텍스트. 실행 전에 사용자가 제공해야 한다.",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "survey_results",
+              "type": "text",
+              "description": "캡스톤 앱 사용자 설문 결과 원문 또는 요약 텍스트. 실행 전에 사용자가 제공해야 한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "discover",
+          "type": "work_step",
+          "name": "사용자 상황 자료 수집",
+          "input_ports": [
+            {
+              "name": "app_reviews",
+              "type": "text",
+              "description": "캡스톤 앱의 앱 리뷰 원문 또는 요약 텍스트. 실행 전에 사용자가 제공해야 한다.",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "survey_results",
+              "type": "text",
+              "description": "캡스톤 앱 사용자 설문 결과 원문 또는 요약 텍스트. 실행 전에 사용자가 제공해야 한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "observed_facts",
+              "type": "table",
+              "description": "관찰 사실과 해석을 구분한 목록. 각 행은 자료 인용을 포함한다.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "fact_type",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "fact",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "제공된 앱 리뷰와 설문에서 사용자, 상황, 불편을 넓게 모은다.",
+            "instructions": "앱 리뷰와 설문 결과를 읽고 사용자, 사용 상황, 겪는 불편을 항목별로 모은다. 각 항목을 '관찰 사실' 또는 '해석'으로 구분하고, 관찰 사실마다 원문 인용(source_quote)과 출처(source: 리뷰 또는 설문 문항)를 붙인다. 이 단계에서는 해결안을 제시하지 않는다. 자료가 다루지 않는 영역은 '자료 없음'으로 적는다.",
+            "completion_criteria": [
+              "모든 관찰 사실에 원문 인용과 출처가 붙어 있다.",
+              "관찰 사실과 해석이 fact_type으로 구분되어 있다.",
+              "해결안이 포함되지 않았다.",
+              "자료가 다루지 않는 영역은 '자료 없음'으로 표시되어 있다."
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "double-diamond@0.1",
+              "location": "discover",
+              "reason": "Double Diamond의 Discover 단계를 사용해 사실과 해석을 나누고 인용을 붙이도록 조정했다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "앱 리뷰 원문 또는 요약 텍스트가 필요하다.",
+                "input_port": "app_reviews"
+              },
+              {
+                "kind": "input",
+                "description": "설문 결과 원문 또는 요약 텍스트가 필요하다.",
+                "input_port": "survey_results"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "앱 리뷰와 설문 결과로 가장 큰 사용자 불편을 정의"
+            ]
+          }
+        },
+        {
+          "id": "define",
+          "type": "work_step",
+          "name": "핵심 문제 정의",
+          "input_ports": [
+            {
+              "name": "observed_facts",
+              "type": "table",
+              "description": "관찰 사실과 해석을 구분한 목록. 각 행은 자료 인용을 포함한다.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "fact_type",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "fact",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "problem_definitions",
+              "type": "table",
+              "description": "핵심 문제 후보 1~3개와 선정 여부, 근거 사실, 선정 이유.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "problem",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "evidence_facts",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "selected",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "reason",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "모은 사실을 묶어 가장 큰 사용자 불편을 핵심 문제로 정의한다.",
+            "instructions": "관찰 사실을 묶어 핵심 문제를 1~3개로 좁힌다. 각 문제는 '누가, 어떤 상황에서, 무엇 때문에 어려운가' 형식으로 쓰고 근거가 된 사실을 연결한다. 최우선 문제 하나를 선정하고, 선정 이유와 버린 후보의 이유를 함께 남긴다.",
+            "completion_criteria": [
+              "핵심 문제가 1~3개이며 각 문제가 '누가, 어떤 상황에서, 무엇 때문에' 형식이다.",
+              "각 문제에 근거 사실이 연결되어 있다.",
+              "최우선 문제의 선정 이유와 버린 후보의 이유가 적혀 있다."
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "double-diamond@0.1",
+              "location": "define",
+              "reason": "Double Diamond의 Define 단계를 사용해 근거가 연결된 문제 정의와 선정 이유를 남기도록 조정했다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "앱 리뷰와 설문 결과로 가장 큰 사용자 불편을 정의"
+            ]
+          }
+        },
+        {
+          "id": "develop",
+          "type": "work_step",
+          "name": "해결 아이디어 비교",
+          "input_ports": [
+            {
+              "name": "problem_definitions",
+              "type": "table",
+              "description": "핵심 문제 후보 1~3개와 선정 여부, 근거 사실, 선정 이유.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "problem",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "evidence_facts",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "selected",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "reason",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "comparison_table",
+              "type": "table",
+              "description": "문제별 해결 아이디어와 구현 난이도, 사용자 효과, 합계, 근거 인용을 담은 비교표.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "problem",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "idea",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "implementation_difficulty",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "user_effect",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "total",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "정의한 문제마다 해결 아이디어를 내고 구현 난이도와 사용자 효과로 비교한다.",
+            "instructions": "정의한 핵심 문제마다 해결 아이디어를 여러 개 낸다. 각 아이디어를 구현 난이도(1~5 정수, 높을수록 어려움: 1 매우 쉬움, 5 매우 어려움)와 사용자 효과(1~5 정수, 높을수록 좋음)로 채점한다. 점수마다 근거 인용을 source_quote에 그대로 적는다. 근거가 없으면 점수 칸에 '자료 부족'을 쓴다. 합계는 (6 - 구현 난이도) + 사용자 효과로 계산하고, 자료 부족이 있는 안은 합계 대신 '비교 불가'로 표시한다. 문제와 연결되지 않는 아이디어는 넣지 않는다.",
+            "completion_criteria": [
+              "정의된 문제마다 해결 아이디어가 여러 개 있다.",
+              "모든 아이디어가 구implementation_difficulty와 user_effect로 채점되어 있다. 근거가 없는 칸은 '자료 부족'이다.",
+              "합계가 (6 - 구현 난이도) + 사용자 효과로 계산되어 있거나 '비교 불가'로 표시되어 있다.",
+              "점수마다 source_quote 근거가 있다."
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "double-diamond@0.1",
+              "location": "develop",
+              "reason": "Double Diamond의 Develop 단계를 사용해 사용자 기준으로 아이디어를 비교하고 근거 없는 점수를 자료 부족으로 표시하도록 조정했다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "해결 아이디어는 구현 난이도와 사용자 효과로 비교",
+              "해결 아이디어를 비교해 하나를 제안하는 절차를 만든다"
+            ]
+          }
+        },
+        {
+          "id": "deliver",
+          "type": "work_step",
+          "name": "해결안 제안서 작성",
+          "input_ports": [
+            {
+              "name": "comparison_table",
+              "type": "table",
+              "description": "문제별 해결 아이디어와 구현 난이도, 사용자 효과, 합계, 근거 인용을 담은 비교표.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "problem",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "idea",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "implementation_difficulty",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "user_effect",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "total",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "problem_definitions",
+              "type": "table",
+              "description": "핵심 문제 후보 1~3개와 선정 여부, 근거 사실, 선정 이유.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "problem",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "evidence_facts",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "selected",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "reason",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "proposal",
+              "type": "text",
+              "description": "문제 정의, 해결안, 기대 효과, 검증 방법, 불확실성을 담은 Markdown 제안서 초안.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "비교표에서 고른 해결안 하나를 문제 정의와 연결해 제안서로 정리한다.",
+            "instructions": "비교표에서 합계가 가장 높은 안을 기본 후보로 삼되, 비교 불가 항목이 있으면 그 사실을 밝힌다. 문제 정의 → 해결안 → 기대 효과 → 검증 방법 순서로 Markdown 제안서를 작성한다. 각 주장에 앞 단계의 근거(문제 정의 근거 사실, 비교표 인용)를 연결한다. 마지막에 남은 불확실성과 다음에 확인할 것을 적는다. 외부 자료를 추가로 찾지 않는다.",
+            "completion_criteria": [
+              "문제 정의, 해결안, 기대 효과, 검증 방법, 불확실성 항목이 모두 있다.",
+              "해결안이 비교표와 문제 정의에 연결되어 있다.",
+              "비교 불가 또는 자료 부족 항목이 있다면 제안서에 명시되어 있다.",
+              "결과가 Markdown 형식이다."
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "double-diamond@0.1",
+              "location": "deliver",
+              "reason": "Double Diamond의 Deliver 단계를 사용해 문제 정의부터 검증 방법까지 근거를 연결한 제안서로 정리하도록 조정했다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "해결 아이디어를 비교해 하나를 제안하는 절차를 만든다"
+            ]
+          }
+        },
+        {
+          "id": "review",
+          "type": "work_step",
+          "name": "최종 검토",
+          "input_ports": [
+            {
+              "name": "draft_proposal",
+              "type": "text",
+              "description": "문제 정의, 해결안, 기대 효과, 검증 방법, 불확실성을 담은 Markdown 제안서 초안.",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "app_reviews",
+              "type": "text",
+              "description": "캡스톤 앱의 앱 리뷰 원문 또는 요약 텍스트. 실행 전에 사용자가 제공해야 한다.",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "survey_results",
+              "type": "text",
+              "description": "캡스톤 앱 사용자 설문 결과 원문 또는 요약 텍스트. 실행 전에 사용자가 제공해야 한다.",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "problem_definitions",
+              "type": "table",
+              "description": "핵심 문제 후보 1~3개와 선정 여부, 근거 사실, 선정 이유.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "problem",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "evidence_facts",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "selected",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "reason",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "comparison_table",
+              "type": "table",
+              "description": "문제별 해결 아이디어와 구현 난이도, 사용자 효과, 합계, 근거 인용을 담은 비교표.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "problem",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "idea",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "implementation_difficulty",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "user_effect",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "total",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "reviewed_report",
+              "type": "text",
+              "description": "검토와 수정을 거친 최종 Markdown 보고서 전체. 미해결 문제 항목을 포함한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "최종 제안서가 원자료, 문제 정의, 비교표와 맞는지 검토하고 고친다.",
+            "instructions": "제안서를 원본 앱 리뷰, 원본 설문 결과, 문제 정의, 비교표와 대조한다. 근거 없는 사실, 정의한 문제와 어긋난 해결안, 사용자 기준(구현 난이도와 사용자 효과 비교) 누락을 찾아 고친다. 합계 계산과 자료 부족 표시가 비교표와 일치하는지 확인한다. 고칠 수 없는 문제는 결과물 끝에 '미해결 문제'로 남긴다. 검토된 전체 보고서를 Markdown으로 출력한다.",
+            "completion_criteria": [
+              "제안서의 주장이 원본 리뷰·설문 또는 문제 정의와 대조되어 근거 없는 사실이 없다.",
+              "해결안이 정의한 문제와 연결되어 있다.",
+              "구현 난이도와 사용자 효과 비교 기준이 누락되지 않았다.",
+              "합계와 자료 부족 표시가 비교표와 일치한다.",
+              "검토된 전체 보고서가 Markdown으로 포함되고, 미해결 문제 항목이 있다."
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "double-diamond@0.1",
+              "location": "review",
+              "reason": "Double Diamond의 검토 단계를 사용해 원자료, 문제 정의, 비교표와 대조하는 최종 검토로 조정했다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "앱 리뷰 원문 또는 요약 텍스트가 최종 대조에 필요하다.",
+                "input_port": "app_reviews"
+              },
+              {
+                "kind": "input",
+                "description": "설문 결과 원문 또는 요약 텍스트가 최종 대조에 필요하다.",
+                "input_port": "survey_results"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "앱 리뷰와 설문 결과로 가장 큰 사용자 불편을 정의",
+              "해결 아이디어는 구현 난이도와 사용자 효과로 비교",
+              "해결 아이디어를 비교해 하나를 제안하는 절차를 만든다"
+            ]
+          }
+        },
+        {
+          "id": "output",
+          "type": "output",
+          "name": "최종 보고서",
+          "input_ports": [
+            {
+              "name": "final_report",
+              "type": "text",
+              "description": "검토와 수정을 거친 최종 Markdown 보고서 전체. 미해결 문제 항목을 포함한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "input",
+          "source_port": "app_reviews",
+          "target_node": "discover",
+          "target_port": "app_reviews"
+        },
+        {
+          "source_node": "input",
+          "source_port": "survey_results",
+          "target_node": "discover",
+          "target_port": "survey_results"
+        },
+        {
+          "source_node": "discover",
+          "source_port": "observed_facts",
+          "target_node": "define",
+          "target_port": "observed_facts"
+        },
+        {
+          "source_node": "define",
+          "source_port": "problem_definitions",
+          "target_node": "develop",
+          "target_port": "problem_definitions"
+        },
+        {
+          "source_node": "develop",
+          "source_port": "comparison_table",
+          "target_node": "deliver",
+          "target_port": "comparison_table"
+        },
+        {
+          "source_node": "define",
+          "source_port": "problem_definitions",
+          "target_node": "deliver",
+          "target_port": "problem_definitions"
+        },
+        {
+          "source_node": "deliver",
+          "source_port": "proposal",
+          "target_node": "review",
+          "target_port": "draft_proposal"
+        },
+        {
+          "source_node": "input",
+          "source_port": "app_reviews",
+          "target_node": "review",
+          "target_port": "app_reviews"
+        },
+        {
+          "source_node": "input",
+          "source_port": "survey_results",
+          "target_node": "review",
+          "target_port": "survey_results"
+        },
+        {
+          "source_node": "define",
+          "source_port": "problem_definitions",
+          "target_node": "review",
+          "target_port": "problem_definitions"
+        },
+        {
+          "source_node": "develop",
+          "source_port": "comparison_table",
+          "target_node": "review",
+          "target_port": "comparison_table"
+        },
+        {
+          "source_node": "review",
+          "source_port": "reviewed_report",
+          "target_node": "output",
+          "target_port": "final_report"
+        }
+      ]
+    }
+  }
+}

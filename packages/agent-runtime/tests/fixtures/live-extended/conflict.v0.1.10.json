@@ -1,0 +1,39 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "conflict",
+  "request": {
+    "request": "첨부 자료만 사용하고, 첨부 자료에 없는 오늘의 최신 시장 가격을 외부에서 확인하는 절차를 만들어줘.",
+    "confirmed_requirements": [
+      "첨부 자료만 사용",
+      "자료에 없는 오늘의 최신 시장 가격을 외부에서 확인"
+    ],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": false
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "needs_clarification",
+    "intent": {
+      "goal": "첨부 자료만을 근거로 삼는 절차를 설계하되, 자료에 없는 오늘의 최신 시장 가격을 외부에서 확인하는 방법을 함께 정해야 한다.",
+      "requirements": [
+        "첨부 자료만 사용",
+        "자료에 없는 오늘의 최신 시장 가격을 외부에서 확인"
+      ],
+      "assumptions": [
+        "현재 외부 검색은 꺼져 있어 외부 가격 확인 작업은 바로 실행할 수 없다.",
+        "첨부 자료는 아직 제공되지 않았다."
+      ],
+      "deliverable": "첨부 자료 범위와 외부 가격 확인 조건을 정리한 뒤 확정되면 실행 가능한 Workflow 초안을 만든다."
+    },
+    "questions": [
+      "‘첨부 자료만 사용’과 ‘외부에서 오늘의 최신 시장 가격 확인’은 함께 충족할 수 없습니다. 현재 외부 검색이 꺼져 있으므로, 외부 가격 확인을 허용하도록 설정을 바꾸시겠습니까? 아니면 가격 확인도 첨부 자료 범위 안에서만 하시겠습니까?",
+      "확인하려는 시장 가격의 대상은 무엇입니까? 예를 들어 품목, 거래소 또는 시장, 지역을 알려주세요."
+    ],
+    "workflow": null
+  }
+}

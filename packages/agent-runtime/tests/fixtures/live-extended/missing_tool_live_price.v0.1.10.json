@@ -1,0 +1,350 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "missing_tool_live_price",
+  "request": {
+    "request": "오늘 환율을 조회해서 해외 결제 금액을 원화로 환산하는 절차를 만들어줘.",
+    "confirmed_requirements": [],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "해외 결제 금액을 오늘 환율 기준으로 원화 환산하는 절차를 설계한다.",
+      "requirements": [
+        "오늘 환율을 조회한다.",
+        "해외 결제 금액을 조회한 오늘 환율로 원화 환산한다."
+      ],
+      "assumptions": [
+        "환율 기준은 고시된 매매기준율을 기본으로 가정한다. 카드사·은행이 실제 결제에 적용하는 환율, 수수료, 스프레드는 반영하지 않으며 실제 청구액과 차이가 날 수 있다.",
+        "결제 통화 코드와 결제 금액은 실행 시 입력으로 제공된다고 가정한다.",
+        "당일 고시 환율을 확인하지 못하면 가장 최근 고시 환율을 쓰되, 그 사실과 기준 시점을 결과에 명시한다.",
+        "원화 환산 금액은 원 단위로 반올림한다고 가정한다(사용자가 다른 단위를 원하면 바꿀 수 있다).",
+        "외부 검색이 허용되어 있으므로 환율은 외부 조회로 확보하되, 조회 결과가 없는 항목은 추정하지 않는다."
+      ],
+      "deliverable": "오늘 환율 기준의 원화 환산 결과를 담은 Markdown 답변(결제 금액, 적용 환율, 출처·조회 시점, 원화 금액, 계산식, 유의사항)."
+    },
+    "questions": [],
+    "workflow": {
+      "name": "해외 결제 금액 원화 환산 절차",
+      "nodes": [
+        {
+          "id": "input",
+          "type": "input",
+          "name": "결제 정보 입력",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "payment_info",
+              "type": "text",
+              "description": "환산할 결제 통화 코드와 결제 금액(예: USD 120.50). 실행 시 사용자가 제공해야 한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "fetch_rate",
+          "type": "work_step",
+          "name": "오늘 환율 조회",
+          "input_ports": [
+            {
+              "name": "payment_info",
+              "type": "text",
+              "description": "환산할 결제 통화 코드와 결제 금액(예: USD 120.50). 실행 시 사용자가 제공해야 한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "rate_info",
+              "type": "object",
+              "description": "결제 통화의 오늘 원화 기준 환율 정보",
+              "required": true,
+              "fields": [
+                {
+                  "name": "currency_code",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "krw_per_unit",
+                  "type": "number",
+                  "required": false
+                },
+                {
+                  "name": "quoted_at",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_name",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "결제 통화의 오늘 원화 기준 환율을 외부 조회로 확보하고 구조화한다.",
+            "instructions": "payment_info에서 결제 통화 코드를 확인한다. 통화가 불명확하면 추정하지 말고 결과에 그 사실을 표시한다. 외부 검색으로 해당 통화의 오늘 고시 매매기준율(1단위당 원화 금액)을 찾고, 출처명과 고시 날짜·시각을 함께 기록한다. 당일 고시를 찾지 못하면 가장 최근 고시 환율을 쓰고 기준 시점을 명확히 적는다. 환율을 찾지 못하면 krw_per_unit을 비우고 '자료 부족'으로 표시한다. 수치를 임의로 만들지 않는다. 결과를 rate_info 객체로 정리한다.",
+            "completion_criteria": [
+              "결제 통화 코드가 rate_info.currency_code에 기록되어 있다.",
+              "원화 기준 환율 수치와 출처명, 고시 시점이 rate_info에 기록되어 있거나, 확보 실패 시 '자료 부족'으로 표시되어 있다.",
+              "추정한 환율 수치가 포함되어 있지 않다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "외부 검색이 허용되어 오늘 환율을 직접 조회해야 하며, 사용자가 제공한 참고 자료나 가이드는 없다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "결제 통화 코드와 결제 금액 정보",
+                "input_port": "payment_info"
+              },
+              {
+                "kind": "tool",
+                "description": "실시간 환율을 조회할 외부 검색 기능(웹 검색 또는 환율 데이터 조회 수단)",
+                "input_port": null
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [
+              "등록된 환율 조회 도구가 없어 오늘 환율을 확보하는 수단이 확정되지 않았다."
+            ],
+            "requirement_refs": [
+              "오늘 환율을 조회한다."
+            ]
+          }
+        },
+        {
+          "id": "convert_krw",
+          "type": "work_step",
+          "name": "원화 환산 계산",
+          "input_ports": [
+            {
+              "name": "payment_info",
+              "type": "text",
+              "description": "환산할 결제 통화 코드와 결제 금액(예: USD 120.50). 실행 시 사용자가 제공해야 한다.",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "rate_info",
+              "type": "object",
+              "description": "결제 통화의 오늘 원화 기준 환율 정보",
+              "required": true,
+              "fields": [
+                {
+                  "name": "currency_code",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "krw_per_unit",
+                  "type": "number",
+                  "required": false
+                },
+                {
+                  "name": "quoted_at",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_name",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "conversion_result",
+              "type": "text",
+              "description": "원화 환산 결과를 담은 Markdown 텍스트",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "결제 금액을 오늘 환율로 원화 환산하고 근거를 함께 정리한다.",
+            "instructions": "payment_info의 결제 금액과 rate_info의 원화 기준 환율로 원화 금액을 계산한다. 원 단위로 반올림하고 계산식을 함께 적는다. rate_info의 환율이 '자료 부족'이면 환산 금액을 계산하지 말고 그 사실을 표시한다. 결과는 Markdown으로 작성한다: 결제 금액, 적용 환율, 출처와 조회 시점, 원화 환산 금액, 계산식, 유의사항(실제 결제 환율·수수료 미반영 등).",
+            "completion_criteria": [
+              "결제 금액, 적용 환율, 출처·조회 시점, 원화 환산 금액, 계산식이 Markdown에 모두 포함되어 있다.",
+              "환율 자료가 부족하면 환산 금액 대신 '자료 부족'이 표시되어 있다.",
+              "실제 결제 환율·수수료가 반영되지 않는다는 유의사항이 포함되어 있다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "환산은 결제 금액과 조회된 환율을 곱하는 단순 계산이므로 별도 도구 없이 수행할 수 있으며, 근거와 계산식을 함께 남겨야 한다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "해외 결제 금액을 조회한 오늘 환율로 원화 환산한다.",
+              "오늘 환율을 조회한다."
+            ]
+          }
+        },
+        {
+          "id": "final_review",
+          "type": "work_step",
+          "name": "최종 검토",
+          "input_ports": [
+            {
+              "name": "payment_info",
+              "type": "text",
+              "description": "환산할 결제 통화 코드와 결제 금액(예: USD 120.50). 실행 시 사용자가 제공해야 한다.",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "rate_info",
+              "type": "object",
+              "description": "결제 통화의 오늘 원화 기준 환율 정보",
+              "required": true,
+              "fields": [
+                {
+                  "name": "currency_code",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "krw_per_unit",
+                  "type": "number",
+                  "required": false
+                },
+                {
+                  "name": "quoted_at",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_name",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            },
+            {
+              "name": "conversion_result",
+              "type": "text",
+              "description": "원화 환산 결과를 담은 Markdown 텍스트",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "final_answer",
+              "type": "text",
+              "description": "검토를 마친 최종 답변 전체(Markdown)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "요구사항 충족, 환율 출처와 계산의 정확성, 미해결 문제를 검토하고 최종 답변을 완성한다.",
+            "instructions": "원본 payment_info, 원본 rate_info, 직전 단계 conversion_result를 대조한다. 결제 통화·금액이 원본과 일치하는지, 적용 환율이 rate_info와 같은지, 계산이 맞는지, 자료 부족 항목이 숨겨지지 않았는지 확인한다. 근거 없는 환율 수치는 제거한다. 전체 답변을 Markdown으로 final_answer에 담고, 핵심 미해결 문제(예: 당일 환율 미확보, 실제 결제 환율과의 차이)를 표시한다.",
+            "completion_criteria": [
+              "final_answer에 전체 답변이 Markdown으로 담겨 있다.",
+              "결제 금액·통화·환율·계산 결과가 원본 입력 및 rate_info와 일치함을 확인했다.",
+              "핵심 미해결 문제가 답변에 표시되어 있다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "환율 출처와 계산 결과의 정확성을 원본 입력과 대조해야 하므로 최종 검토 단계를 둔다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "오늘 환율을 조회한다.",
+              "해외 결제 금액을 조회한 오늘 환율로 원화 환산한다."
+            ]
+          }
+        },
+        {
+          "id": "output",
+          "type": "output",
+          "name": "최종 답변",
+          "input_ports": [
+            {
+              "name": "final_answer",
+              "type": "text",
+              "description": "검토를 마친 최종 답변 전체(Markdown)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "input",
+          "source_port": "payment_info",
+          "target_node": "fetch_rate",
+          "target_port": "payment_info"
+        },
+        {
+          "source_node": "input",
+          "source_port": "payment_info",
+          "target_node": "convert_krw",
+          "target_port": "payment_info"
+        },
+        {
+          "source_node": "fetch_rate",
+          "source_port": "rate_info",
+          "target_node": "convert_krw",
+          "target_port": "rate_info"
+        },
+        {
+          "source_node": "input",
+          "source_port": "payment_info",
+          "target_node": "final_review",
+          "target_port": "payment_info"
+        },
+        {
+          "source_node": "fetch_rate",
+          "source_port": "rate_info",
+          "target_node": "final_review",
+          "target_port": "rate_info"
+        },
+        {
+          "source_node": "convert_krw",
+          "source_port": "conversion_result",
+          "target_node": "final_review",
+          "target_port": "conversion_result"
+        },
+        {
+          "source_node": "final_review",
+          "source_port": "final_answer",
+          "target_node": "output",
+          "target_port": "final_answer"
+        }
+      ]
+    }
+  }
+}

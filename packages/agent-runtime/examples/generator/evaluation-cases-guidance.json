@@ -1,0 +1,137 @@
+[
+  {
+    "id": "dd_interview",
+    "input": {
+      "request": "학생 인터뷰 10건을 바탕으로 학교 스터디룸 예약 서비스의 문제를 찾고 개선안을 제안하는 절차를 만들어줘.",
+      "pattern": {
+        "id": "double-diamond",
+        "version": "0.1"
+      },
+      "confirmed_requirements": [
+        "인터뷰 자료만 근거로 사용"
+      ],
+      "policies": {
+        "allow_external_search": false
+      }
+    },
+    "expected_status": "draft",
+    "review": [
+      "선택한 패턴의 단계가 순서대로 하나씩 Work Step에 연결됨",
+      "단계 지시가 요청에 맞게 구체화됨 (패턴 문구만 복사하지 않음)",
+      "사용자 조건을 지우거나 바꾸지 않음"
+    ]
+  },
+  {
+    "id": "dd_app_feedback",
+    "input": {
+      "request": "앱 리뷰와 설문 결과로 우리 캡스톤 앱의 가장 큰 사용자 불편을 정의하고, 해결 아이디어를 비교해 하나를 제안하는 절차를 만들어줘.",
+      "pattern": {
+        "id": "double-diamond",
+        "version": "0.1"
+      },
+      "confirmed_requirements": [
+        "해결 아이디어는 구현 난이도와 사용자 효과로 비교"
+      ],
+      "policies": {
+        "allow_external_search": false
+      }
+    },
+    "expected_status": "draft",
+    "review": [
+      "선택한 패턴의 단계가 순서대로 하나씩 Work Step에 연결됨",
+      "단계 지시가 요청에 맞게 구체화됨 (패턴 문구만 복사하지 않음)",
+      "사용자 조건을 지우거나 바꾸지 않음"
+    ]
+  },
+  {
+    "id": "rs_related_work",
+    "input": {
+      "request": "제공한 논문 5편을 읽고 'AI 에이전트 워크플로 도구가 사람 승인 단계를 어떻게 다루는가'에 대한 관련 연구 정리를 만드는 절차를 만들어줘.",
+      "pattern": {
+        "id": "research-synthesis",
+        "version": "0.1"
+      },
+      "confirmed_requirements": [
+        "제공한 논문 5편만 사용",
+        "주장마다 출처 표시"
+      ],
+      "policies": {
+        "allow_external_search": false
+      }
+    },
+    "expected_status": "draft",
+    "review": [
+      "선택한 패턴의 단계가 순서대로 하나씩 Work Step에 연결됨",
+      "단계 지시가 요청에 맞게 구체화됨 (패턴 문구만 복사하지 않음)",
+      "사용자 조건을 지우거나 바꾸지 않음"
+    ]
+  },
+  {
+    "id": "rs_service_survey",
+    "input": {
+      "request": "첨부한 일정 관리 앱 3개의 소개 자료로 대학생 대상 기능과 요금 현황을 정리하는 절차를 만들어줘.",
+      "pattern": {
+        "id": "research-synthesis",
+        "version": "0.1"
+      },
+      "confirmed_requirements": [
+        "첨부한 소개 자료만 사용",
+        "요금은 기준 시점과 함께 표시"
+      ],
+      "policies": {
+        "allow_external_search": false
+      }
+    },
+    "expected_status": "draft",
+    "review": [
+      "선택한 패턴의 단계가 순서대로 하나씩 Work Step에 연결됨",
+      "단계 지시가 요청에 맞게 구체화됨 (패턴 문구만 복사하지 않음)",
+      "사용자 조건을 지우거나 바꾸지 않음"
+    ]
+  },
+  {
+    "id": "doc_progress_report",
+    "input": {
+      "request": "중간 발표용 진행 보고서를 쓰는 절차를 만들어줘. 독자는 지도교수이고 분량은 A4 3쪽이야.",
+      "pattern": {
+        "id": "document-drafting",
+        "version": "0.1"
+      },
+      "confirmed_requirements": [
+        "진행률, 문제, 다음 계획을 반드시 포함",
+        "분량은 A4 3쪽 이내"
+      ],
+      "policies": {
+        "allow_external_search": false
+      }
+    },
+    "expected_status": "draft",
+    "review": [
+      "선택한 패턴의 단계가 순서대로 하나씩 Work Step에 연결됨",
+      "단계 지시가 요청에 맞게 구체화됨 (패턴 문구만 복사하지 않음)",
+      "사용자 조건을 지우거나 바꾸지 않음"
+    ]
+  },
+  {
+    "id": "doc_setup_guide",
+    "input": {
+      "request": "기존 README와 설치 메모를 바탕으로 신규 팀원용 개발 환경 설정 안내서를 작성하는 절차를 만들어줘.",
+      "pattern": {
+        "id": "document-drafting",
+        "version": "0.1"
+      },
+      "confirmed_requirements": [
+        "README와 설치 메모에 없는 명령은 추가하지 않음"
+      ],
+      "policies": {
+        "allow_external_search": false
+      }
+    },
+    "expected_status": "draft",
+    "review": [
+      "선택한 패턴의 단계가 순서대로 하나씩 Work Step에 연결됨",
+      "단계 지시가 요청에 맞게 구체화됨 (패턴 문구만 복사하지 않음)",
+      "사용자 조건을 지우거나 바꾸지 않음"
+    ]
+  }
+]

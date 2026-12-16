@@ -1,0 +1,36 @@
+{
+  "id": "decision-tradeoffs",
+  "version": "2",
+  "kind": "provided",
+  "reference": {
+    "title": "Atlassian Team Playbook, DACI Decision-Making Framework",
+    "url": "https://www.atlassian.com/team-playbook/plays/daci"
+  },
+  "source": "Atlassian Team Playbook의 DACI 플레이에서 결정 문서 항목(Background, Relevant data, Decision factors, Options considered, Action items)을 AI 작업 단계로 옮긴 팀 검토 전 초안. 역할 지정(Driver, Approver, Contributors, Informed)과 최종 결정(Outcome)은 사람이 한다.",
+  "appliesTo": [
+    "비교할 대안이 이미 정해져 있고 그중 하나를 고르거나 추천해야 할 때",
+    "도구·기술·기획안 선택처럼 결정 요인(기준)으로 대안을 견주는 요청"
+  ],
+  "stages": [
+    {
+      "location": "background",
+      "kind": "work",
+      "content": "결정할 질문을 한 문장으로 쓰고 배경과 관련 자료(Background, Relevant data)를 정리한다. 사용자가 준 기준을 결정 요인(Decision factors)으로 그대로 옮기고, 기준이 없으면 가정한 기준이라고 밝힌다. 비교할 대안 목록과 자료가 없는 부분을 적는다."
+    },
+    {
+      "location": "options",
+      "kind": "work",
+      "content": "대안마다 설명, 장점, 단점, 필요한 자원·비용(Options considered)을 같은 결정 요인으로 표에 정리한다. 각 판단에 자료 인용을 붙이고, 근거가 없는 칸은 '자료 부족'으로 둔다."
+    },
+    {
+      "location": "recommendation",
+      "kind": "work",
+      "content": "비교표를 근거로 추천안과 이유, 한계를 쓴다. 최종 결정은 사용자(Approver)가 하므로 결정을 대신 확정하지 않는다. 결정 전에 확인할 질문과 할 일(Action items)을 나열한다. 근거가 부족하면 추천을 유보한다."
+    },
+    {
+      "location": "review",
+      "kind": "final_review",
+      "content": "추천을 원자료와 비교표에 대조해 결정 요인 누락, 근거 없는 판단, 대안 간 불공정한 비교를 고친다. 고칠 수 없는 문제는 끝에 '미해결 문제'로 남긴다."
+    }
+  ]
+}

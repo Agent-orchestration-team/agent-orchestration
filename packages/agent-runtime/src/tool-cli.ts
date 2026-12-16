@@ -11,7 +11,7 @@ try {
   const result = await runToolLoop(session);
   console.error(`[${result.status}] 모델 호출 ${result.modelTurns}회 / 도구 처리 ${result.tools.length}회`);
   if (result.status === 'Completed') console.log(result.text);
-  else { console.error(result.error); process.exitCode = 1; }
+  else { console.error(result.status === 'Failed' ? result.error : '도구 승인이 필요합니다.'); process.exitCode = 1; }
 } catch (e) {
   console.error(e instanceof AgentError ? e.message : '내부 오류가 발생했습니다.'); process.exitCode = 1;
 }

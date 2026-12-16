@@ -1,0 +1,10 @@
+{
+  "stepId": "compare",
+  "execution": "Model",
+  "prompt": "두 시험 기록의 확정 처리 시간을 비교해 어느 쪽이 몇 분 빠른지 summary에 작성하세요.",
+  "inputs": [
+    {"port":"trial_a","source":{"node":"input","port":"first"},"type":"text","value":"A안 확정 처리 시간은 12분이다."},
+    {"port":"trial_b","source":{"node":"input","port":"second"},"type":"file","value":{"artifactId":"trial-b","excerpt":"📋 시험 기록\r\nB안 확정 처리 시간은 18분이다."}}
+  ],
+  "outputs": [{"name":"summary","type":"text"}]
+}

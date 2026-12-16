@@ -1,6 +1,6 @@
 {
   "name": "agent-runtime",
-  "version": "0.32.0",
+  "version": "0.58.44",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,7 +9,7 @@
   "scripts": {
     "chat": "node --env-file-if-exists=.env --import tsx src/cli.ts",
     "check": "tsc --noEmit",
-    "test": "node --import tsx --test --test-concurrency=1 tests/providers.test.ts tests/agents.test.ts tests/tools.test.ts tests/workflow.test.ts tests/persistence.test.ts tests/rerun.test.ts tests/artifacts.test.ts tests/workflow-tools.test.ts tests/ipc.test.ts tests/ipc-recovery.test.ts tests/approval.test.ts tests/cancellation.test.ts tests/timeout.test.ts tests/generator.test.ts tests/factchat.test.ts tests/execution.test.ts tests/execution-files.test.ts tests/execution-schema.test.ts tests/execution-store.test.ts tests/execution-resume.test.ts tests/execution-revise.test.ts tests/evaluation.test.ts tests/execution-readiness.test.ts tests/evaluation-compare.test.ts tests/execution-prepare.test.ts tests/generator-preview.test.ts tests/generator-revise.test.ts tests/generator-revision-report.test.ts tests/task.test.ts tests/desktop.test.ts tests/desktop-cli.test.ts",
+    "test": "node --import tsx --test --test-concurrency=1 tests/providers.test.ts tests/agents.test.ts tests/tools.test.ts tests/workflow.test.ts tests/persistence.test.ts tests/rerun.test.ts tests/artifacts.test.ts tests/workflow-tools.test.ts tests/ipc.test.ts tests/ipc-recovery.test.ts tests/approval.test.ts tests/cancellation.test.ts tests/timeout.test.ts tests/generator.test.ts tests/factchat.test.ts tests/execution.test.ts tests/execution-files.test.ts tests/execution-schema.test.ts tests/execution-store.test.ts tests/execution-resume.test.ts tests/execution-revise.test.ts tests/evaluation.test.ts tests/execution-readiness.test.ts tests/evaluation-compare.test.ts tests/execution-prepare.test.ts tests/generator-preview.test.ts tests/generator-revise.test.ts tests/generator-revision-report.test.ts tests/task.test.ts tests/pattern.test.ts tests/connected-work-step.test.ts tests/work-step-controls.test.ts tests/step-metadata.test.ts tests/step-attention.test.ts tests/proposal.test.ts tests/request.test.ts tests/memory.test.ts tests/live-fixtures.test.ts tests/live-repair.test.ts tests/quality.test.ts tests/cost.test.ts tests/guidance.test.ts tests/canonical.test.ts tests/live-parallel.test.ts tests/live-extended.test.ts tests/workflow-agent.test.ts tests/request-agent.test.ts tests/llm-reviewer.test.ts tests/workflow-agent-eval.test.ts tests/agent-config.test.ts tests/task-eval.test.ts tests/design-check.test.ts tests/model-select.test.ts tests/model-connect.test.ts tests/model-poc.test.ts tests/model-poc-select.test.ts tests/model-cost.test.ts tests/agent-resilience.test.ts tests/web-search.test.ts tests/context-limit.test.ts tests/search-probe.test.ts tests/direct-probe.test.ts tests/direct-keys.test.ts tests/credit.test.ts tests/hub.test.ts tests/hitl-resume.test.ts tests/excerpt-rerank.test.ts tests/desktop.test.ts tests/desktop-cli.test.ts",
     "agent": "node --env-file-if-exists=.env --import tsx src/agent-cli.ts",
     "doctor": "node --env-file-if-exists=.env --import tsx src/doctor.ts",
     "tools": "node --env-file-if-exists=.env --import tsx src/tool-cli.ts",
@@ -37,17 +37,39 @@
     "generate:assets": "node --import tsx scripts/generator-assets.ts",
     "test:generator": "node --import tsx --test tests/generator.test.ts tests/generator-preview.test.ts tests/generator-revise.test.ts tests/generator-revision-report.test.ts",
     "models": "node --env-file-if-exists=.env --import tsx src/models-cli.ts",
+    "poc:select": "node --env-file-if-exists=.env --import tsx src/workflow-agent/model-poc-select-cli.ts",
+    "probe:search": "node --env-file-if-exists=.env --import tsx src/workflow-agent/search-probe-cli.ts",
+    "probe:direct": "node --env-file-if-exists=.env --import tsx src/workflow-agent/direct-probe-cli.ts",
+    "poc:models": "node --env-file-if-exists=.env --import tsx src/workflow-agent/model-poc-cli.ts",
+    "models:check": "node --env-file-if-exists=.env --import tsx src/models-check.ts",
     "test:factchat": "node --import tsx --test tests/factchat.test.ts",
     "execute": "node --env-file-if-exists=.env --import tsx src/execution/cli.ts",
     "test:execution": "node --import tsx --test tests/execution.test.ts tests/execution-files.test.ts tests/execution-schema.test.ts tests/execution-store.test.ts tests/execution-resume.test.ts tests/execution-revise.test.ts tests/execution-readiness.test.ts tests/execution-prepare.test.ts",
     "evaluate:generation": "node --env-file-if-exists=.env --import tsx src/evaluation/cli.ts",
-    "test:evaluation": "node --import tsx --test tests/evaluation.test.ts tests/evaluation-compare.test.ts",
+    "test:evaluation": "node --import tsx --test tests/evaluation.test.ts tests/evaluation-compare.test.ts tests/pattern.test.ts",
     "compare:generation": "node --env-file-if-exists=.env --import tsx src/evaluation/compare-cli.ts",
     "prepare:execution": "node --env-file-if-exists=.env --import tsx src/execution/prepare-cli.ts",
     "preview:generation": "node --env-file-if-exists=.env --import tsx src/generator/preview-cli.ts",
     "task": "node --env-file-if-exists=.env --import tsx src/task/cli.ts",
     "test:task": "node --import tsx --test tests/task.test.ts",
-    "desktop": "node --env-file-if-exists=.env --import tsx src/task/desktop-cli.ts"
+    "evaluate:pattern": "node --env-file-if-exists=.env --import tsx src/evaluation/pattern-cli.ts",
+    "evaluate:work-step": "node --env-file-if-exists=.env --import tsx agent-ai/src/evaluation/revision-cli.ts",
+    "workflow:from-plan": "node --import tsx src/workflow/proposal-cli.ts",
+    "workflow:canonical": "node --import tsx src/workflow/canonical-cli.ts",
+    "request": "node --env-file-if-exists=.env --import tsx src/workflow/request-cli.ts",
+    "request:demo": "node --import tsx src/workflow/request-cli.ts --demo",
+    "memory": "node --env-file-if-exists=.env --import tsx src/memory/cli.ts",
+    "test:fixtures": "node --import tsx --test tests/live-fixtures.test.ts tests/live-repair.test.ts tests/quality.test.ts",
+    "cost": "node --env-file-if-exists=.env --import tsx src/workflow/cost-cli.ts",
+    "guidance": "node --import tsx src/guidance/cli.ts",
+    "evaluate:injection": "node --env-file-if-exists=.env --import tsx agent-ai/src/evaluation/injection-cli.ts",
+    "workflow:agent": "node --env-file-if-exists=.env --import tsx src/workflow-agent/cli.ts",
+    "workflow:agent:demo": "node --import tsx src/workflow-agent/cli.ts --demo",
+    "evaluate:agent": "node --import tsx src/workflow-agent/eval-cli.ts",
+    "evaluate:tasks": "node --env-file-if-exists=.env --import tsx src/workflow-agent/task-eval-cli.ts",
+    "probe:repair": "node --env-file-if-exists=.env --import tsx src/workflow-agent/repair-probe-cli.ts",
+    "probe:review": "node --env-file-if-exists=.env --import tsx src/workflow-agent/review-probe-cli.ts",
+    "test:agent": "node --import tsx --test tests/workflow-agent.test.ts tests/request-agent.test.ts tests/llm-reviewer.test.ts tests/workflow-agent-eval.test.ts tests/agent-config.test.ts tests/task-eval.test.ts tests/design-check.test.ts tests/model-select.test.ts tests/model-connect.test.ts tests/model-poc.test.ts tests/model-poc-select.test.ts tests/model-cost.test.ts tests/agent-resilience.test.ts tests/web-search.test.ts tests/context-limit.test.ts tests/search-probe.test.ts tests/direct-probe.test.ts tests/direct-keys.test.ts tests/credit.test.ts tests/hub.test.ts tests/hitl-resume.test.ts tests/excerpt-rerank.test.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
@@ -56,6 +78,7 @@
   },
   "dependencies": {
     "@langchain/langgraph": "1.7.4",
+    "agent-ai-execution": "file:./agent-ai",
     "zod": "4.6.7"
   }
 }

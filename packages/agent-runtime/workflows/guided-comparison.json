@@ -1,0 +1,13 @@
+{
+  "schemaVersion":1,"id":"guided-decision","name":"측정 결과 정리와 비교",
+  "steps":[
+    {"id":"summarize","provider":"openai","workStep":{"execution":"Model","stream":true,
+      "prompt":"측정 원문에 있는 시간과 성공률을 정리하세요. 누락된 수치는 미측정으로 표시하세요.",
+      "bindings":[{"port":"notes","from":"goal"}],"outputs":[{"name":"summary","type":"text"}]}},
+    {"id":"compare","agent":"reviewer","provider":"openai","workStep":{"execution":"Auto",
+      "guidance":{"id":"decision-tradeoffs","version":"1","stage":"compare"},
+      "prompt":"두 안의 성공률이 모두 95% 이상이면 더 빠른 안을 추천하고, 성공률이 없으면 판단을 유보하세요. 요약의 수치를 원문과 대조하세요.",
+      "bindings":[{"port":"summary","from":"step","stepId":"summarize","outputPort":"summary"},{"port":"source","from":"goal"}],
+      "outputs":[{"name":"decision","type":"text"}]}}
+  ]
+}

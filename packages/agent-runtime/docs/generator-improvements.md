@@ -12,7 +12,7 @@
 
 PowerShell:
 ```powershell
-cd "C:\Users\usuk1\Desktop\학교\Agent Orchestration\dev\agent-runtime"
+cd "(agent-runtime 폴더 경로)"
 npm.cmd run check
 npm.cmd run generate -- --request "기획안 A·B·C를 개발 난이도, 사용자 가치, 차별성으로 비교하고 추천 보고서를 작성하는 절차를 만들어줘. 첨부 자료만 사용해." --no-search
 ```

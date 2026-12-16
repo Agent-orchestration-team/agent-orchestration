@@ -7,7 +7,7 @@
 ## 설치와 실행
 기존 agent-runtime 폴더에 배포 파일을 덮어쓰고 .env, node_modules를 유지합니다. 새 의존성은 없습니다. 신규 설치는 npm.cmd ci와 .env 설정이 필요합니다.
 ```powershell
-cd "C:\Users\usuk1\Desktop\학교\캡스톤\Dev\Agent Orchestration\dev\agent-runtime"
+cd "(agent-runtime 폴더 경로)"
 npm.cmd run execute -- --record examples/execution/record.json --input-files examples/execution/files.json --max-revisions 2
 ```
 실행 초기에 기록 경로가 표시되고 각 AI 호출에 작업 이름, ID, 수정 회차가 표시됩니다.

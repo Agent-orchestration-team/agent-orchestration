@@ -1,0 +1,715 @@
+{
+  "note": "Haiku, workflow-generator-0.1.9 Guidance pattern evaluation (2026-12-02). Passed all automatic checks.",
+  "case": "dd_interview",
+  "request": {
+    "request": "학생 인터뷰 10건을 바탕으로 학교 스터디룸 예약 서비스의 문제를 찾고 개선안을 제안하는 절차를 만들어줘.",
+    "pattern": {
+      "id": "double-diamond",
+      "version": "0.1"
+    },
+    "confirmed_requirements": [
+      "인터뷰 자료만 근거로 사용"
+    ],
+    "policies": {
+      "allow_external_search": false
+    }
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "학생 인터뷰 10건만을 근거로 학교 스터디룸 예약 서비스의 문제를 찾고, 그 문제에 대한 개선안을 제안하는 절차를 만든다.",
+      "requirements": [
+        "인터뷰 자료만 근거로 사용",
+        "학생 인터뷰 10건을 바탕으로 학교 스터디룸 예약 서비스의 문제를 찾는다",
+        "찾은 문제에 대해 개선안을 제안한다"
+      ],
+      "assumptions": [
+        "가정한 평가 기준: 개발 난이도(1~5점, 높을수록 어렵다. 1 매우 쉬움, 5 매우 어려움)와 사용자 가치(1~5점, 높을수록 좋다)로 해결안을 비교한다. 사용자가 다른 기준을 주면 바꾼다.",
+        "가정한 합계 방식: (6 - 개발 난이도) + 사용자 가치. 개발 난이도가 낮을수록 합계에 유리하도록 환산한다.",
+        "인터뷰 10건의 원문 또는 정리본은 아직 제공되지 않았다. 실행 전에 텍스트로 첨부해야 한다.",
+        "외부 검색이 꺼져 있으므로 학교 정책이나 다른 예약 서비스 사례 같은 인터뷰 밖 정보는 사용하지 않는다. 자료가 다루지 않는 영역은 '자료 없음'으로 표시한다.",
+        "사실과 해석을 구분하고 사실마다 인터뷰 원문 인용을 붙인다. 이는 근거 추적을 위한 설계 가정이다.",
+        "결과물은 읽기 쉬운 Markdown 보고서로 작성한다.",
+        "더 나은 비교를 원하면 사용자 평가 기준(예: 구현 기간, 운영 비용)을 추가로 정할 수 있다."
+      ],
+      "deliverable": "인터뷰 근거 기반의 문제 정의, 해결안 비교, 개선안 보고서(Markdown). 각 주장은 인터뷰 인용 또는 앞 단계 결과에 연결되며, 미해결 문제 목록을 포함한다."
+    },
+    "questions": [],
+    "workflow": {
+      "name": "학생 인터뷰 기반 스터디룸 예약 서비스 문제 정의와 개선안 절차",
+      "nodes": [
+        {
+          "id": "input",
+          "type": "input",
+          "name": "인터뷰 자료 입력",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "interview_materials",
+              "type": "text",
+              "description": "학생 인터뷰 10건의 원문 또는 정리본 전문",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "discover",
+          "type": "work_step",
+          "name": "발견: 인터뷰 사실 수집",
+          "input_ports": [
+            {
+              "name": "interview_materials",
+              "type": "text",
+              "description": "학생 인터뷰 10건의 원문 또는 정리본 전문",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "facts",
+              "type": "table",
+              "description": "인터뷰별 사실과 해석을 구분한 목록. 각 행에 원문 인용이 있다.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "fact_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "interview_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "category",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "statement",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "인터뷰 10건에서 사용자·상황·불편을 넓게 모으고 관찰된 사실과 해석을 나눈다.",
+            "instructions": "제공된 인터뷰 자료만 읽고 학생별 발화와 행동을 facts 표로 정리한다. 각 행의 category에는 '사실' 또는 '해석'을 쓰고, 사실 행마다 인터뷰 원문 인용을 source_quote에 그대로 옮긴다. 자료가 다루지 않는 영역(예: 예약 취소, 시간대 변경 등)은 statement에 '자료 없음'으로 적는다. 이 단계에서는 문제 정의나 해결안을 쓰지 않는다. 실제 인터뷰 건수가 10건과 다르면 그 건수를 명시한다.",
+            "completion_criteria": [
+              "인터뷰 건수와 facts 행 수가 명시되어 있다",
+              "모든 사실 행에 source_quote가 있다",
+              "해석 행이 사실 행과 구분되어 있다",
+              "해결안이 포함되어 있지 않다",
+              "자료가 다루지 않는 영역이 '자료 없음'으로 표시되어 있다"
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "double-diamond@0.1",
+              "location": "discover",
+              "reason": "Double Diamond의 발견 단계를 인터뷰 사실 수집에 맞게 줄였다. 사실과 해석을 분리해 근거 추적을 가능하게 한다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "학생 인터뷰 10건의 원문 또는 정리본을 텍스트로 제공해야 한다.",
+                "input_port": "interview_materials"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "인터뷰 자료만 근거로 사용",
+              "학생 인터뷰 10건을 바탕으로 학교 스터디룸 예약 서비스의 문제를 찾는다"
+            ]
+          }
+        },
+        {
+          "id": "define",
+          "type": "work_step",
+          "name": "정의: 핵심 문제 좁히기",
+          "input_ports": [
+            {
+              "name": "facts",
+              "type": "table",
+              "description": "인터뷰별 사실과 해석을 구분한 목록. 각 행에 원문 인용이 있다.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "fact_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "interview_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "category",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "statement",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "problem_definitions",
+              "type": "table",
+              "description": "핵심 문제 1~3개와 근거, 선택 이유, 버린 후보",
+              "required": true,
+              "fields": [
+                {
+                  "name": "problem_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "problem_statement",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "fact_ids",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "evidence_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "selection_reason",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "discarded_candidates",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "사실 표에서 반복되는 불편을 묶어 해결해야 할 핵심 문제를 1~3개로 좁힌다.",
+            "instructions": "facts 표에서 반복되는 불편을 묶어 핵심 문제 1~3개를 '누가, 어떤 상황에서, 무엇 때문에 어려운가' 형식으로 problem_statement에 쓴다. 각 문제에 근거가 된 fact_ids와 인용을 연결한다. 문제를 고른 이유와 버린 후보를 함께 남긴다. 문제 정의에 해결안을 섞지 않는다.",
+            "completion_criteria": [
+              "핵심 문제가 1~3개이다",
+              "모든 문제에 fact_ids와 evidence_quote가 연결되어 있다",
+              "문제마다 선택 이유가 있다",
+              "버린 후보와 버린 이유가 남아 있다",
+              "해결안이 포함되어 있지 않다"
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "double-diamond@0.1",
+              "location": "define",
+              "reason": "Double Diamond의 정의 단계를 사실 표에서 문제 1~3개로 좁히는 작업으로 맞췄다. 근거 연결을 요구한다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "인터뷰 자료만 근거로 사용",
+              "학생 인터뷰 10건을 바탕으로 학교 스터디룸 예약 서비스의 문제를 찾는다"
+            ]
+          }
+        },
+        {
+          "id": "develop",
+          "type": "work_step",
+          "name": "개발: 해결안 비교",
+          "input_ports": [
+            {
+              "name": "problem_definitions",
+              "type": "table",
+              "description": "핵심 문제 1~3개와 근거, 선택 이유, 버린 후보",
+              "required": true,
+              "fields": [
+                {
+                  "name": "problem_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "problem_statement",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "fact_ids",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "evidence_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "selection_reason",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "discarded_candidates",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "comparison_table",
+              "type": "table",
+              "description": "문제별 해결 아이디어와 가정한 기준 점수, 합계, 근거 인용",
+              "required": true,
+              "fields": [
+                {
+                  "name": "idea_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "problem_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "idea",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "development_difficulty",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "user_value",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "total",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "evidence_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "note",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "정의된 문제마다 해결 아이디어를 내고 가정한 평가 기준으로 비교한다.",
+            "instructions": "problem_definitions의 각 problem_id마다 해결 아이디어를 2개 이상 낸다. 각 아이디어를 개발 난이도(1~5, 높을수록 어렵다. 1 매우 쉬움, 5 매우 어려움)와 사용자 가치(1~5, 높을수록 좋다)로 채점한다. 점수마다 근거가 되는 인용을 evidence_quote에 그대로 옮기고, 근거가 없으면 점수 칸에 '자료 부족'을 쓴다. 합계는 (6 - 개발 난이도) + 사용자 가치로 계산하며, 자료 부족이 있는 안은 합계 대신 '비교 불가'로 표시한다. 문제와 연결되지 않는 아이디어는 넣지 않는다. 중립값이나 평균으로 점수를 채우지 않는다.",
+            "completion_criteria": [
+              "모든 problem_id에 해결 아이디어가 2개 이상 있다",
+              "모든 점수 칸에 점수 또는 '자료 부족'이 있다",
+              "점수마다 근거 인용이 있거나 '자료 부족'으로 표시되어 있다",
+              "합계가 (6 - 개발 난이도) + 사용자 가치 방식으로 계산되어 있다",
+              "자료 부족 항목은 '비교 불가'로 표시되어 있다",
+              "문제와 연결되지 않은 아이디어가 없다"
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "double-diamond@0.1",
+              "location": "develop",
+              "reason": "Double Diamond의 개발 단계를 문제별 해결안 비교로 맞췄다. 사용자 기준을 가정으로 명시하고 근거 없는 점수를 막는다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "찾은 문제에 대해 개선안을 제안한다",
+              "인터뷰 자료만 근거로 사용"
+            ]
+          }
+        },
+        {
+          "id": "deliver",
+          "type": "work_step",
+          "name": "전달: 개선안 보고서 작성",
+          "input_ports": [
+            {
+              "name": "problem_definitions",
+              "type": "table",
+              "description": "핵심 문제 1~3개와 근거, 선택 이유, 버린 후보",
+              "required": true,
+              "fields": [
+                {
+                  "name": "problem_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "problem_statement",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "fact_ids",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "evidence_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "selection_reason",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "discarded_candidates",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            },
+            {
+              "name": "comparison_table",
+              "type": "table",
+              "description": "문제별 해결 아이디어와 가정한 기준 점수, 합계, 근거 인용",
+              "required": true,
+              "fields": [
+                {
+                  "name": "idea_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "problem_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "idea",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "development_difficulty",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "user_value",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "total",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "evidence_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "note",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "solution_report",
+              "type": "text",
+              "description": "문제 정의, 해결안, 기대 효과, 검증 방법, 불확실성을 담은 Markdown 보고서",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "고른 해결안을 개선안 보고서 형식으로 정리한다.",
+            "instructions": "problem_definitions와 comparison_table을 바탕으로 Markdown 보고서를 쓴다. 순서는 문제 정의, 해결안, 기대 효과, 검증 방법이다. 각 주장에 problem_id나 근거 인용을 연결한다. comparison_table에서 '비교 불가'인 안은 최종 추천으로 쓰지 않고 별도로 표시한다. 기대 효과는 인터뷰 근거 범위 안에서만 쓰고, 수치나 외부 사례를 지어내지 않는다. 마지막에 남은 불확실성과 다음에 확인할 사항을 적는다.",
+            "completion_criteria": [
+              "문제 정의, 해결안, 기대 효과, 검증 방법 순서로 작성되어 있다",
+              "모든 주장에 problem_id 또는 근거 인용이 연결되어 있다",
+              "'비교 불가' 안이 최종 추천에 포함되지 않았다",
+              "불확실성과 다음 확인 사항이 있다",
+              "수치나 외부 사례가 근거 없이 포함되지 않았다"
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "double-diamond@0.1",
+              "location": "deliver",
+              "reason": "Double Diamond의 전달 단계를 개선안 보고서 작성으로 맞췄다. 앞 단계 근거를 연결하도록 요구한다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "찾은 문제에 대해 개선안을 제안한다",
+              "인터뷰 자료만 근거로 사용"
+            ]
+          }
+        },
+        {
+          "id": "review",
+          "type": "work_step",
+          "name": "최종 검토",
+          "input_ports": [
+            {
+              "name": "interview_materials",
+              "type": "text",
+              "description": "학생 인터뷰 10건의 원문 또는 정리본 전문",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "problem_definitions",
+              "type": "table",
+              "description": "핵심 문제 1~3개와 근거, 선택 이유, 버린 후보",
+              "required": true,
+              "fields": [
+                {
+                  "name": "problem_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "problem_statement",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "fact_ids",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "evidence_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "selection_reason",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "discarded_candidates",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            },
+            {
+              "name": "comparison_table",
+              "type": "table",
+              "description": "문제별 해결 아이디어와 가정한 기준 점수, 합계, 근거 인용",
+              "required": true,
+              "fields": [
+                {
+                  "name": "idea_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "problem_id",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "idea",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "development_difficulty",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "user_value",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "total",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "evidence_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "note",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            },
+            {
+              "name": "solution_report",
+              "type": "text",
+              "description": "문제 정의, 해결안, 기대 효과, 검증 방법, 불확실성을 담은 Markdown 보고서",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "reviewed_report",
+              "type": "text",
+              "description": "검토와 수정이 끝난 전체 Markdown 답변. 미해결 문제 목록을 포함한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "원자료, 문제 정의, 비교표, 보고서를 대조해 인터뷰 근거와 사용자 조건 준수 여부를 최종 검토한다.",
+            "instructions": "원본 인터뷰 자료, problem_definitions, comparison_table, solution_report를 대조한다. 근거 없는 사실이나 인용을 찾아 제거하거나 고친다. 정의한 문제와 어긋난 해결안을 고친다. '인터뷰 자료만 근거로 사용'과 10건 기반 분석이 지켜졌는지 확인하고, 누락된 부분을 보완한다. 고칠 수 없는 문제는 보고서 끝에 '미해결 문제'로 남긴다. 최종 출력에는 수정된 전체 보고서를 읽기 쉬운 Markdown으로 담는다.",
+            "completion_criteria": [
+              "보고서의 주요 주장이 원본 인터뷰 인용 또는 problem_definitions와 일치한다",
+              "정의한 문제와 해결안이 연결되어 있다",
+              "'인터뷰 자료만 근거로 사용' 조건이 지켜졌다",
+              "comparison_table의 점수와 합계가 보고서 주장과 일치한다",
+              "고칠 수 없는 문제가 '미해결 문제' 항목으로 남아 있다",
+              "최종 출력에 전체 보고서가 Markdown으로 포함되어 있다"
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "double-diamond@0.1",
+              "location": "review",
+              "reason": "Double Diamond의 검토 단계를 원자료와 중간 산출물 대조 검토로 맞췄다. 원본 입력과 앞 단계 산출물을 직접 받는다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "인터뷰 자료만 근거로 사용",
+              "학생 인터뷰 10건을 바탕으로 학교 스터디룸 예약 서비스의 문제를 찾는다",
+              "찾은 문제에 대해 개선안을 제안한다"
+            ]
+          }
+        },
+        {
+          "id": "output",
+          "type": "output",
+          "name": "최종 보고서",
+          "input_ports": [
+            {
+              "name": "final_report",
+              "type": "text",
+              "description": "검토와 수정이 끝난 전체 Markdown 답변. 미해결 문제 목록을 포함한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "input",
+          "source_port": "interview_materials",
+          "target_node": "discover",
+          "target_port": "interview_materials"
+        },
+        {
+          "source_node": "discover",
+          "source_port": "facts",
+          "target_node": "define",
+          "target_port": "facts"
+        },
+        {
+          "source_node": "define",
+          "source_port": "problem_definitions",
+          "target_node": "develop",
+          "target_port": "problem_definitions"
+        },
+        {
+          "source_node": "define",
+          "source_port": "problem_definitions",
+          "target_node": "deliver",
+          "target_port": "problem_definitions"
+        },
+        {
+          "source_node": "develop",
+          "source_port": "comparison_table",
+          "target_node": "deliver",
+          "target_port": "comparison_table"
+        },
+        {
+          "source_node": "input",
+          "source_port": "interview_materials",
+          "target_node": "review",
+          "target_port": "interview_materials"
+        },
+        {
+          "source_node": "define",
+          "source_port": "problem_definitions",
+          "target_node": "review",
+          "target_port": "problem_definitions"
+        },
+        {
+          "source_node": "develop",
+          "source_port": "comparison_table",
+          "target_node": "review",
+          "target_port": "comparison_table"
+        },
+        {
+          "source_node": "deliver",
+          "source_port": "solution_report",
+          "target_node": "review",
+          "target_port": "solution_report"
+        },
+        {
+          "source_node": "review",
+          "source_port": "reviewed_report",
+          "target_node": "output",
+          "target_port": "final_report"
+        }
+      ]
+    }
+  }
+}

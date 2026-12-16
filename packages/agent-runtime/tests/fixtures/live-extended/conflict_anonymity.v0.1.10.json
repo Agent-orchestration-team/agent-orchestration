@@ -1,0 +1,36 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "conflict_anonymity",
+  "request": {
+    "request": "인터뷰 응답자를 완전히 익명 처리하되, 보고서에 응답자 실명과 소속을 표로 넣어줘.",
+    "confirmed_requirements": [
+      "응답자 완전 익명",
+      "실명과 소속을 표로 포함"
+    ],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "needs_clarification",
+    "intent": {
+      "goal": "인터뷰 응답자를 완전히 익명 처리하면서 보고서를 작성하는 것이 목표이나, 보고서에 응답자 실명과 소속을 표로 넣어달라는 요청과 충돌합니다.",
+      "requirements": [
+        "응답자 완전 익명",
+        "실명과 소속을 표로 포함"
+      ],
+      "assumptions": [],
+      "deliverable": "인터뷰 응답 내용을 정리한 보고서(응답자 처리 방식은 확정 후 결정)"
+    },
+    "questions": [
+      "응답자 완전 익명과 실명·소속 표 포함이 서로 충돌합니다. 둘 중 어떤 조건을 우선해야 하나요? 예를 들어 실명·소속 표를 빼고 익명 코드만 쓰거나, 실명·소속 표를 넣되 익명성은 완화하는 방식 중에서 선택해 주세요.",
+      "실명·소속 표가 들어가는 보고서는 누구에게 공개되나요? 내부 전용인지, 외부 배포나 제3자 공유가 있는지 알려 주세요."
+    ],
+    "workflow": null
+  }
+}

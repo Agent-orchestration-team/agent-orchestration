@@ -1,0 +1,31 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "ambiguous_make_it_better",
+  "request": {
+    "request": "이거 좀 더 좋게 만들어줘.",
+    "confirmed_requirements": [],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "needs_clarification",
+    "intent": {
+      "goal": "사용자가 가리키는 대상을 더 좋게 개선하는 것. 다만 대상이 무엇인지 아직 특정되지 않았다.",
+      "requirements": [],
+      "assumptions": [],
+      "deliverable": "개선된 결과물. 형식과 대상은 아직 정해지지 않았다."
+    },
+    "questions": [
+      "무엇을 개선하면 될까요? 글, 문서, 코드, 기획안 등 대상 내용을 그대로 붙여넣어 주세요.",
+      "어떤 방향으로 좋게 만들기를 원하시나요? 예를 들어 문장 다듬기, 논리 보강, 구조 정리, 분량 줄이기, 전문성 높이기 등 중에서 알려주세요.",
+      "결과물은 어떤 형태로 받고 싶으신가요? 수정본 전체, 변경 요약과 수정본, 개선 포인트 목록 중 원하는 형태를 알려주세요."
+    ],
+    "workflow": null
+  }
+}

@@ -7,7 +7,7 @@
 ## 설치 및 실행
 기존 agent-runtime 폴더에 내용을 덮어쓰고 .env와 node_modules를 유지합니다. 새 의존성은 없습니다. 새 폴더라면 npm.cmd ci 후 .env를 준비합니다.
 ```powershell
-cd "C:\Users\usuk1\Desktop\학교\캡스톤\Dev\Agent Orchestration\dev\agent-runtime"
+cd "(agent-runtime 폴더 경로)"
 npm.cmd run execute -- --record examples/execution/record.json --input-files examples/execution/files.json --max-revisions 2
 ```
 별도 스위치 없이 구조화 출력을 요청합니다. API 사용량이 발생합니다. 모델이 스키마 형식을 지원하지 않으면 HTTP 오류로 중단하며 일반 텍스트 방식으로 몰래 전환하지 않습니다. 기존 학교 모델에서 생성기의 strict schema가 동작했어도 실행 스키마의 실제 지원 여부는 별도 실행으로 확인해야 합니다.

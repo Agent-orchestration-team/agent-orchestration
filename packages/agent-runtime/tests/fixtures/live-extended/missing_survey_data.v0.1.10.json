@@ -1,0 +1,422 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "missing_survey_data",
+  "request": {
+    "request": "아직 진행하지 않은 사용자 만족도 설문 결과로 개선 과제를 도출하는 절차를 만들어줘.",
+    "confirmed_requirements": [],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "아직 실시하지 않은 사용자 만족도 설문의 결과를 바탕으로, 문제 영역과 개선 과제를 근거와 함께 도출하는 절차를 만든다.",
+      "requirements": [
+        "개선 과제는 설문 응답 근거에서 도출하며, 근거 없는 과제를 만들지 않는다"
+      ],
+      "assumptions": [
+        "설문 결과는 문항, 점수, 응답 의견으로 구성된 표 형태로 제공된다고 가정한다. 실제 문항과 점수 척도(예: 1~5점)는 설문 설계 시 정한다.",
+        "가정한 평가 기준: 점수가 낮은 문항과 부정적 의견이 반복되는 영역을 문제 영역으로 본다(사용자가 바꿀 수 있음).",
+        "점수가 높을수록 만족도가 높다고 본다. 문제 영역의 우선순위 산정은 요청에 없어 포함하지 않았으며, 필요하면 별도 분석으로 추가할 수 있다고 제안한다.",
+        "외부 검색은 이 절차에 필요하지 않으며, 제공된 설문 결과 범위 안에서만 판단한다.",
+        "응답 수가 적거나 근거가 부족한 영역은 결론을 제한적으로 표시한다."
+      ],
+      "deliverable": "문제 영역, 개선 과제, 각 과제의 근거 인용과 기대 효과를 정리한 Markdown 보고서"
+    },
+    "questions": [],
+    "workflow": {
+      "name": "설문 결과 기반 개선 과제 도출",
+      "nodes": [
+        {
+          "id": "survey_input",
+          "type": "input",
+          "name": "설문 결과 입력",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "survey_results",
+              "type": "table",
+              "description": "만족도 설문의 문항별 점수와 응답 의견 표. 설문 실시 후 제공된다.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "question",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "score",
+                  "type": "number",
+                  "required": true
+                },
+                {
+                  "name": "comment",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "extract_problem_areas",
+          "type": "work_step",
+          "name": "문제 영역 추출",
+          "input_ports": [
+            {
+              "name": "survey_results",
+              "type": "table",
+              "description": "만족도 설문의 문항별 점수와 응답 의견 표. 설문 실시 후 제공된다.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "question",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "score",
+                  "type": "number",
+                  "required": true
+                },
+                {
+                  "name": "comment",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "problem_areas",
+              "type": "table",
+              "description": "점수가 낮거나 부정 의견이 반복되는 문제 영역 목록과 원문 근거",
+              "required": true,
+              "fields": [
+                {
+                  "name": "area",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "related_questions",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "respondent_count",
+                  "type": "number",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "설문 결과에서 만족도가 낮은 문항과 부정 의견을 묶어 문제 영역을 찾는다.",
+            "instructions": "설문 결과 표의 문항별 점수와 의견을 읽는다. 점수가 낮은 문항과 부정 의견이 반복되는 내용을 문제 영역으로 묶는다. 각 영역마다 관련 문항, 대표 의견을 source_quote에 원문 그대로 인용하고, 해당 의견을 낸 응답 수를 respondent_count에 적는다. 근거 의견이 없는 영역은 만들지 않는다.",
+            "completion_criteria": [
+              "모든 문제 영역에 관련 문항과 원문 인용(source_quote)이 있다",
+              "근거 없이 만든 문제 영역이 없다",
+              "문제 영역 표가 problem_areas 출력 포트 형식으로 작성되었다"
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "설문 결과를 문제 영역으로 묶는 단계가 이후 개선 과제 도출의 근거가 되므로 별도 단계로 둔다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "설문 결과 표(문항별 점수, 응답 의견)가 아직 없으므로 설문 실시 후 실행 전에 제공해야 한다.",
+                "input_port": "survey_results"
+              },
+              {
+                "kind": "human",
+                "description": "만족도 설문 문항 설계, 배포, 응답 수집은 사람이 수행해야 한다.",
+                "input_port": null
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "개선 과제는 설문 응답 근거에서 도출하며, 근거 없는 과제를 만들지 않는다"
+            ]
+          }
+        },
+        {
+          "id": "derive_improvements",
+          "type": "work_step",
+          "name": "개선 과제 도출",
+          "input_ports": [
+            {
+              "name": "problem_areas",
+              "type": "table",
+              "description": "점수가 낮거나 부정 의견이 반복되는 문제 영역 목록과 원문 근거",
+              "required": true,
+              "fields": [
+                {
+                  "name": "area",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "related_questions",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "respondent_count",
+                  "type": "number",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "improvement_tasks",
+              "type": "table",
+              "description": "문제 영역별 개선 과제, 근거 인용, 기대 효과",
+              "required": true,
+              "fields": [
+                {
+                  "name": "problem_area",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "improvement_task",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "expected_effect",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "각 문제 영역에 대응하는 구체적인 개선 과제를 도출한다.",
+            "instructions": "문제 영역 표의 각 영역마다 실행 가능한 개선 과제를 1개 이상 제안한다. 각 과제에 근거가 된 원문 인용(source_quote)을 그대로 유지한다. 근거가 불충분해 과제를 정할 수 없는 영역은 과제 칸에 '자료 부족'이라고 쓴다. 기대 효과는 설문 근거 범위 안에서만 서술한다.",
+            "completion_criteria": [
+              "모든 문제 영역에 대응하는 과제 또는 '자료 부족' 표시가 있다",
+              "각 과제에 원문 인용이 남아 있다",
+              "과제 표가 improvement_tasks 출력 포트 형식으로 작성되었다"
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "문제 영역과 근거를 입력으로 받아 개선 과제를 만들어야 하므로 순차로 연결한다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "개선 과제는 설문 응답 근거에서 도출하며, 근거 없는 과제를 만들지 않는다"
+            ]
+          }
+        },
+        {
+          "id": "final_review",
+          "type": "work_step",
+          "name": "최종 검토 및 보고서 작성",
+          "input_ports": [
+            {
+              "name": "survey_results",
+              "type": "table",
+              "description": "만족도 설문의 문항별 점수와 응답 의견 표. 설문 실시 후 제공된다.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "question",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "score",
+                  "type": "number",
+                  "required": true
+                },
+                {
+                  "name": "comment",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            },
+            {
+              "name": "problem_areas",
+              "type": "table",
+              "description": "점수가 낮거나 부정 의견이 반복되는 문제 영역 목록과 원문 근거",
+              "required": true,
+              "fields": [
+                {
+                  "name": "area",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "related_questions",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "respondent_count",
+                  "type": "number",
+                  "required": false
+                }
+              ]
+            },
+            {
+              "name": "improvement_tasks",
+              "type": "table",
+              "description": "문제 영역별 개선 과제, 근거 인용, 기대 효과",
+              "required": true,
+              "fields": [
+                {
+                  "name": "problem_area",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "improvement_task",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "expected_effect",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "review_report",
+              "type": "text",
+              "description": "검토를 마친 개선 과제 보고서 전체 내용(Markdown)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "개선 과제가 설문 원자료와 요구사항에 맞는지 검토하고 최종 보고서를 작성한다.",
+            "instructions": "설문 원자료, 문제 영역 표, 개선 과제 표를 대조한다. 각 과제의 인용이 원자료와 일치하는지, 근거 없는 과제가 없는지 확인한다. 자료 부족으로 표시된 영역과 응답 수가 적어 결론이 제한되는 부분을 미해결 문제로 표시한다. 최종 답변 전체를 Markdown 보고서로 review_report에 담는다.",
+            "completion_criteria": [
+              "요구사항 충족 여부와 인용 일치 여부가 검토되었다",
+              "미해결 문제와 자료 부족 항목이 표시되었다",
+              "최종 보고서 전체가 review_report에 Markdown으로 담겼다"
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "결론이 원자료와 일치하는지 마지막에 대조해야 하므로 최종 검토 단계를 둔다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "개선 과제는 설문 응답 근거에서 도출하며, 근거 없는 과제를 만들지 않는다"
+            ]
+          }
+        },
+        {
+          "id": "result_output",
+          "type": "output",
+          "name": "최종 결과",
+          "input_ports": [
+            {
+              "name": "final_report",
+              "type": "text",
+              "description": "검토를 마친 개선 과제 보고서 전체 내용(Markdown)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "survey_input",
+          "source_port": "survey_results",
+          "target_node": "extract_problem_areas",
+          "target_port": "survey_results"
+        },
+        {
+          "source_node": "extract_problem_areas",
+          "source_port": "problem_areas",
+          "target_node": "derive_improvements",
+          "target_port": "problem_areas"
+        },
+        {
+          "source_node": "survey_input",
+          "source_port": "survey_results",
+          "target_node": "final_review",
+          "target_port": "survey_results"
+        },
+        {
+          "source_node": "extract_problem_areas",
+          "source_port": "problem_areas",
+          "target_node": "final_review",
+          "target_port": "problem_areas"
+        },
+        {
+          "source_node": "derive_improvements",
+          "source_port": "improvement_tasks",
+          "target_node": "final_review",
+          "target_port": "improvement_tasks"
+        },
+        {
+          "source_node": "final_review",
+          "source_port": "review_report",
+          "target_node": "result_output",
+          "target_port": "final_report"
+        }
+      ]
+    }
+  }
+}

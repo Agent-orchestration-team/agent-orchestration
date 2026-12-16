@@ -17,6 +17,7 @@ import { SqliteWorkflowStore } from '../src/workflow/sqlite-store.js';
 import { createService } from '../src/ipc/service.js';
 import type { Message } from '../src/ipc/protocol.js';
 import type { Transport } from '../src/providers/http.js';
+import { schemaFor } from 'agent-ai-execution/providers/schema-compat.js';
 const env = { AI_BACKEND: 'factchat', FACTCHAT_API_KEY: 'school-secret', FACTCHAT_BASE_URL: DEFAULT_FACTCHAT_URL, OPENAI_MODEL: 'school-gpt', GEMINI_MODEL: 'school-gemini', CLAUDE_MODEL: 'school-claude' };
 const completion = (content = '답변') => ({ id: 'chat-test', choices: [{ finish_reason: 'stop', message: { role: 'assistant', content } }], usage: { prompt_tokens: 11, completion_tokens: 22, total_tokens: 33 } });
 for (const provider of PROVIDERS) {
@@ -63,8 +64,14 @@ for (const provider of PROVIDERS) {
       assert.equal(String(url), DEFAULT_FACTCHAT_URL + '/chat/completions/');
       const body = JSON.parse(String(init?.body));
       assert.equal(body.model, resolveSettings(provider, env).model);
-      assert.equal(body.response_format.json_schema.strict, true);
-      assert.deepEqual(body.response_format.json_schema.schema, responseJsonSchema());
+      if (provider === 'claude') {
+        // Claude defaults to prompt mode: no API grammar, schema in the system prompt, local validation.
+        assert.equal(body.response_format, undefined);
+        assert.ok(body.messages[0].content.includes(JSON.stringify(responseJsonSchema())));
+      } else {
+        assert.equal(body.response_format.json_schema.strict, true);
+        assert.deepEqual(body.response_format.json_schema.schema, schemaFor(provider, responseJsonSchema()));
+      }
       assert.equal(body.instructions, undefined); assert.equal(body.text, undefined);
       return Response.json(completion(JSON.stringify(sampleDraft())));
     });
@@ -77,7 +84,7 @@ test('학교 설정 누락·오타는 본사 API로 자동 대체하지 않음',
   let calls = 0; const transport: Transport = async () => { calls++; throw new Error(); };
   await assert.rejects(runModel('claude', '작업', { ...env, FACTCHAT_API_KEY: '' }, transport), /FACTCHAT_API_KEY/);
   await assert.rejects(runModel('openai', '작업', { ...env, FACTCHAT_API_KEY: '', OPENAI_API_KEY: 'direct' }, transport), /FACTCHAT_API_KEY/);
-  await assert.rejects(runModel('claude', '작업', { ...env, AI_BACKEND: 'direct' }, transport), /학교 Gateway/);
+  await assert.rejects(runModel('claude', '작업', { ...env, AI_BACKEND: 'direct' }, transport), /CLAUDE_API_KEY/);
   assert.throws(() => backend({ AI_BACKEND: 'typo' }), /AI_BACKEND/);
   assert.equal(calls, 0);
 });
@@ -88,10 +95,10 @@ test('기본 주소·끝 슬래시 정규화와 잘못된 주소 차단', () => 
   assert.equal(backend({ FACTCHAT_API_KEY: 'x' }), 'factchat');
   assert.equal(backend({}), 'direct');
 });
-test('명시적 WORKFLOW_MODEL 우선, direct 생성기 제한', () => {
+test('명시적 WORKFLOW_MODEL 우선, direct 생성기는 세 공급자 모두(v0.58.44)', () => {
   assert.equal(createGenerationProvider({ ...env, WORKFLOW_PROVIDER: 'claude', WORKFLOW_MODEL: 'chosen' }).model, 'chosen');
   assert.throws(() => createGenerationProvider({ ...env, WORKFLOW_PROVIDER: 'bad' }), /공급자/);
-  assert.throws(() => createGenerationProvider({ AI_BACKEND: 'direct', WORKFLOW_PROVIDER: 'gemini', GEMINI_API_KEY: 'x', GEMINI_MODEL: 'm' }), /factchat/);
+  assert.equal(createGenerationProvider({ AI_BACKEND: 'direct', WORKFLOW_PROVIDER: 'gemini', GEMINI_API_KEY: 'x', GEMINI_MODEL: 'm' }).model, 'm');
 });
 test('학교 응답 length·refusal·빈 텍스트·비정상 도구 호출 차단', async () => {
   for (const payload of [
@@ -108,7 +115,7 @@ test('학교 JSON 생성 거절과 잘림은 보정 없이 실패, 400은 자동
     [completion(''), 'EMPTY_RESPONSE'],
   ] as const) {
     const result = await generateWorkflow(DEMO_REQUEST, createGenerationProvider(env, async () => Response.json(payload)));
-    assert.equal(result.error?.code, code); assert.equal(result.stats.model_calls, 1); assert.equal(result.stats.repairs, 0);
+    assert.equal(result.error?.code, code); assert.equal(result.stats.model_calls, code === 'EMPTY_RESPONSE' ? 2 : 1); assert.equal(result.stats.repairs, 0);
   }
   const result = await generateWorkflow(DEMO_REQUEST, createGenerationProvider(env, async () => new Response('RAW-SECRET', { status: 400 })));
   assert.equal(result.error?.code, 'HTTP_400'); assert.equal(result.stats.model_calls, 1);

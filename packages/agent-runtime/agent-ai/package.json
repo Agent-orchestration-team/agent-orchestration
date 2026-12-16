@@ -1,0 +1,41 @@
+{
+  "name": "agent-ai-execution",
+  "version": "0.50.5",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "generate": "node --env-file-if-exists=.env --import tsx src/generator/cli.ts",
+    "generate:demo": "node --import tsx src/generator/cli.ts --demo",
+    "models": "node --env-file-if-exists=.env --import tsx src/models-cli.ts",
+    "preview:generation": "node --env-file-if-exists=.env --import tsx src/generator/preview-cli.ts",
+    "evaluate:pattern": "node --env-file-if-exists=.env --import tsx src/evaluation/pattern-cli.ts",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "step": "node --env-file-if-exists=.env --import tsx src/step/cli.ts",
+    "step:demo": "node --import tsx src/step/cli.ts --demo",
+    "draft-step": "node --env-file-if-exists=.env --import tsx src/step/draft-cli.ts",
+    "draft-step:demo": "node --import tsx src/step/draft-cli.ts --demo",
+    "revision:demo": "node --import tsx src/step/draft-cli.ts --revision-demo",
+    "evaluate:revision": "node --env-file-if-exists=.env --import tsx src/evaluation/revision-cli.ts",
+    "citation:demo": "node --import tsx src/step/citation-demo.ts",
+    "evaluate:passages": "node --env-file-if-exists=.env --import tsx src/evaluation/passages-cli.ts",
+    "citation-repair:demo": "node --import tsx src/step/citation-repair-demo.ts",
+    "evaluate:injection": "node --env-file-if-exists=.env --import tsx src/evaluation/injection-cli.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.14.0",
+    "zod": "4.6.7"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./*.js": "./src/*.ts"
+  }
+}

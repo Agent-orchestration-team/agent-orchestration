@@ -1,0 +1,300 @@
+{
+  "note": "Haiku, workflow-generator-0.1.8 Guidance pattern evaluation (2026-12-01). Passed all automatic checks.",
+  "case": "doc_progress_report",
+  "request": {
+    "request": "중간 발표용 진행 보고서를 쓰는 절차를 만들어줘. 독자는 지도교수이고 분량은 A4 3쪽이야.",
+    "pattern": {
+      "id": "document-drafting",
+      "version": "0.1"
+    },
+    "confirmed_requirements": [
+      "진행률, 문제, 다음 계획을 반드시 포함",
+      "분량은 A4 3쪽 이내"
+    ],
+    "policies": {
+      "allow_external_search": false
+    }
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "지도교수에게 제출·발표할 중간 진행 보고서를 작성하는 순차 절차를 설계한다. 보고서에는 진행률, 문제, 다음 계획이 반드시 들어가야 하며 A4 3쪽 이내로 작성한다.",
+      "requirements": [
+        "진행률, 문제, 다음 계획을 반드시 포함",
+        "분량은 A4 3쪽 이내",
+        "독자는 지도교수이다",
+        "중간 발표용 진행 보고서를 작성한다"
+      ],
+      "assumptions": [
+        "진행 상황에 대한 구체적 자료(연구 주제, 완료 작업, 진행률 수치, 겪은 문제, 다음 계획)가 아직 제공되지 않았으므로, 실행 시 이 자료를 필수 입력으로 받는다. 자료가 없는 항목은 '자료 필요'로 표시하며 수치나 사실을 임의로 만들지 않는다.",
+        "문체는 지도교수에게 보고하는 격식 있는 서술체로 한다(기본값).",
+        "A4 3쪽 분량은 실제 쪽수를 정확히 측정하지 않는다. 본문을 간결하게 쓰고 절 수와 내용 밀도를 조절하는 방식으로 맞춘다.",
+        "외부 검색이 꺼져 있으므로 제공된 자료 범위 안에서만 내용을 작성한다.",
+        "최종 결과는 읽기 쉬운 Markdown 텍스트로 작성한다.",
+        "발표 슬라이드 제작은 이 절차에 포함하지 않는다.",
+        "진행률을 수치로 표기할지 여부는 자료에 따라 정한다. 수치 자료가 없으면 단계별 상태(완료·진행 중·미착수)로 대신 표기하는 것을 제안한다."
+      ],
+      "deliverable": "지도교수에게 제출할 A4 3쪽 이내의 중간 진행 보고서 전문(Markdown 텍스트). 진행률, 문제, 다음 계획을 포함하며, 남은 '자료 필요' 항목은 끝에 모아 적는다."
+    },
+    "questions": [],
+    "workflow": {
+      "name": "중간 진행 보고서 작성 절차",
+      "nodes": [
+        {
+          "id": "input_materials",
+          "type": "input",
+          "name": "진행 상황 자료 입력",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "progress_materials",
+              "type": "text",
+              "description": "연구 주제, 완료한 작업, 진행률(수치 또는 단계별 상태), 겪은 문제와 해결 시도, 다음 계획, 지도교수에게 요청할 사항을 담은 진행 상황 원자료",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "outline_step",
+          "type": "work_step",
+          "name": "목차 작성",
+          "input_ports": [
+            {
+              "name": "progress_materials",
+              "type": "text",
+              "description": "연구 주제, 완료한 작업, 진행률(수치 또는 단계별 상태), 겪은 문제와 해결 시도, 다음 계획, 지도교수에게 요청할 사항을 담은 진행 상황 원자료",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "report_outline",
+              "type": "text",
+              "description": "진행 보고서의 목차와 각 절의 핵심 문장, 연결된 원자료 항목, 분량 배분안",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "독자(지도교수), 목적(중간 진행 보고), 분량(A4 3쪽 이내), 필수 항목(진행률·문제·다음 계획)을 정리하고 보고서 목차를 만든다.",
+            "instructions": "입력된 진행 상황 자료를 읽고 다음을 수행한다. 1) 독자와 목적, 분량 조건을 한 줄씩 정리한다. 2) 진행률, 문제, 다음 계획이 각각 독립된 절로 들어가도록 목차를 설계한다. 3) 각 절에 담을 핵심 문장 하나와 사용할 원자료 항목을 연결한다. 4) 분량 3쪽 안에 맞도록 절별 비중을 배분한다. 5) 자료에 없어 채울 수 없는 절이나 항목은 '자료 필요'로 표시한다. 자료에 없는 수치나 사실을 만들지 않는다.",
+            "completion_criteria": [
+              "진행률, 문제, 다음 계획 세 항목이 모두 목차의 별도 절로 존재한다.",
+              "각 절마다 핵심 문장 1개와 연결된 원자료 항목이 적혀 있다.",
+              "분량 배분안이 A4 3쪽 이내에 맞는다.",
+              "자료가 부족한 절은 '자료 필요'로 표시되어 있다.",
+              "목차에 없는 요구사항이 없다."
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "document-drafting@0.1",
+              "location": "outline",
+              "reason": "정해진 독자에게 내는 문서를 처음부터 작성하므로 독자·목적·분량 확인 후 목차를 먼저 만드는 참조 절차의 outline 단계를 맞춤 적용했다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "진행 상황 원자료(연구 주제, 완료 작업, 진행률, 문제, 다음 계획)를 입력해야 목차에 실제 내용을 채울 수 있다.",
+                "input_port": "progress_materials"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "진행률, 문제, 다음 계획을 반드시 포함",
+              "분량은 A4 3쪽 이내",
+              "독자는 지도교수이다",
+              "중간 발표용 진행 보고서를 작성한다"
+            ]
+          }
+        },
+        {
+          "id": "draft_step",
+          "type": "work_step",
+          "name": "본문 작성",
+          "input_ports": [
+            {
+              "name": "report_outline",
+              "type": "text",
+              "description": "진행 보고서의 목차와 각 절의 핵심 문장, 연결된 원자료 항목, 분량 배분안",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "progress_materials",
+              "type": "text",
+              "description": "연구 주제, 완료한 작업, 진행률(수치 또는 단계별 상태), 겪은 문제와 해결 시도, 다음 계획, 지도교수에게 요청할 사항을 담은 진행 상황 원자료",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "draft_text",
+              "type": "text",
+              "description": "목차에 따라 작성한 보고서 본문 초안(Markdown)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "승인된 목차에 따라 지도교수용 진행 보고서 본문을 작성한다.",
+            "instructions": "목차의 각 절을 순서대로 쓴다. 각 절은 핵심 문장으로 시작하고, 원자료에 근거해 진행률·문제·다음 계획을 구체적으로 서술한다. 자료에 없는 수치나 사실은 만들지 않으며, 필요한 자료가 없는 자리에는 '자료 필요'를 표시한다. 전체 분량이 A4 3쪽을 넘지 않도록 간결하게 쓴다. 결과는 Markdown으로 작성한다.",
+            "completion_criteria": [
+              "목차의 모든 절이 본문에 존재한다.",
+              "진행률, 문제, 다음 계획의 내용이 각각 본문에 포함된다.",
+              "원자료에 없는 수치나 사실이 본문에 없다.",
+              "부족한 자료 위치마다 '자료 필요'가 표시되어 있다.",
+              "본문 분량이 A4 3쪽 이내로 보인다."
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "document-drafting@0.1",
+              "location": "draft",
+              "reason": "목차를 따라 본문을 쓰는 참조 절차의 draft 단계를 맞춤 적용했다. 원자료를 함께 받아 근거 없는 서술을 막는다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "진행 상황 원자료를 참고해 본문을 채워야 한다.",
+                "input_port": "progress_materials"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "진행률, 문제, 다음 계획을 반드시 포함",
+              "분량은 A4 3쪽 이내",
+              "독자는 지도교수이다",
+              "중간 발표용 진행 보고서를 작성한다"
+            ]
+          }
+        },
+        {
+          "id": "final_review",
+          "type": "work_step",
+          "name": "최종 검토 및 정리",
+          "input_ports": [
+            {
+              "name": "draft_text",
+              "type": "text",
+              "description": "목차에 따라 작성한 보고서 본문 초안(Markdown)",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "progress_materials",
+              "type": "text",
+              "description": "연구 주제, 완료한 작업, 진행률(수치 또는 단계별 상태), 겪은 문제와 해결 시도, 다음 계획, 지도교수에게 요청할 사항을 담은 진행 상황 원자료",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "reviewed_report",
+              "type": "text",
+              "description": "요구사항·원자료와 대조해 고친 최종 보고서 전문(Markdown)과 끝에 모은 '자료 필요' 목록",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "초안을 요구사항, 원자료와 대조해 빠진 항목과 자료와 다른 서술을 고치고 최종 보고서를 확정한다.",
+            "instructions": "초안과 원자료를 비교해 다음을 검토한다. 1) 진행률, 문제, 다음 계획이 모두 있는지 확인하고 빠진 항목은 원자료에 근거해 보완하거나 '자료 필요'로 표시한다. 2) 자료와 다르거나 근거 없는 수치·사실을 원자료 기준으로 고친다. 3) 지도교수에게 불필요한 내용은 줄인다. 4) 분량이 A4 3쪽을 넘지 않도록 조정한다. 최종 답변에는 고친 보고서 전체를 Markdown으로 담고, 마지막에 남은 '자료 필요' 항목을 모아 적는다.",
+            "completion_criteria": [
+              "진행률, 문제, 다음 계획이 모두 보고서에 있다.",
+              "보고서의 주요 서술과 수치가 원자료와 일치한다.",
+              "원자료에 없는 수치나 사실이 남아 있지 않다.",
+              "고친 보고서 전문이 출력에 포함되어 있다.",
+              "남은 '자료 필요' 항목이 끝에 모여 있다.",
+              "분량 조건(A4 3쪽 이내)을 지킨다."
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "document-drafting@0.1",
+              "location": "review",
+              "reason": "초안을 요구사항·자료와 대조해 고치고 미해결 자료 필요 항목을 드러내는 참조 절차의 review 단계를 맞춤 적용했다. 원자료를 직접 받고 본문 초안도 함께 받아 대조한다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "원자료와 대조하기 위해 진행 상황 원자료가 필요하다.",
+                "input_port": "progress_materials"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "진행률, 문제, 다음 계획을 반드시 포함",
+              "분량은 A4 3쪽 이내",
+              "독자는 지도교수이다",
+              "중간 발표용 진행 보고서를 작성한다"
+            ]
+          }
+        },
+        {
+          "id": "output_report",
+          "type": "output",
+          "name": "최종 보고서 출력",
+          "input_ports": [
+            {
+              "name": "final_report",
+              "type": "text",
+              "description": "요구사항·원자료와 대조해 고친 최종 보고서 전문(Markdown)과 끝에 모은 '자료 필요' 목록",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "input_materials",
+          "source_port": "progress_materials",
+          "target_node": "outline_step",
+          "target_port": "progress_materials"
+        },
+        {
+          "source_node": "outline_step",
+          "source_port": "report_outline",
+          "target_node": "draft_step",
+          "target_port": "report_outline"
+        },
+        {
+          "source_node": "input_materials",
+          "source_port": "progress_materials",
+          "target_node": "draft_step",
+          "target_port": "progress_materials"
+        },
+        {
+          "source_node": "draft_step",
+          "source_port": "draft_text",
+          "target_node": "final_review",
+          "target_port": "draft_text"
+        },
+        {
+          "source_node": "input_materials",
+          "source_port": "progress_materials",
+          "target_node": "final_review",
+          "target_port": "progress_materials"
+        },
+        {
+          "source_node": "final_review",
+          "source_port": "reviewed_report",
+          "target_node": "output_report",
+          "target_port": "final_report"
+        }
+      ]
+    }
+  }
+}

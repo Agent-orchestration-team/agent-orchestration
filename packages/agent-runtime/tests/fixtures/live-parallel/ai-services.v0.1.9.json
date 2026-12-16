@@ -1,0 +1,733 @@
+{
+  "note": "Haiku, workflow-generator-0.1.9, request --parallel (topology=dag), first try, 18,609 tokens (2026-12-02).",
+  "request": {
+    "request": "ChatGPT, Claude, Gemini의 기능과 가격을 조사하고 장단점을 비교하는 보고서 절차를 만들어줘",
+    "execution_input_mode": "request",
+    "topology": "dag",
+    "confirmed_requirements": [],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "ChatGPT, Claude, Gemini의 기능과 가격을 조사하고 장단점을 비교하는 보고서를 작성하는 절차를 설계한다.",
+      "requirements": [
+        "ChatGPT, Claude, Gemini 세 서비스를 대상으로 한다",
+        "각 서비스의 기능을 조사한다",
+        "각 서비스의 가격을 조사한다",
+        "세 서비스의 장단점을 비교한다",
+        "조사 결과를 보고서 형태로 정리하는 절차를 만든다"
+      ],
+      "assumptions": [
+        "가정한 비교 기준: 기능 범위(대화, 문서·이미지 처리, 코드 지원, 외부 도구 연동 등), 무료 제공 범위, 유료 요금제 가격과 사용량 한도, 공식 페이지에 공개된 이용 제약. 사용자가 바꿀 수 있다.",
+        "가격은 웹·앱 개인 구독 요금을 기준으로 하며 API 요금은 제외한다(제안, 사용자가 바꿀 수 있음).",
+        "기능·가격은 조사 시점의 공식 자료 기준이며 국가, 통화, 세금, 프로모션에 따라 달라질 수 있다.",
+        "장단점은 공개 자료에 근거한 판단이며 실제 사용 체험 결과가 아니다.",
+        "점수화, 가중합, 추천 순위는 요청되지 않아 만들지 않는다. 필요하면 사용자 기준을 받아 추가할 수 있다(제안).",
+        "보고서 언어는 한국어, 형식은 Markdown으로 한다.",
+        "확인하지 못한 항목은 '자료 부족'으로 표시하고, 다른 서비스와 같은 수준으로 단정하지 않는다."
+      ],
+      "deliverable": "세 서비스의 기능, 가격, 장단점을 비교한 Markdown 보고서. 근거 출처와 확인 시점, 자료 부족 항목, 미해결 문제를 포함한다."
+    },
+    "questions": [],
+    "workflow": {
+      "name": "AI 챗봇 3종 기능·가격 비교 보고서 절차",
+      "nodes": [
+        {
+          "id": "input",
+          "type": "input",
+          "name": "사용자 요청 입력",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "user_request",
+              "type": "text",
+              "description": "사용자가 입력한 최초 자연어 요청 원문",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "research_chatgpt",
+          "type": "work_step",
+          "name": "ChatGPT 기능·가격 조사",
+          "input_ports": [
+            {
+              "name": "request",
+              "type": "text",
+              "description": "사용자가 입력한 최초 자연어 요청 원문",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "findings",
+              "type": "table",
+              "description": "ChatGPT 기능·가격 조사 결과 행 목록",
+              "required": true,
+              "fields": [
+                {
+                  "name": "item",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "detail",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "price",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_url",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "checked_date",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "evidence_status",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "ChatGPT의 기능과 가격을 공식 자료 기준으로 조사해 비교 가능한 행 목록을 만든다.",
+            "instructions": "외부 검색으로 OpenAI 공식 페이지에서 ChatGPT의 웹·앱 구독 플랜별 기능과 가격을 확인한다. 기능 항목과 요금 항목을 각각 한 행으로 만든다. 각 행에 source_url, 근거 문장을 그대로 옮긴 source_quote, 확인일 checked_date를 적는다. 확인하지 못한 가격은 price에 '자료 부족'을 쓰고 evidence_status도 '자료 부족'으로 표시한다. 점수나 우열 판단은 쓰지 않는다.",
+            "completion_criteria": [
+              "기능 항목과 요금 항목이 각각 1개 이상 행으로 정리되어 있다",
+              "확인된 모든 행에 source_url과 source_quote가 있다",
+              "확인하지 못한 항목은 evidence_status가 '자료 부족'으로 표시되어 있다",
+              "각 행에 checked_date가 기록되어 있다"
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "세 서비스를 같은 구조의 표로 만들어야 나중에 비교할 수 있으므로, 서비스별로 동일한 행 구조의 조사 단계를 나란히 둔다."
+            },
+            "prerequisites": [
+              {
+                "kind": "tool",
+                "description": "외부 웹 검색으로 서비스 공식 페이지를 조회할 수 있어야 한다",
+                "input_port": null
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "ChatGPT, Claude, Gemini 세 서비스를 대상으로 한다",
+              "각 서비스의 기능을 조사한다",
+              "각 서비스의 가격을 조사한다"
+            ]
+          }
+        },
+        {
+          "id": "research_claude",
+          "type": "work_step",
+          "name": "Claude 기능·가격 조사",
+          "input_ports": [
+            {
+              "name": "request",
+              "type": "text",
+              "description": "사용자가 입력한 최초 자연어 요청 원문",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "findings",
+              "type": "table",
+              "description": "Claude 기능·가격 조사 결과 행 목록",
+              "required": true,
+              "fields": [
+                {
+                  "name": "item",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "detail",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "price",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_url",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "checked_date",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "evidence_status",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "Claude의 기능과 가격을 공식 자료 기준으로 조사해 비교 가능한 행 목록을 만든다.",
+            "instructions": "외부 검색으로 Anthropic 공식 페이지에서 Claude의 웹·앱 구독 플랜별 기능과 가격을 확인한다. 기능 항목과 요금 항목을 각각 한 행으로 만든다. 각 행에 source_url, 근거 문장을 그대로 옮긴 source_quote, 확인일 checked_date를 적는다. 확인하지 못한 가격은 price에 '자료 부족'을 쓰고 evidence_status도 '자료 부족'으로 표시한다. 점수나 우열 판단은 쓰지 않는다.",
+            "completion_criteria": [
+              "기능 항목과 요금 항목이 각각 1개 이상 행으로 정리되어 있다",
+              "확인된 모든 행에 source_url과 source_quote가 있다",
+              "확인하지 못한 항목은 evidence_status가 '자료 부족'으로 표시되어 있다",
+              "각 행에 checked_date가 기록되어 있다"
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "세 서비스를 같은 구조의 표로 만들어야 나중에 비교할 수 있으므로, 서비스별로 동일한 행 구조의 조사 단계를 나란히 둔다."
+            },
+            "prerequisites": [
+              {
+                "kind": "tool",
+                "description": "외부 웹 검색으로 서비스 공식 페이지를 조회할 수 있어야 한다",
+                "input_port": null
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "ChatGPT, Claude, Gemini 세 서비스를 대상으로 한다",
+              "각 서비스의 기능을 조사한다",
+              "각 서비스의 가격을 조사한다"
+            ]
+          }
+        },
+        {
+          "id": "research_gemini",
+          "type": "work_step",
+          "name": "Gemini 기능·가격 조사",
+          "input_ports": [
+            {
+              "name": "request",
+              "type": "text",
+              "description": "사용자가 입력한 최초 자연어 요청 원문",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "findings",
+              "type": "table",
+              "description": "Gemini 기능·가격 조사 결과 행 목록",
+              "required": true,
+              "fields": [
+                {
+                  "name": "item",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "detail",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "price",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_url",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "checked_date",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "evidence_status",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "Gemini의 기능과 가격을 공식 자료 기준으로 조사해 비교 가능한 행 목록을 만든다.",
+            "instructions": "외부 검색으로 Google 공식 페이지에서 Gemini의 웹·앱 구독 플랜별 기능과 가격을 확인한다. 기능 항목과 요금 항목을 각각 한 행으로 만든다. 각 행에 source_url, 근거 문장을 그대로 옮긴 source_quote, 확인일 checked_date를 적는다. 확인하지 못한 가격은 price에 '자료 부족'을 쓰고 evidence_status도 '자료 부족'으로 표시한다. 점수나 우열 판단은 쓰지 않는다.",
+            "completion_criteria": [
+              "기능 항목과 요금 항목이 각각 1개 이상 행으로 정리되어 있다",
+              "확인된 모든 행에 source_url과 source_quote가 있다",
+              "확인하지 못한 항목은 evidence_status가 '자료 부족'으로 표시되어 있다",
+              "각 행에 checked_date가 기록되어 있다"
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "세 서비스를 같은 구조의 표로 만들어야 나중에 비교할 수 있으므로, 서비스별로 동일한 행 구조의 조사 단계를 나란히 둔다."
+            },
+            "prerequisites": [
+              {
+                "kind": "tool",
+                "description": "외부 웹 검색으로 서비스 공식 페이지를 조회할 수 있어야 한다",
+                "input_port": null
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "ChatGPT, Claude, Gemini 세 서비스를 대상으로 한다",
+              "각 서비스의 기능을 조사한다",
+              "각 서비스의 가격을 조사한다"
+            ]
+          }
+        },
+        {
+          "id": "compare_services",
+          "type": "work_step",
+          "name": "세 서비스 비교 및 초안 작성",
+          "input_ports": [
+            {
+              "name": "chatgpt_findings",
+              "type": "table",
+              "description": "ChatGPT 기능·가격 조사 결과 행 목록",
+              "required": true,
+              "fields": [
+                {
+                  "name": "item",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "detail",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "price",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_url",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "checked_date",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "evidence_status",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "claude_findings",
+              "type": "table",
+              "description": "Claude 기능·가격 조사 결과 행 목록",
+              "required": true,
+              "fields": [
+                {
+                  "name": "item",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "detail",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "price",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_url",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "checked_date",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "evidence_status",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "gemini_findings",
+              "type": "table",
+              "description": "Gemini 기능·가격 조사 결과 행 목록",
+              "required": true,
+              "fields": [
+                {
+                  "name": "item",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "detail",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "price",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_url",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "checked_date",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "evidence_status",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "comparison_table",
+              "type": "table",
+              "description": "서비스·항목별 비교 행 목록. 원 조사의 출처 열을 유지한다",
+              "required": true,
+              "fields": [
+                {
+                  "name": "vendor",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "category",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "item",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "detail",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "price",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_url",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "evidence_status",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "draft_report",
+              "type": "text",
+              "description": "비교 보고서 초안(Markdown). 검토 전 원고",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "세 서비스의 조사 결과를 같은 기준으로 비교하는 표와 보고서 초안을 만든다.",
+            "instructions": "세 조사 결과를 받아 vendor, category(기능/가격/장점/단점), item 기준으로 comparison_table을 만든다. 각 행의 source_url과 source_quote는 원 조사 결과를 그대로 유지한다. 장단점은 근거가 있는 항목으로만 서술하고, 근거가 없는 판단은 '자료 부족'으로 표시한다. 이 표를 바탕으로 draft_report(Markdown)를 작성한다. 구성은 서비스 개요, 기능 비교, 가격 비교, 장단점, 비교의 한계(확인 시점, 지역·통화 차이, 자료 부족 항목)로 한다. 점수화, 가중합, 추천 순위는 만들지 않는다.",
+            "completion_criteria": [
+              "세 서비스 모두에 대해 기능, 가격, 장점, 단점 행이 comparison_table에 있다",
+              "comparison_table의 근거 열(source_url, source_quote)이 원 조사 결과와 일치한다",
+              "draft_report에 기능 비교, 가격 비교, 장단점, 비교의 한계 섹션이 있다",
+              "근거 없는 판단은 '자료 부족'으로 표시되어 있다"
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "세 조사 결과를 한 곳에서 같은 기준으로 맞춰야 장단점 비교가 가능하므로 합치는 단계를 둔다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "세 서비스의 장단점을 비교한다",
+              "조사 결과를 보고서 형태로 정리하는 절차를 만든다"
+            ]
+          }
+        },
+        {
+          "id": "final_review",
+          "type": "work_step",
+          "name": "최종 검토 및 보고서 완성",
+          "input_ports": [
+            {
+              "name": "draft_report",
+              "type": "text",
+              "description": "비교 보고서 초안(Markdown). 검토 전 원고",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "comparison_table",
+              "type": "table",
+              "description": "서비스·항목별 비교 행 목록. 원 조사의 출처 열을 유지한다",
+              "required": true,
+              "fields": [
+                {
+                  "name": "vendor",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "category",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "item",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "detail",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "price",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_url",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "source_quote",
+                  "type": "text",
+                  "required": false
+                },
+                {
+                  "name": "evidence_status",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "user_request",
+              "type": "text",
+              "description": "사용자가 입력한 최초 자연어 요청 원문",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "final_report",
+              "type": "text",
+              "description": "검토가 끝난 최종 보고서 전체(Markdown)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "요구사항 충족, 근거 일치, 논리, 완성도를 검토하고 최종 보고서를 완성한다.",
+            "instructions": "사용자 요청 원문, draft_report, comparison_table을 대조한다. 확인 항목은 다음과 같다. 요구사항 R1~R5의 충족 여부, draft_report의 주장과 가격 수치가 comparison_table 및 원 근거와 일치하는지, 근거 없는 판단이 단정으로 쓰였는지 여부. 문제가 있으면 고쳐서 최종 보고서 전체를 final_report에 Markdown으로 담는다. 확인일과 출처가 없는 가격은 '자료 부족'으로 표시한다. 보고서 끝에 핵심 미해결 문제를 목록으로 적는다.",
+            "completion_criteria": [
+              "final_report에 세 서비스 모두의 기능, 가격, 장단점 섹션이 있다",
+              "가격 수치마다 확인일과 출처가 함께 표기되어 있거나 '자료 부족'으로 표시되어 있다",
+              "draft_report의 주장이 comparison_table과 어긋나지 않는다",
+              "핵심 미해결 문제가 목록으로 표시되어 있다",
+              "전체 보고서가 final_report에 담겨 있다"
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "초안이 조사 결과와 일치하는지 원본 요청과 비교 표를 함께 대조해야 하므로 최종 검토 단계를 마지막에 둔다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "ChatGPT, Claude, Gemini 세 서비스를 대상으로 한다",
+              "각 서비스의 기능을 조사한다",
+              "각 서비스의 가격을 조사한다",
+              "세 서비스의 장단점을 비교한다",
+              "조사 결과를 보고서 형태로 정리하는 절차를 만든다"
+            ]
+          }
+        },
+        {
+          "id": "output",
+          "type": "output",
+          "name": "최종 보고서",
+          "input_ports": [
+            {
+              "name": "final_report",
+              "type": "text",
+              "description": "검토가 끝난 최종 보고서 전체(Markdown)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "input",
+          "source_port": "user_request",
+          "target_node": "research_chatgpt",
+          "target_port": "request"
+        },
+        {
+          "source_node": "input",
+          "source_port": "user_request",
+          "target_node": "research_claude",
+          "target_port": "request"
+        },
+        {
+          "source_node": "input",
+          "source_port": "user_request",
+          "target_node": "research_gemini",
+          "target_port": "request"
+        },
+        {
+          "source_node": "research_chatgpt",
+          "source_port": "findings",
+          "target_node": "compare_services",
+          "target_port": "chatgpt_findings"
+        },
+        {
+          "source_node": "research_claude",
+          "source_port": "findings",
+          "target_node": "compare_services",
+          "target_port": "claude_findings"
+        },
+        {
+          "source_node": "research_gemini",
+          "source_port": "findings",
+          "target_node": "compare_services",
+          "target_port": "gemini_findings"
+        },
+        {
+          "source_node": "compare_services",
+          "source_port": "draft_report",
+          "target_node": "final_review",
+          "target_port": "draft_report"
+        },
+        {
+          "source_node": "compare_services",
+          "source_port": "comparison_table",
+          "target_node": "final_review",
+          "target_port": "comparison_table"
+        },
+        {
+          "source_node": "input",
+          "source_port": "user_request",
+          "target_node": "final_review",
+          "target_port": "user_request"
+        },
+        {
+          "source_node": "final_review",
+          "source_port": "final_report",
+          "target_node": "output",
+          "target_port": "final_report"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,331 @@
+[
+  {
+    "file": "clear-1.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.6",
+    "model": "claude-haiku (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "clear-2.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.6",
+    "model": "claude-haiku (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "clear-3.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.6",
+    "model": "claude-haiku (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "missing_material-1.json",
+    "case": "missing_material",
+    "prompt_version": "workflow-generator-0.1.6",
+    "model": "claude-haiku (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "missing_material-2.json",
+    "case": "missing_material",
+    "prompt_version": "workflow-generator-0.1.6",
+    "model": "claude-haiku (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "missing_material-3.json",
+    "case": "missing_material",
+    "prompt_version": "workflow-generator-0.1.6",
+    "model": "claude-haiku (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "ambiguous-1.json",
+    "case": "ambiguous",
+    "prompt_version": "workflow-generator-0.1.6",
+    "model": "claude-haiku (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "ambiguous-2.json",
+    "case": "ambiguous",
+    "prompt_version": "workflow-generator-0.1.6",
+    "model": "claude-haiku (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "ambiguous-3.json",
+    "case": "ambiguous",
+    "prompt_version": "workflow-generator-0.1.6",
+    "model": "claude-haiku (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict-1.json",
+    "case": "conflict",
+    "prompt_version": "workflow-generator-0.1.6",
+    "model": "claude-haiku (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict-2.json",
+    "case": "conflict",
+    "prompt_version": "workflow-generator-0.1.6",
+    "model": "claude-haiku (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict-3.json",
+    "case": "conflict",
+    "prompt_version": "workflow-generator-0.1.6",
+    "model": "claude-haiku (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "missing_tool-1.json",
+    "case": "missing_tool",
+    "prompt_version": "workflow-generator-0.1.6",
+    "model": "claude-haiku (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "missing_tool-2.json",
+    "case": "missing_tool",
+    "prompt_version": "workflow-generator-0.1.6",
+    "model": "claude-haiku (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "missing_tool-3.json",
+    "case": "missing_tool",
+    "prompt_version": "workflow-generator-0.1.6",
+    "model": "claude-haiku (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "clear-1.v0.1.7.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.7",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "clear-2.v0.1.7.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.7",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "clear-3.v0.1.7.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.7",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "ambiguous-1.v0.1.7.json",
+    "case": "ambiguous",
+    "prompt_version": "workflow-generator-0.1.7",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "ambiguous-2.v0.1.7.json",
+    "case": "ambiguous",
+    "prompt_version": "workflow-generator-0.1.7",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "ambiguous-3.v0.1.7.json",
+    "case": "ambiguous",
+    "prompt_version": "workflow-generator-0.1.7",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict-1.v0.1.7.json",
+    "case": "conflict",
+    "prompt_version": "workflow-generator-0.1.7",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict-2.v0.1.7.json",
+    "case": "conflict",
+    "prompt_version": "workflow-generator-0.1.7",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict-3.v0.1.7.json",
+    "case": "conflict",
+    "prompt_version": "workflow-generator-0.1.7",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "clear-1.v0.1.8.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.8",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "clear-2.v0.1.8.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.8",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "clear-3.v0.1.8.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.8",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "ambiguous-1.v0.1.8.json",
+    "case": "ambiguous",
+    "prompt_version": "workflow-generator-0.1.8",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "ambiguous-2.v0.1.8.json",
+    "case": "ambiguous",
+    "prompt_version": "workflow-generator-0.1.8",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "ambiguous-3.v0.1.8.json",
+    "case": "ambiguous",
+    "prompt_version": "workflow-generator-0.1.8",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict-1.v0.1.8.json",
+    "case": "conflict",
+    "prompt_version": "workflow-generator-0.1.8",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict-2.v0.1.8.json",
+    "case": "conflict",
+    "prompt_version": "workflow-generator-0.1.8",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict-3.v0.1.8.json",
+    "case": "conflict",
+    "prompt_version": "workflow-generator-0.1.8",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "clear-1.v0.1.9.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.9",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "clear-2.v0.1.9.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.9",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "clear-3.v0.1.9.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.9",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "ambiguous-1.v0.1.9.json",
+    "case": "ambiguous",
+    "prompt_version": "workflow-generator-0.1.9",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "ambiguous-2.v0.1.9.json",
+    "case": "ambiguous",
+    "prompt_version": "workflow-generator-0.1.9",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "ambiguous-3.v0.1.9.json",
+    "case": "ambiguous",
+    "prompt_version": "workflow-generator-0.1.9",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict-1.v0.1.9.json",
+    "case": "conflict",
+    "prompt_version": "workflow-generator-0.1.9",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict-2.v0.1.9.json",
+    "case": "conflict",
+    "prompt_version": "workflow-generator-0.1.9",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict-3.v0.1.9.json",
+    "case": "conflict",
+    "prompt_version": "workflow-generator-0.1.9",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "clear-1.v0.1.10.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.10",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "clear-3.v0.1.10.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.10",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "clear-4.v0.1.10.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.10",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "clear-5.v0.1.10.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.10",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "draft"
+  },
+  {
+    "file": "clear-6.v0.1.10.json",
+    "case": "clear",
+    "prompt_version": "workflow-generator-0.1.10",
+    "model": "claude-haiku-5-5 (FactChat)",
+    "status": "draft"
+  }
+]

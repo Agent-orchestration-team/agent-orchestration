@@ -1,3 +1,4 @@
+import { findGuidance, stageFor } from '../generator/pattern.js';
 import { assessReadiness, type ReadinessReport } from './readiness.js';
 import { ExecutionSaveError } from './store.js';
 import { stepResponseSchema } from './schema.js';
@@ -37,7 +38,7 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
   const record: ExecutionRecord = { id: randomUUID(), status: 'failed', current_node: null, updated_at: new Date().toISOString(), revisions: 0, steps: [], output: {}, error: null };
   const persist = async () => {
     record.updated_at = new Date().toISOString();
-    try { await hooks.checkpoint?.(structuredClone(record)); } catch (cause) { throw new ExecutionSaveError(cause); }
+    try { await hooks.checkpoint?.(structuredClone(record)); } catch { throw new ExecutionSaveError(); }
   };
   let phase = 'input_validation';
   let activeNode: string | null = null;
@@ -81,6 +82,7 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
       const shape: Record<string, z.ZodType> = {};
       for (const p of n.output_ports) shape[p.name] = p.required ? z.string().trim().min(1).max(20000) : z.string().max(20000).optional();
       const contract = z.object({ outputs: z.object(shape).strict(), verdict: isReview ? z.enum(['pass', 'needs_revision']) : z.preprocess(() => null, z.null()), issues: z.array(z.string().min(1)).max(30) }).strict();
+      const stage = envelope.request.pattern && stageFor(n, envelope.request.pattern);
       // A work product may feed several consumers. Budget for the tightest downstream
       // fan-in; leave room for JSON, task instructions and the original request.
       const outputLengthTargets: Record<string, number> = {};
@@ -94,6 +96,7 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
       }
       const prompt = JSON.stringify({
         node: { id: n.id, name: n.name },
+        ...(stage && { pattern_guidance: { ...envelope.request.pattern, source: findGuidance(envelope.request.pattern)!.source, ...stage } }),
         intent: checked.response.intent, task: n.task,
         inputs: revision?.node_id === n.id ? {} : inputs,
         revision: revision?.node_id === n.id ? revision : null,

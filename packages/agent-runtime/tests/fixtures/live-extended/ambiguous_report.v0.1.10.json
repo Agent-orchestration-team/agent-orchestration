@@ -1,0 +1,31 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "ambiguous_report",
+  "request": {
+    "request": "보고서 하나 써줘.",
+    "confirmed_requirements": [],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "needs_clarification",
+    "intent": {
+      "goal": "사용자가 요청한 보고서 한 편을 작성하는 것. 주제와 목적은 아직 정해지지 않았다.",
+      "requirements": [],
+      "assumptions": [],
+      "deliverable": "보고서 본문. 형식과 분량은 아직 정해지지 않았다."
+    },
+    "questions": [
+      "어떤 주제에 대한 보고서인가요? 목적이 있다면(예: 현황 정리, 제안, 분석 결과 보고 등) 함께 알려주세요.",
+      "보고서를 읽을 대상은 누구이고, 원하는 분량이나 형식(예: 줄 수, 문서 형식, 목차 포함 여부)이 있나요?",
+      "작성에 참고할 자료(파일, 웹 주소, 수치 등)가 있나요, 아니면 제가 제공된 요청 내용만으로 작성하면 되나요?"
+    ],
+    "workflow": null
+  }
+}

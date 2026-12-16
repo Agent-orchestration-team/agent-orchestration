@@ -36,7 +36,9 @@ export async function executeStep(input: StepInput, execute: StepExecutor): Prom
   }
   if (termination === 'timeout') result = {
     ok: false, error: `단계 실행 제한 시간(${limit}ms)을 초과했습니다.`,
+    ...(result.resolvedExecution && {resolvedExecution:result.resolvedExecution}),
     ...(result.toolTrace ? { toolTrace: result.toolTrace } : {}),
+    ...(result.metadata && { metadata: result.metadata }),
   };
   return { result, termination };
 }

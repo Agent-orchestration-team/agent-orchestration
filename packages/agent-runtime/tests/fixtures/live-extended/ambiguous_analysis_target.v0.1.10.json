@@ -1,0 +1,34 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "ambiguous_analysis_target",
+  "request": {
+    "request": "데이터 분석해서 인사이트 뽑아줘.",
+    "confirmed_requirements": [],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "needs_clarification",
+    "intent": {
+      "goal": "사용자가 제공할 데이터를 분석해 의미 있는 인사이트를 도출하는 것",
+      "requirements": [],
+      "assumptions": [
+        "현재 분석할 데이터 파일이나 자료가 전달되지 않았다.",
+        "현재 요청만으로는 분석 대상과 목적이 특정되지 않았다."
+      ],
+      "deliverable": "분석 결과에서 도출한 인사이트 요약 (세부 형식은 확인 후 정함)"
+    },
+    "questions": [
+      "분석할 데이터는 무엇이며, 어떤 형태로 전달하실 수 있나요? 예: 표 형식 파일, 문서 내용을 붙여넣은 텍스트, 데이터 설명 등 (현재 첨부된 자료가 없습니다.)",
+      "인사이트를 얻어 무엇을 결정하거나 확인하려는 목적인가요? 예: 매출 변화 원인 파악, 고객 특성 이해, 업무 개선점 찾기 등",
+      "결과물은 어떤 형태를 원하시나요? 예: 핵심 요약 문단, 항목별 인사이트 목록, 근거 수치를 포함한 표 등"
+    ],
+    "workflow": null
+  }
+}

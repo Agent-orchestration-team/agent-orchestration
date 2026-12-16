@@ -2,6 +2,8 @@ import {parseArgs} from 'node:util';
 import {readFile,stat} from 'node:fs/promises';
 import {resolve,dirname} from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {latestGuidance} from '../generator/pattern.js';
+import {loadGuidance} from '../guidance/load.js';
 import {planTask,runTask} from './session.js';
 import {createGenerationProvider} from '../generator/provider.js';
 import {previewGeneration} from '../generator/preview.js';
@@ -10,17 +12,20 @@ import {reportMarkdown,pendingArtifacts,redactSecrets} from '../execution/report
 import {loadInputFiles} from '../execution/files.js';
 import {runModel} from '../run.js';
 import {backend,providerId,PREFIXES} from '../providers/config.js';
+import { printArgError } from 'agent-ai-execution/cli-args.js';
 async function json(path:string){if((await stat(path)).size>2000000)throw Error('FILE_LIMIT');return JSON.parse(await readFile(path,'utf8'));}
 async function main(){
- const {values:v}=parseArgs({options:{request:{type:'string'},run:{type:'string'},inputs:{type:'string'},'input-files':{type:'string'},check:{type:'boolean'},help:{type:'boolean'}},strict:true});
- if(v.help){console.log('계획: npm.cmd run task -- --request "요청"\n실행: npm.cmd run task -- --run .local/tasks/ID/record.json\n추가 자료: --inputs inputs.json 또는 --input-files files.json\n준비 검사만: --run ... --check\n계획과 실행은 실제 API 사용. --check는 API 호출 없음.');return;}
+ const {values:v}=parseArgs({options:{pattern:{type:'string'},request:{type:'string'},run:{type:'string'},inputs:{type:'string'},'input-files':{type:'string'},check:{type:'boolean'},help:{type:'boolean'}},strict:true});
+ if(v.help){console.log('계획: npm.cmd run task -- --request "요청" [--pattern decision-tradeoffs]\n실행: npm.cmd run task -- --run .local/tasks/ID/record.json\n추가 자료: --inputs inputs.json 또는 --input-files files.json\n준비 검사만: --run ... --check\n계획과 실행은 실제 API 사용. --check는 API 호출 없음.');return;}
  if([v.request,v.run].filter(x=>x!==undefined).length!==1 || (v.request!==undefined&&(v.inputs||v['input-files']||v.check)))throw Error('ARGS');
+ await loadGuidance();
+ if(v.pattern!==undefined && (v.request===undefined || !latestGuidance(v.pattern))){console.error('패턴은 --request와 함께 --pattern <ID>로 선택하세요. 목록: npm.cmd run guidance');process.exitCode=1;return;}
  const env={...process.env},redact=(s:string)=>redactSecrets(s,env),encode=(x:unknown)=>redact(JSON.stringify(x,null,2));
  const abort=new AbortController(),cancel=()=>abort.abort();process.once('SIGINT',cancel);
  try{
   if(v.request!==undefined){
    console.log('[PLAN] AI로 계획을 만듭니다. 작업 실행은 별도 명령입니다.');
-   const result=await planTask(v.request,createGenerationProvider(env),abort.signal,backend(env)==='factchat'?{maxOutputTokens:16384}:{});
+   const result=await planTask(v.request,createGenerationProvider(env),abort.signal,backend(env)!=='direct'?{maxOutputTokens:16384}:{},v.pattern ? {id:v.pattern,version:latestGuidance(v.pattern)!.version} : undefined);
    const dir=resolve('.local/tasks',result.run_id),path=resolve(dir,'record.json');
    await atomicWrite(path,encode(result));
    if(result.outcome==='failed'){console.error(result.error?.code??'PLAN_FAILED');console.log(`기록: ${path}`);process.exitCode=1;return;}
@@ -63,4 +68,4 @@ async function main(){
   console.log(`상태: ${result.status}\n실행 기록: ${resolve(dir,'execution.json')}`);
  }finally{process.removeListener('SIGINT',cancel);}
 }
-main().catch(()=>{console.error('요청·생성 기록·추가 입력·설정을 확인하세요. user_request는 자동 전달되므로 직접 지정하지 마세요. npm.cmd run task -- --help');process.exitCode=1;});
+main().catch((e: unknown) => { if (printArgError(e)) return; console.error('요청·생성 기록·추가 입력·설정을 확인하세요. user_request는 자동 전달되므로 직접 지정하지 마세요. npm.cmd run task -- --help');process.exitCode=1;});

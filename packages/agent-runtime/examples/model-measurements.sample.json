@@ -1,0 +1,150 @@
+{
+  "recordVersion": 1,
+  "evaluatedAt": "2026-12-04T14:53:21.238Z",
+  "models": [
+    "claude-haiku-5-5",
+    "gpt-6.2-sol",
+    "gemini-4-hydrogen"
+  ],
+  "repeat": 1,
+  "skills": [
+    {
+      "skill": "extraction",
+      "label": "자료에서 값 정리",
+      "classifiedAs": "extraction",
+      "classificationOk": true,
+      "recommended": "claude-haiku-5-5",
+      "recommendedBasis": "강점 미확인(비용·품질 기준)",
+      "measured": [
+        {
+          "model": "gpt-6.2-sol",
+          "runs": 4,
+          "passedRuns": 4,
+          "passRate": 1,
+          "tokens": 1539,
+          "seconds": 11,
+          "errors": []
+        },
+        {
+          "model": "claude-haiku-5-5",
+          "runs": 4,
+          "passedRuns": 4,
+          "passRate": 1,
+          "tokens": 3997,
+          "seconds": 10.9,
+          "errors": []
+        },
+        {
+          "model": "gemini-4-hydrogen",
+          "runs": 4,
+          "passedRuns": 4,
+          "passRate": 1,
+          "tokens": 5573,
+          "seconds": 29.3,
+          "errors": []
+        }
+      ],
+      "bestModel": "gpt-6.2-sol",
+      "verdict": "match"
+    },
+    {
+      "skill": "search",
+      "label": "웹 검색",
+      "classifiedAs": "search",
+      "classificationOk": true,
+      "recommended": "gpt-6.2-sol",
+      "recommendedBasis": "강점 미확인(비용·품질 기준)",
+      "measured": [],
+      "bestModel": null,
+      "verdict": "not_measured"
+    },
+    {
+      "skill": "research",
+      "label": "자료 조사",
+      "classifiedAs": "research",
+      "classificationOk": true,
+      "recommended": "gpt-6.2-sol",
+      "recommendedBasis": "강점 미확인(비용·품질 기준)",
+      "measured": [],
+      "bestModel": null,
+      "verdict": "not_measured"
+    },
+    {
+      "skill": "coding",
+      "label": "코딩",
+      "classifiedAs": "coding",
+      "classificationOk": true,
+      "recommended": "gpt-6.2-sol",
+      "recommendedBasis": "강점 2",
+      "measured": [],
+      "bestModel": null,
+      "verdict": "not_measured"
+    },
+    {
+      "skill": "analysis",
+      "label": "비교·분석·종합",
+      "classifiedAs": "analysis",
+      "classificationOk": true,
+      "recommended": "gpt-6.2-sol",
+      "recommendedBasis": "강점 3",
+      "measured": [],
+      "bestModel": null,
+      "verdict": "not_measured"
+    },
+    {
+      "skill": "writing",
+      "label": "보고서·글 작성",
+      "classifiedAs": "writing",
+      "classificationOk": true,
+      "recommended": "gpt-6.2-sol",
+      "recommendedBasis": "강점 2",
+      "measured": [],
+      "bestModel": null,
+      "verdict": "not_measured"
+    },
+    {
+      "skill": "review",
+      "label": "검토",
+      "classifiedAs": "review",
+      "classificationOk": true,
+      "recommended": "gpt-6.2-sol",
+      "recommendedBasis": "강점 미확인(비용·품질 기준)",
+      "measured": [
+        {
+          "model": "gpt-6.2-sol",
+          "runs": 3,
+          "passedRuns": 3,
+          "passRate": 1,
+          "tokens": 1386,
+          "seconds": 7,
+          "errors": []
+        },
+        {
+          "model": "gemini-4-hydrogen",
+          "runs": 3,
+          "passedRuns": 3,
+          "passRate": 1,
+          "tokens": 2687,
+          "seconds": 10.2,
+          "errors": []
+        },
+        {
+          "model": "claude-haiku-5-5",
+          "runs": 3,
+          "passedRuns": 3,
+          "passRate": 1,
+          "tokens": 2806,
+          "seconds": 6.5,
+          "errors": []
+        }
+      ],
+      "bestModel": "gpt-6.2-sol",
+      "verdict": "match"
+    }
+  ],
+  "calls": {
+    "estimatedMax": 42,
+    "used": 21
+  },
+  "note": "규칙으로 확인할 수 있는 항목만 채점합니다. 과제 수가 적어 방향을 보는 용도이며, 글 작성의 문체·내용 품질과 검색·조사 능력은 측정하지 않습니다. 검토는 심어 둔 틀린 값을 짚는지만 봅니다."
+}

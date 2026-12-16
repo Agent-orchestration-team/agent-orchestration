@@ -1,0 +1,207 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "clear_presentation_outline",
+  "request": {
+    "request": "캡스톤 중간 발표 10분 분량의 슬라이드 개요를 만들어줘. 문제 정의, 해결 방법, 진행 상황, 남은 일정 순서로 구성해줘.",
+    "confirmed_requirements": [
+      "10분 분량",
+      "문제 정의·해결 방법·진행 상황·남은 일정 순서"
+    ],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "캡스톤 중간 발표 10분 분량의 슬라이드 개요를 문제 정의, 해결 방법, 진행 상황, 남은 일정 순서로 작성한다.",
+      "requirements": [
+        "10분 분량",
+        "문제 정의·해결 방법·진행 상황·남은 일정 순서"
+      ],
+      "assumptions": [
+        "가정한 발표 시간 배분: 문제 정의 2분, 해결 방법 3분, 진행 상황 3분, 남은 일정 2분(사용자가 바꿀 수 있음)",
+        "가정한 슬라이드 수: 표지를 포함해 8~10장 내외(사용자가 바꿀 수 있음)",
+        "캡스톤 프로젝트의 실제 내용(문제, 해결 방법, 진행 상황, 일정)은 입력 자료로 제공되어야 하며, 제공되지 않은 내용은 지어내지 않는다.",
+        "외부 검색은 허용되어 있으나 이 작업은 제공된 프로젝트 자료를 기준으로 개요를 작성한다."
+      ],
+      "deliverable": "10분 분량 캡스톤 중간 발표의 슬라이드별 제목, 핵심 내용, 발표 시간 배분을 담은 Markdown 슬라이드 개요"
+    },
+    "questions": [],
+    "workflow": {
+      "name": "캡스톤 중간 발표 슬라이드 개요 작성",
+      "nodes": [
+        {
+          "id": "input",
+          "type": "input",
+          "name": "프로젝트 자료 입력",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "project_materials",
+              "type": "text",
+              "description": "캡스톤 프로젝트의 문제 정의, 해결 방법, 현재 진행 상황, 남은 일정에 대한 설명 원문",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "outline_draft",
+          "type": "work_step",
+          "name": "슬라이드 개요 작성",
+          "input_ports": [
+            {
+              "name": "project_materials",
+              "type": "text",
+              "description": "캡스톤 프로젝트의 문제 정의, 해결 방법, 현재 진행 상황, 남은 일정에 대한 설명 원문",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "slide_outline",
+              "type": "text",
+              "description": "문제 정의, 해결 방법, 진행 상황, 남은 일정 순서의 Markdown 슬라이드 개요",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "제공된 프로젝트 자료를 바탕으로 10분 분량 중간 발표의 슬라이드 개요를 작성한다.",
+            "instructions": "입력된 프로젝트 자료만 근거로 슬라이드 개요를 Markdown으로 작성한다. 순서는 문제 정의, 해결 방법, 진행 상황, 남은 일정으로 고정한다. 각 슬라이드에는 슬라이드 번호, 제목, 발표 시간(가정: 문제 정의 2분, 해결 방법 3분, 진행 상황 3분, 남은 일정 2분), 핵심 bullet 2~4개를 쓴다. 자료에 없는 수치나 결과는 만들지 말고 '자료 확인 필요'로 표시한다.",
+            "completion_criteria": [
+              "네 개 섹션이 문제 정의, 해결 방법, 진행 상황, 남은 일정 순서로 모두 포함된다.",
+              "전체 발표 시간 합계가 10분이다.",
+              "각 슬라이드에 제목, 발표 시간, 핵심 bullet이 있다.",
+              "제공 자료에 없는 수치나 결과가 포함되지 않았다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "요청이 명확한 구성 순서와 시간 조건을 제시하므로 순차 작성 작업으로 구성했다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "캡스톤 프로젝트의 문제, 해결 방법, 진행 상황, 남은 일정 내용이 담긴 자료 또는 설명",
+                "input_port": "project_materials"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "10분 분량",
+              "문제 정의·해결 방법·진행 상황·남은 일정 순서"
+            ]
+          }
+        },
+        {
+          "id": "final_review",
+          "type": "work_step",
+          "name": "슬라이드 개요 검토",
+          "input_ports": [
+            {
+              "name": "source_materials",
+              "type": "text",
+              "description": "검토 기준이 되는 원본 프로젝트 자료",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "draft_outline",
+              "type": "text",
+              "description": "앞 단계에서 작성된 슬라이드 개요",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "reviewed_outline",
+              "type": "text",
+              "description": "검토를 거친 최종 슬라이드 개요 전체 답변(Markdown)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "작성된 슬라이드 개요가 요구사항과 원본 자료에 맞는지 검토하고 최종 답변을 확정한다.",
+            "instructions": "원본 프로젝트 자료와 작성된 슬라이드 개요를 대조한다. 확인할 것은 순서(문제 정의, 해결 방법, 진행 상황, 남은 일정), 발표 시간 합계 10분, 주장과 수치의 원본 근거 일치 여부, 자료 확인 필요 표시의 적절성이다. 문제가 있으면 수정한 뒤 전체 개요를 Markdown으로 출력한다. 핵심 미해결 문제는 답변 끝에 별도 항목으로 표시한다.",
+            "completion_criteria": [
+              "요구사항 두 항목이 모두 충족된다.",
+              "개요의 주요 주장과 수치가 원본 자료와 일치하거나 '자료 확인 필요'로 표시된다.",
+              "최종 답변 전체가 읽기 쉬운 Markdown으로 출력된다.",
+              "핵심 미해결 문제가 목록으로 표시된다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "발표 자료의 근거 일치와 조건 충족을 최종 확인하기 위해 검토 단계를 둔다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "10분 분량",
+              "문제 정의·해결 방법·진행 상황·남은 일정 순서"
+            ]
+          }
+        },
+        {
+          "id": "output",
+          "type": "output",
+          "name": "최종 슬라이드 개요",
+          "input_ports": [
+            {
+              "name": "final_outline",
+              "type": "text",
+              "description": "검토를 거친 최종 슬라이드 개요",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "input",
+          "source_port": "project_materials",
+          "target_node": "outline_draft",
+          "target_port": "project_materials"
+        },
+        {
+          "source_node": "input",
+          "source_port": "project_materials",
+          "target_node": "final_review",
+          "target_port": "source_materials"
+        },
+        {
+          "source_node": "outline_draft",
+          "source_port": "slide_outline",
+          "target_node": "final_review",
+          "target_port": "draft_outline"
+        },
+        {
+          "source_node": "final_review",
+          "source_port": "reviewed_outline",
+          "target_node": "output",
+          "target_port": "final_outline"
+        }
+      ]
+    }
+  }
+}

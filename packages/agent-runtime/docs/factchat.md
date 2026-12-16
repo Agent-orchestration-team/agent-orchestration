@@ -4,7 +4,7 @@ Agent Runtime 0.15.0은 학교 API 키 하나로 세 모델 계열을 선택한�
 
 ## 설정 순서
 
-새 ZIP의 `packages/agent-runtime` 폴더를 VS Code에서 연다. 기존 `.env`와 `.local`은 보관하고, 새 `.env.example`을 참고해 설정한다. 이미 사용 중인 `.env`를 복사 명령으로 덮어쓰지 않는다.
+새 ZIP의 `agent-runtime` 폴더를 VS Code에서 연다. 기존 `.env`와 `.local`은 보관하고, 새 `.env.example`을 참고해 설정한다. 이미 사용 중인 `.env`를 복사 명령으로 덮어쓰지 않는다.
 
 ```dotenv
 AI_BACKEND=factchat
@@ -18,6 +18,8 @@ CLAUDE_MODEL=
 WORKFLOW_PROVIDER=openai
 WORKFLOW_MODEL=
 ```
+
+(0.58.24부터 `.env.example`에는 후보 모델이 미리 채워져 있고 키만 넣으면 됩니다. 모델 확인은 `npm.cmd run models:check`, 자세한 설명은 [workflow-agent.md](workflow-agent.md)의 "모델 연결".)
 
 키를 넣은 후 모델 목록부터 확인한다. 모델 ID는 임의로 넣지 말고 학교 API가 반환한 `id`를 사용한다. 화면에 표시되는 모델 별칭이 API ID와 같다고 가정하지 않는다.
 

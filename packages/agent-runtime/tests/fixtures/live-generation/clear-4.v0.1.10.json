@@ -1,0 +1,379 @@
+{
+  "schema_version": "0.1",
+  "status": "draft",
+  "intent": {
+    "goal": "기획안 A·B·C를 개발 난이도, 사용자 가치, 차별성 기준으로 비교하고 추천 보고서를 작성한다.",
+    "requirements": [
+      "개발 난이도·사용자 가치·차별성으로 비교",
+      "기획안 A·B·C를 대상으로 비교를 수행한다",
+      "비교 결과를 바탕으로 추천 보고서를 작성한다"
+    ],
+    "assumptions": [
+      "가정한 채점 방식: 세 기준을 각각 1~5 정수로 채점한다. 개발 난이도는 높을수록 어렵다(1 매우 쉬움, 5 매우 어려움). 사용자 가치와 차별성은 높을수록 좋다.",
+      "가정한 합산 방식: 합계는 (6 - 개발 난이도) + 사용자 가치 + 차별성으로 계산하며 세 기준의 가중치는 같다고 보고 범위는 3~15점이다. 사용자가 가중치나 계산 방식을 바꿀 수 있다.",
+      "기획안 A·B·C의 원문이나 요약이 아직 제공되지 않았다. 자료가 제공되기 전에는 실제 채점과 추천을 수행할 수 없다.",
+      "외부 검색은 허용되어 있으나 이 절차에 연결된 검색 도구는 없다. 제공된 기획안 자료를 중심으로 판단하며, 근거가 부족한 항목은 '자료 부족'으로 표시한다.",
+      "추천은 합계가 가장 높은 안을 기본으로 하되, 자료 부족 항목이 있는 안은 합계 비교에서 제외하고 그 사실을 보고서에 명시한다.",
+      "보고서는 읽기 쉬운 Markdown 형식으로 작성한다."
+    ],
+    "deliverable": "기획안 A·B·C의 개발 난이도·사용자 가치·차별성 채점표와 합계, 그리고 추천 결론과 근거를 담은 Markdown 추천 보고서"
+  },
+  "questions": [],
+  "workflow": {
+    "name": "기획안 A·B·C 비교 및 추천 보고서 작성",
+    "nodes": [
+      {
+        "id": "input",
+        "type": "input",
+        "name": "기획안 자료 입력",
+        "input_ports": [],
+        "output_ports": [
+          {
+            "name": "plans",
+            "type": "text",
+            "description": "기획안 A·B·C의 원문 또는 요약 텍스트. 각 안이 구분되어 있어야 한다.",
+            "required": true,
+            "fields": []
+          }
+        ],
+        "task": null
+      },
+      {
+        "id": "score_plans",
+        "type": "work_step",
+        "name": "기획안 3개 기준 채점",
+        "input_ports": [
+          {
+            "name": "plans",
+            "type": "text",
+            "description": "기획안 A·B·C의 원문 또는 요약 텍스트. 각 안이 구분되어 있어야 한다.",
+            "required": true,
+            "fields": []
+          }
+        ],
+        "output_ports": [
+          {
+            "name": "score_table",
+            "type": "table",
+            "description": "기획안별 개발 난이도·사용자 가치·차별성 점수, 합계, 근거 인용을 담은 채점표",
+            "required": true,
+            "fields": [
+              {
+                "name": "plan",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "development_difficulty",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "user_value",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "differentiation",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "total",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "source_quote",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "note",
+                "type": "text",
+                "required": false
+              }
+            ]
+          }
+        ],
+        "task": {
+          "kind": "work",
+          "purpose": "기획안 A·B·C를 개발 난이도, 사용자 가치, 차별성 세 기준으로 같은 방식으로 채점한다.",
+          "instructions": "제공된 기획안 자료에서 A, B, C 각 안을 찾아 개발 난이도·사용자 가치·차별성을 1~5 정수로 채점한다. 개발 난이도는 높을수록 어렵다(1 매우 쉬움, 5 매우 어려움). 사용자 가치와 차별성은 높을수록 좋다. 점수마다 근거가 되는 원문을 source_quote에 그대로 인용한다. 근거가 없어 점수를 정할 수 없는 칸에는 중립값, 평균, 보수적 추정을 넣지 말고 '자료 부족'이라고 쓴다. 합계는 (6 - 개발 난이도) + 사용자 가치 + 차별성으로 계산하고, 자료 부족이 있는 안은 합계 칸에 '비교 불가'라고 쓴다. 자료 부족 사유는 note에 적는다. 외부 자료를 임의로 만들지 않는다.",
+          "completion_criteria": [
+            "A, B, C 각 안에 대해 세 기준 점수 또는 '자료 부족'이 모두 채워져 있다.",
+            "모든 점수에 원문 인용(source_quote)이 있다. 근거가 없는 칸은 '자료 부족'으로 표시되어 있다.",
+            "합계는 (6 - 개발 난이도) + 사용자 가치 + 차별성 방식으로 계산되었거나 자료 부족 안은 '비교 불가'로 표시되어 있다."
+          ],
+          "rationale": {
+            "kind": "model_proposal",
+            "reference_id": null,
+            "location": null,
+            "reason": "세 기준 비교를 같은 척도로 수행하고 근거 없는 점수를 구분하기 위해 채점표를 먼저 만든다."
+          },
+          "prerequisites": [
+            {
+              "kind": "input",
+              "description": "기획안 A·B·C의 원문 또는 요약을 입력 자료로 제공한다.",
+              "input_port": "plans"
+            }
+          ],
+          "required_tools": [],
+          "missing_capabilities": [],
+          "requirement_refs": [
+            "개발 난이도·사용자 가치·차별성으로 비교",
+            "기획안 A·B·C를 대상으로 비교를 수행한다"
+          ]
+        }
+      },
+      {
+        "id": "write_report",
+        "type": "work_step",
+        "name": "추천 보고서 초안 작성",
+        "input_ports": [
+          {
+            "name": "plans",
+            "type": "text",
+            "description": "기획안 A·B·C의 원문 또는 요약 텍스트. 각 안이 구분되어 있어야 한다.",
+            "required": true,
+            "fields": []
+          },
+          {
+            "name": "score_table",
+            "type": "table",
+            "description": "기획안별 개발 난이도·사용자 가치·차별성 점수, 합계, 근거 인용을 담은 채점표",
+            "required": true,
+            "fields": [
+              {
+                "name": "plan",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "development_difficulty",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "user_value",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "differentiation",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "total",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "source_quote",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "note",
+                "type": "text",
+                "required": false
+              }
+            ]
+          }
+        ],
+        "output_ports": [
+          {
+            "name": "report_draft",
+            "type": "text",
+            "description": "채점 결과와 추천 결론을 담은 Markdown 보고서 초안",
+            "required": true,
+            "fields": []
+          }
+        ],
+        "task": {
+          "kind": "work",
+          "purpose": "채점표를 근거로 기획안 A·B·C의 비교 결과와 추천 결론을 보고서로 정리한다.",
+          "instructions": "채점표의 점수와 합계를 그대로 사용해 비교 결과를 정리한다. 합계가 가장 높은 안을 추천하되, 자료 부족 또는 비교 불가 항목이 있으면 그 안은 합계 비교에서 제외하고 어떤 기준이 부족했는지 명시한다. 채점표에 없는 수치나 근거를 새로 만들지 않는다. 기획안 원문에서 각 안의 핵심 내용을 짧게 요약해 비교 맥락으로 함께 제시한다. 보고서는 Markdown으로 작성하며 제목, 채점 방식, 비교표, 추천 결론, 근거, 자료 부족 및 한계 순서로 구성한다.",
+          "completion_criteria": [
+            "보고서에 채점 방식(세 기준 척도, 개발 난이도 방향, 합산 방식)이 명시되어 있다.",
+            "채점표의 점수·합계와 보고서의 수치가 일치한다.",
+            "추천 결론에 근거 점수가 함께 제시되고, 자료 부족 또는 비교 불가 항목이 있으면 그 사실과 제외 이유가 명시되어 있다.",
+            "보고서가 Markdown 형식으로 작성되어 있다."
+          ],
+          "rationale": {
+            "kind": "model_proposal",
+            "reference_id": null,
+            "location": null,
+            "reason": "채점표 결과를 사용자가 읽을 수 있는 추천 보고서로 바꾸는 단계가 필요하다."
+          },
+          "prerequisites": [],
+          "required_tools": [],
+          "missing_capabilities": [],
+          "requirement_refs": [
+            "비교 결과를 바탕으로 추천 보고서를 작성한다",
+            "개발 난이도·사용자 가치·차별성으로 비교"
+          ]
+        }
+      },
+      {
+        "id": "final_review",
+        "type": "work_step",
+        "name": "최종 검토",
+        "input_ports": [
+          {
+            "name": "report_draft",
+            "type": "text",
+            "description": "채점 결과와 추천 결론을 담은 Markdown 보고서 초안",
+            "required": true,
+            "fields": []
+          },
+          {
+            "name": "original_plans",
+            "type": "text",
+            "description": "기획안 A·B·C의 원문 또는 요약 텍스트. 각 안이 구분되어 있어야 한다.",
+            "required": true,
+            "fields": []
+          },
+          {
+            "name": "score_table",
+            "type": "table",
+            "description": "기획안별 개발 난이도·사용자 가치·차별성 점수, 합계, 근거 인용을 담은 채점표",
+            "required": true,
+            "fields": [
+              {
+                "name": "plan",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "development_difficulty",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "user_value",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "differentiation",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "total",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "source_quote",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "note",
+                "type": "text",
+                "required": false
+              }
+            ]
+          }
+        ],
+        "output_ports": [
+          {
+            "name": "reviewed_report",
+            "type": "text",
+            "description": "검토를 거쳐 보완된 최종 추천 보고서 전체 내용(Markdown)",
+            "required": true,
+            "fields": []
+          }
+        ],
+        "task": {
+          "kind": "final_review",
+          "purpose": "보고서의 요구사항 충족, 점수와 원문 근거의 일치, 추천 논리, 완성도를 검토하고 최종 보고서를 확정한다.",
+          "instructions": "원본 기획안 자료, 채점표, 추천 보고서 초안을 대조한다. 요구된 세 기준으로 비교했는지, 추천 결론이 채점표의 합계와 일치하는지, 주요 주장과 인용이 원본 기획안과 맞는지 확인한다. 근거가 없는 점수가 확정된 것처럼 쓰였거나 자료 부족 항목이 숨겨졌다면 수정한다. 핵심 미해결 문제가 있으면 보고서 안에 별도 항목으로 표시한다. 최종 답변 전체를 Markdown 보고서로 출력한다.",
+          "completion_criteria": [
+            "세 기준(개발 난이도·사용자 가치·차별성)과 A·B·C 비교가 모두 반영되어 있다.",
+            "추천 결론과 수치가 채점표 및 원본 근거와 일치한다.",
+            "자료 부족, 비교 불가, 핵심 미해결 문제가 보고서에 명시되어 있다.",
+            "최종 출력에 검토를 거친 보고서 전체가 담겨 있다."
+          ],
+          "rationale": {
+            "kind": "model_proposal",
+            "reference_id": null,
+            "location": null,
+            "reason": "추천 보고서가 원본 자료와 채점 근거에 맞는지 확인하기 위해 마지막 검토 단계를 둔다."
+          },
+          "prerequisites": [],
+          "required_tools": [],
+          "missing_capabilities": [],
+          "requirement_refs": [
+            "개발 난이도·사용자 가치·차별성으로 비교",
+            "기획안 A·B·C를 대상으로 비교를 수행한다",
+            "비교 결과를 바탕으로 추천 보고서를 작성한다"
+          ]
+        }
+      },
+      {
+        "id": "output",
+        "type": "output",
+        "name": "최종 추천 보고서",
+        "input_ports": [
+          {
+            "name": "final_report",
+            "type": "text",
+            "description": "검토를 거쳐 보완된 최종 추천 보고서 전체 내용(Markdown)",
+            "required": true,
+            "fields": []
+          }
+        ],
+        "output_ports": [],
+        "task": null
+      }
+    ],
+    "edges": [
+      {
+        "source_node": "input",
+        "source_port": "plans",
+        "target_node": "score_plans",
+        "target_port": "plans"
+      },
+      {
+        "source_node": "input",
+        "source_port": "plans",
+        "target_node": "write_report",
+        "target_port": "plans"
+      },
+      {
+        "source_node": "score_plans",
+        "source_port": "score_table",
+        "target_node": "write_report",
+        "target_port": "score_table"
+      },
+      {
+        "source_node": "write_report",
+        "source_port": "report_draft",
+        "target_node": "final_review",
+        "target_port": "report_draft"
+      },
+      {
+        "source_node": "input",
+        "source_port": "plans",
+        "target_node": "final_review",
+        "target_port": "original_plans"
+      },
+      {
+        "source_node": "score_plans",
+        "source_port": "score_table",
+        "target_node": "final_review",
+        "target_port": "score_table"
+      },
+      {
+        "source_node": "final_review",
+        "source_port": "reviewed_report",
+        "target_node": "output",
+        "target_port": "final_report"
+      }
+    ]
+  }
+}

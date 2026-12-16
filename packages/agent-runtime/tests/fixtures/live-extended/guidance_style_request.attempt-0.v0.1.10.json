@@ -1,0 +1,175 @@
+{
+  "note": "first attempt as the model wrote it (input ports left to the edges). The edge fill used to mark every filled port required, so optional context caused OPTIONAL_SOURCE.",
+  "case": "guidance_style_request",
+  "request": {
+    "request": "신입 개발자 온보딩 체크리스트를 만들어줘. 첫 주, 첫 달, 석 달 단위로 나눠줘.",
+    "confirmed_requirements": [
+      "첫 주·첫 달·석 달 단위"
+    ],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "candidate": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "신입 개발자가 입사 후 단계별로 수행하고 확인할 수 있는 온보딩 체크리스트를 작성한다.",
+      "requirements": [
+        "신입 개발자 온보딩 체크리스트를 만든다",
+        "첫 주·첫 달·석 달 단위로 나눈다"
+      ],
+      "assumptions": [
+        "대상은 일반적인 신입 개발자로 가정하며, 회사 고유의 도구·절차는 포함하지 않는다. 추가 맥락이 입력되면 이를 반영한다.",
+        "기간 구분은 첫 주=입사 후 1~5 근무일, 첫 달=1~4주차, 석 달=2개월차부터 3개월차까지로 가정한다.",
+        "각 항목에는 체크 여부와 담당자(본인, 멘토, 팀장 등)를 함께 적는 형식을 제안한다.",
+        "가정한 평가 기준: 없음. 이번 작업은 비교·채점이 아니라 체크리스트 작성이다.",
+        "외부 자료 검색은 허용되어 있으나, 이번 초안에서는 필수 자료로 쓰지 않는다. 제공된 자료 없이 일반적인 온보딩 관행을 바탕으로 작성한다."
+      ],
+      "deliverable": "첫 주·첫 달·석 달 단위로 나뉜 신입 개발자 온보딩 체크리스트 (읽기 쉬운 Markdown)"
+    },
+    "questions": [],
+    "workflow": {
+      "name": "신입 개발자 온보딩 체크리스트 초안 워크플로우",
+      "nodes": [
+        {
+          "id": "input",
+          "type": "input",
+          "name": "온보딩 맥락 입력",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "onboarding_context",
+              "type": "text",
+              "description": "회사, 팀, 직무 등 선택적 맥락 정보. 없으면 일반적인 신입 개발자 기준으로 작성한다.",
+              "required": false,
+              "fields": []
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "draft_checklist",
+          "type": "work_step",
+          "name": "단계별 온보딩 체크리스트 작성",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "checklist_draft",
+              "type": "text",
+              "description": "첫 주, 첫 달, 석 달 단위로 나뉜 온보딩 체크리스트 초안 (Markdown)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "신입 개발자가 기간별로 무엇을 해야 하는지 명확히 보여주는 체크리스트 초안을 만든다.",
+            "instructions": "첫 주, 첫 달, 석 달 세 구간으로 나눠 각 구간의 항목을 작성한다. 각 항목은 체크박스 형식으로 쓰고, 담당자와 완료 확인 방법을 함께 적는다. 첫 주에는 계정·개발 환경 설정, 팀·코드베이스 소개, 첫 작업 배정 등을 포함한다. 첫 달에는 기능 단위 작업 수행, 코드 리뷰 참여, 팀 회의 참여 등을 포함한다. 석 달에는 독립적 기능 개발, 배포 절차 이해, 피드백 면담 등을 포함한다. 제공된 맥락이 있으면 반영하고, 없으면 일반적인 기준으로 작성한다. 실제 실행 결과나 완료 사실을 지어내지 않는다.",
+            "completion_criteria": [
+              "첫 주, 첫 달, 석 달 세 구간이 모두 구분되어 있다.",
+              "각 구간에 최소 3개 이상의 체크 항목이 있다.",
+              "각 항목에 담당자와 완료 확인 방법이 적혀 있다.",
+              "맥락 입력이 없을 때 일반적인 신입 개발자 기준으로 작성되었음이 명시되어 있다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "제공된 참고 자료가 없어 일반적인 온보딩 관행을 바탕으로 작성한다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "신입 개발자 온보딩 체크리스트를 만든다",
+              "첫 주·첫 달·석 달 단위로 나눈다"
+            ]
+          }
+        },
+        {
+          "id": "final_review",
+          "type": "work_step",
+          "name": "체크리스트 최종 검토",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "reviewed_checklist",
+              "type": "text",
+              "description": "검토를 거친 최종 온보딩 체크리스트 전체 답변 (Markdown)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "초안이 요구사항을 충족하는지 검토하고 최종 체크리스트를 확정한다.",
+            "instructions": "원본 맥락 입력과 체크리스트 초안을 대조한다. 첫 주·첫 달·석 달 구분이 모두 있는지, 각 항목이 맥락과 어긋나지 않는지, 담당자와 완료 확인 방법이 빠지지 않았는지 확인한다. 문제가 있으면 수정하고, 미해결 사항이 있으면 마지막에 별도 항목으로 표시한다. 최종 답변 전체를 Markdown으로 출력한다.",
+            "completion_criteria": [
+              "요구된 세 기간 구분이 모두 최종 답변에 있다.",
+              "초안의 주요 항목이 원본 맥락과 모순되지 않는다.",
+              "최종 답변 전체가 Markdown으로 출력되어 있다.",
+              "미해결 문제가 있으면 명시되어 있다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "요구사항 충족 여부와 초안 품질을 원본 입력과 대조해 확인하기 위해 최종 검토 단계를 둔다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "신입 개발자 온보딩 체크리스트를 만든다",
+              "첫 주·첫 달·석 달 단위로 나눈다"
+            ]
+          }
+        },
+        {
+          "id": "output",
+          "type": "output",
+          "name": "최종 온보딩 체크리스트",
+          "input_ports": [],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "input",
+          "source_port": "onboarding_context",
+          "target_node": "draft_checklist",
+          "target_port": "onboarding_context"
+        },
+        {
+          "source_node": "input",
+          "source_port": "onboarding_context",
+          "target_node": "final_review",
+          "target_port": "original_context"
+        },
+        {
+          "source_node": "draft_checklist",
+          "source_port": "checklist_draft",
+          "target_node": "final_review",
+          "target_port": "draft_checklist"
+        },
+        {
+          "source_node": "final_review",
+          "source_port": "reviewed_checklist",
+          "target_node": "output",
+          "target_port": "final_checklist"
+        }
+      ]
+    }
+  },
+  "errors": [
+    "REQUIREMENT_DROPPED",
+    "OPTIONAL_SOURCE",
+    "OPTIONAL_SOURCE"
+  ]
+}

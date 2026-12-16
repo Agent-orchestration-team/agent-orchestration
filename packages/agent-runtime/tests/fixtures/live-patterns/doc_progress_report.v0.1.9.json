@@ -1,0 +1,275 @@
+{
+  "note": "Haiku, workflow-generator-0.1.9 Guidance pattern evaluation (2026-12-02). Passed all automatic checks.",
+  "case": "doc_progress_report",
+  "request": {
+    "request": "중간 발표용 진행 보고서를 쓰는 절차를 만들어줘. 독자는 지도교수이고 분량은 A4 3쪽이야.",
+    "pattern": {
+      "id": "document-drafting",
+      "version": "0.1"
+    },
+    "confirmed_requirements": [
+      "진행률, 문제, 다음 계획을 반드시 포함",
+      "분량은 A4 3쪽 이내"
+    ],
+    "policies": {
+      "allow_external_search": false
+    }
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "지도교수에게 제출하는 중간 발표용 진행 보고서를 A4 3쪽 이내로 작성하는 절차를 만든다. 보고서에는 진행률, 문제, 다음 계획이 반드시 들어간다.",
+      "requirements": [
+        "진행률, 문제, 다음 계획을 반드시 포함",
+        "분량은 A4 3쪽 이내",
+        "독자는 지도교수이다",
+        "중간 발표용 진행 보고서이다"
+      ],
+      "assumptions": [
+        "가정: 진행률 수치, 문제 상황, 다음 계획 메모 등 원자료는 사용자가 직접 제공한다. 제공되지 않은 항목은 '자료 필요'로 표시한다.",
+        "가정: 외부 검색 없이 제공된 자료 범위에서만 작성한다.",
+        "가정: 최종 결과는 Markdown 형식의 보고서 본문으로 제시한다.",
+        "제안(사용자가 바꿀 수 있음): 3쪽 분량에 맞춰 연구 개요 요약, 진행률, 문제와 대응, 다음 계획 순서로 구성하고 문체는 격식 있는 보고서체로 쓴다."
+      ],
+      "deliverable": "진행률, 문제, 다음 계획을 포함하고 A4 3쪽 이내인 지도교수용 중간 발표 진행 보고서(Markdown 본문). 자료가 없는 항목은 '자료 필요'로 표시하고, 그 목록을 문서 끝에 모아 적는다."
+    },
+    "questions": [],
+    "workflow": {
+      "name": "중간 발표 진행 보고서 작성 절차",
+      "nodes": [
+        {
+          "id": "input",
+          "type": "input",
+          "name": "원자료 입력",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "progress_materials",
+              "type": "text",
+              "description": "중간 발표 진행 원자료(진행률 수치, 해결한 문제와 남은 문제, 다음 계획 메모). 사용자가 직접 제공해야 한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "outline",
+          "type": "work_step",
+          "name": "목차 작성",
+          "input_ports": [
+            {
+              "name": "progress_materials",
+              "type": "text",
+              "description": "중간 발표 진행 원자료(진행률 수치, 해결한 문제와 남은 문제, 다음 계획 메모). 사용자가 직접 제공해야 한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "outline",
+              "type": "text",
+              "description": "독자, 목적, 분량을 정리한 뒤 진행률, 문제, 다음 계획 절별 핵심 문장과 연결된 자료 목록을 담은 목차.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "지도교수 대상 중간 발표 진행 보고서의 구조를 정하고 필수 항목이 모두 목차에 들어가게 한다.",
+            "instructions": "원자료를 읽고 독자(지도교수), 목적(중간 발표), 분량(A4 3쪽 이내), 필수 항목(진행률, 문제, 다음 계획)을 정리한다. 목차는 연구 개요 요약, 진행률, 문제와 대응, 다음 계획 순으로 제안하고, 각 절에 담을 핵심 문장과 사용할 원자료 항목을 연결한다. 원자료에 없는 내용은 목차에 '자료 필요'로 표시한다. 외부 자료는 사용하지 않는다.",
+            "completion_criteria": [
+              "진행률, 문제, 다음 계획이 각각 목차의 절로 들어가 있다",
+              "각 절에 핵심 문장과 연결된 원자료 항목이 적혀 있다",
+              "A4 3쪽 분량에 맞게 절의 수와 분량 배분이 정해져 있다",
+              "원자료에 없어 채울 수 없는 항목은 '자료 필요'로 표시되어 있다"
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "document-drafting@0.1",
+              "location": "outline",
+              "reason": "정해진 독자와 분량이 있는 문서이므로 독자·목적 확인 후 목차를 먼저 만드는 참조 절차를 요청에 맞게 구체화했다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "진행률 수치, 문제 상황, 다음 계획 등 중간 발표 원자료를 제공해야 한다.",
+                "input_port": "progress_materials"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "진행률, 문제, 다음 계획을 반드시 포함",
+              "분량은 A4 3쪽 이내",
+              "독자는 지도교수이다",
+              "중간 발표용 진행 보고서이다"
+            ]
+          }
+        },
+        {
+          "id": "draft",
+          "type": "work_step",
+          "name": "초안 작성",
+          "input_ports": [
+            {
+              "name": "outline",
+              "type": "text",
+              "description": "독자, 목적, 분량을 정리한 뒤 진행률, 문제, 다음 계획 절별 핵심 문장과 연결된 자료 목록을 담은 목차.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "draft_text",
+              "type": "text",
+              "description": "목차대로 쓴 중간 발표 보고서 초안. 자료가 없는 자리에는 '자료 필요'가 표시되어 있다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "목차에 따라 지도교수가 읽을 중간 발표 진행 보고서 초안을 쓴다.",
+            "instructions": "목차의 순서대로 본문을 쓴다. 각 절은 핵심 문장으로 시작하고, 진행률·문제·다음 계획을 구체적으로 서술한다. 원자료에 없는 수치나 사실은 만들지 않으며, 필요한 자료가 없으면 그 자리에 '자료 필요'를 표시한다. 전체 분량이 A4 3쪽을 넘지 않도록 문장을 간결하게 쓴다.",
+            "completion_criteria": [
+              "목차의 모든 절이 본문에 작성되어 있다",
+              "진행률, 문제, 다음 계획이 모두 본문에 포함되어 있다",
+              "원자료에 없는 수치나 사실이 본문에 없다",
+              "자료가 없는 자리에는 '자료 필요'가 표시되어 있다",
+              "전체 분량이 A4 3쪽 이내로 예상된다"
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "document-drafting@0.1",
+              "location": "draft",
+              "reason": "목차를 따라 본문을 쓰고 자료 없는 내용을 표시하는 참조 절차를 적용했다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "진행률, 문제, 다음 계획을 반드시 포함",
+              "분량은 A4 3쪽 이내",
+              "독자는 지도교수이다"
+            ]
+          }
+        },
+        {
+          "id": "review",
+          "type": "work_step",
+          "name": "최종 검토",
+          "input_ports": [
+            {
+              "name": "draft_text",
+              "type": "text",
+              "description": "목차대로 쓴 중간 발표 보고서 초안. 자료가 없는 자리에는 '자료 필요'가 표시되어 있다.",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "progress_materials",
+              "type": "text",
+              "description": "중간 발표 진행 원자료(진행률 수치, 해결한 문제와 남은 문제, 다음 계획 메모). 사용자가 직접 제공해야 한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "final_report",
+              "type": "text",
+              "description": "요구사항, 목차, 원자료와 대조해 고친 최종 보고서 전체와 끝에 모은 '자료 필요' 목록.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "초안을 요구사항, 목차, 원자료와 대조해 최종 보고서를 완성하고 남은 자료 공백을 밝힌다.",
+            "instructions": "초안을 원자료 및 요구사항과 대조한다. 빠진 필수 항목(진행률, 문제, 다음 계획), 원자료와 다른 서술, 지도교수에게 불필요한 내용을 고친다. 분량이 A4 3쪽을 넘으면 줄인다. 고친 보고서 전체를 Markdown으로 출력하고, 남은 '자료 필요' 항목을 문서 끝에 모아 적는다.",
+            "completion_criteria": [
+              "진행률, 문제, 다음 계획이 모두 포함되어 있다",
+              "원자료와 다른 서술이 없다",
+              "분량이 A4 3쪽 이내이다",
+              "고친 보고서 전체가 출력되어 있다",
+              "남은 '자료 필요' 항목이 문서 끝에 모여 있다"
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "document-drafting@0.1",
+              "location": "review",
+              "reason": "초안을 요구사항, 목차, 원자료와 대조해 고치고 자료 공백을 끝에 모으는 참조 검토 절차를 적용했다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "중간 발표 원자료를 원본 대조용으로 함께 받아야 한다.",
+                "input_port": "progress_materials"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "진행률, 문제, 다음 계획을 반드시 포함",
+              "분량은 A4 3쪽 이내",
+              "독자는 지도교수이다",
+              "중간 발표용 진행 보고서이다"
+            ]
+          }
+        },
+        {
+          "id": "output",
+          "type": "output",
+          "name": "최종 보고서 출력",
+          "input_ports": [
+            {
+              "name": "final_report",
+              "type": "text",
+              "description": "요구사항, 목차, 원자료와 대조해 고친 최종 보고서 전체와 끝에 모은 '자료 필요' 목록.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "input",
+          "source_port": "progress_materials",
+          "target_node": "outline",
+          "target_port": "progress_materials"
+        },
+        {
+          "source_node": "outline",
+          "source_port": "outline",
+          "target_node": "draft",
+          "target_port": "outline"
+        },
+        {
+          "source_node": "draft",
+          "source_port": "draft_text",
+          "target_node": "review",
+          "target_port": "draft_text"
+        },
+        {
+          "source_node": "input",
+          "source_port": "progress_materials",
+          "target_node": "review",
+          "target_port": "progress_materials"
+        },
+        {
+          "source_node": "review",
+          "source_port": "final_report",
+          "target_node": "output",
+          "target_port": "final_report"
+        }
+      ]
+    }
+  }
+}

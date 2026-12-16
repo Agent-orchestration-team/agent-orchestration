@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "summarize-then-write",
+  "name": "자료 요약 후 전달문 작성",
+  "steps": [
+    {
+      "id": "summarize", "agent": "writer", "provider": "openai",
+      "workStep": {
+        "prompt": "notes에서 핵심 사실을 한 문장으로 요약해 summary에 작성하세요.",
+        "bindings": [{"port":"notes","from":"goal"}],
+        "outputs": [{"name":"summary","type":"text"}]
+      }
+    },
+    {
+      "id": "write", "agent": "writer", "provider": "openai",
+      "workStep": {
+        "prompt": "abstract에 전달된 요약을 바탕으로 팀에 공유할 한 문장 전달문을 message에 작성하세요.",
+        "bindings": [{"port":"abstract","from":"step","stepId":"summarize","outputPort":"summary"}],
+        "outputs": [{"name":"message","type":"text"}]
+      }
+    }
+  ]
+}

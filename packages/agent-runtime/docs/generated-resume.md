@@ -10,7 +10,7 @@ completed 또는 needs_review는 재개 대상이 아닙니다. 검토 보류는
 
 ## 새 실행
 ```powershell
-cd "C:\Users\usuk1\Desktop\학교\캡스톤\Dev\Agent Orchestration\dev\agent-runtime"
+cd "(agent-runtime 폴더 경로)"
 npm.cmd run execute -- --record examples/execution/record.json --input-files examples/execution/files.json --max-revisions 2
 ```
 

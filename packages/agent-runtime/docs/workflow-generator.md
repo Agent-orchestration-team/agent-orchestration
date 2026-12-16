@@ -6,7 +6,7 @@
 
 ## 빠른 시작
 
-Node.js 24가 필요하다. ZIP을 새 폴더에 풀고 `packages/agent-runtime` 폴더를 VS Code로 연다. 아래는 Windows PowerShell 명령이다.
+Node.js 24가 필요하다. ZIP을 새 폴더에 풀고 `agent-runtime` 폴더를 VS Code로 연다. 아래는 Windows PowerShell 명령이다.
 
 ```powershell
 npm.cmd ci
@@ -80,9 +80,11 @@ npm.cmd run generate -- --resume ".local/generations/앞서_출력된_ID/record.
 
 | 항목 | 첫 구현 |
 |---|---|
-| 지원 연결 | Input 1개 → 작업 → final_review 1개 → Output 1개. 위상 정렬 순서가 하나인 순차 DAG |
-| 이전 데이터 전달 | 이전 자료를 뒤쪽 단계로 전달하는 추가 Edge 허용. 독립 작업·분기·순환은 차단 |
-| Port | `name`, `type`, `description`, `required`, `fields` |
+| 지원 연결 | Input 1개 → 작업 → final_review 1개 → Output 1개. 기본은 위상 정렬 순서가 하나인 순차 그래프. `topology: dag`(CLI `--parallel`)이면 Fan-out/Fan-in DAG (0.1.9~) |
+| 이전 데이터 전달 | 이전 자료를 뒤쪽 단계로 전달하는 추가 Edge 허용. 조건 분기·순환은 항상 차단. 순차 모드에서는 독립 작업도 차단 |
+| DAG 규칙 (0.1.9~) | 모든 Node는 Input에서 시작해 Output으로 이어진다(`DISCONNECTED_NODE`). final_review 뒤에는 Output만 온다. 다른 작업으로 이어지지 않는 갈래의 마지막 결과는 모두 final_review가 필수 입력으로 받는다. 패턴 단계는 앞 단계에 의존해야 한다 |
+| Port | `name`, `type`(text/table/object/file_ref/url), `description`, `required`, `fields`. url은 0.1.9에 추가 |
+| 입력 선언 (0.1.8~) | 모델은 work_step·Output의 입력을 Edge로만 쓰고 `input_ports`를 비울 수 있다. 생성기가 검증 전에 출처 출력 포트를 `target_port` 이름으로 복사해 채운다. 최종 초안에는 입력 포트가 모두 들어 있다 |
 | 내부 필드 | object는 평탄한 객체, table은 행 구조. 필드는 `name`, `type(text/number/boolean)`, `required` |
 | 출력 required | 해당 출력이 항상 제공됨을 선언. 필수 입력에 선택적 출력을 연결할 수 없음 |
 | task | `kind`, `purpose`, `instructions`, `completion_criteria`, `rationale`, `required_tools`, `missing_capabilities`, `requirement_refs` |
@@ -101,13 +103,13 @@ Schema 원본은 `src/generator/schema.ts`, 자동 생성 JSON은 `schemas/workf
 |---|---|---|
 | 구조 보정 | 최초 생성 후 최대 2회 | `--max-repairs` |
 | API 재시도 | 생성 요청 전체에서 최대 1회 | `--max-api-retries` |
-| 전체 생성 기한 | 120초 | `--timeout-ms` |
-| API 호출별 기한 | 60초 | Provider 코드 설정 |
+| 전체 생성 기한 | 180초 | `--timeout-ms` |
+| API 호출별 기한 | 120초 | `--request-timeout-ms` |
 | 호출당 최대 출력 토큰 | 8192 | `--max-output-tokens` |
 | 문맥 길이 | Context JSON 60000자 | 라이브러리 `maxContextChars` |
 | HTTP 응답 크기 | 1MB | Provider 코드 설정 |
 
-기본값의 최대 API 시도 수는 최초 1 + 구조 보정 2 + API 재시도 1 = 4다. 408·429·일부 5xx·연결 오류 등만 재시도한다. 400·401·403·거절·불완전 응답은 재시도 또는 보정으로 감추지 않는다. JSON/Schema/그래프 오류는 구조 보정으로 처리한다. 전체 기한은 재시도 대기에도 적용된다.
+기본값의 최대 API 시도 수는 최초 1 + 구조 보정 2 + API 재시도 1 = 4다. 408·429·일부 5xx·연결 오류 등만 재시도한다. 400·401·403·거절·불완전 응답은 재시도 또는 보정으로 감추지 않는다. JSON/Schema/그래프 오류는 구조 보정으로 처리한다. 전체 기한은 재시도 대기에도 적용된다. 호출별 기한을 넘긴 요청은 남은 전체 시간이 호출 한 번(기본 120초)보다 짧으면 다시 보내지 않고 `API_TIMEOUT`으로 끝낸다.
 
 ```powershell
 npm.cmd run generate -- --input examples/generator/request.json --max-repairs 1 --max-api-retries 0 --timeout-ms 120000 --max-output-tokens 10000
@@ -126,6 +128,8 @@ npm.cmd run generate -- --input examples/generator/request.json --max-repairs 1 
 - 제공 Reference 내용을 정확히 해석·적용했는지
 - 최종 검토라고 표시한 작업이 실행 중 충분히 검토하는지
 - 실제 파일 접근 가능 여부와 실행 결과의 품질
+
+일부는 규칙 기반 품질 검사(`src/generator/quality.ts`)가 경고로 알려 준다. 대상은 묻지 않은 평가 기준 가정, 방향을 맞추지 않은 합계, 근거 없는 인용 요구, 연결되지 않은 포트 언급, 쓰이지 않는 출력이다. 경고는 초안을 막지 않으며 사람 검토를 대신하지 않는다.
 
 따라서 정상 초안도 `human_review_required=true`와 `SEMANTIC_REVIEW_REQUIRED` 경고를 반환한다. 의미 검토 모델, 실제 Agent 실행, UI 및 기존 Runtime Compiler 연결은 후속 단계다.
 

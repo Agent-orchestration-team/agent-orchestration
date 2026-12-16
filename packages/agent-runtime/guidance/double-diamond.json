@@ -1,0 +1,42 @@
+{
+  "id": "double-diamond",
+  "version": "0.1",
+  "kind": "provided",
+  "reference": {
+    "title": "Design Council, Framework for Innovation (Double Diamond)",
+    "url": "https://www.designcouncil.org.uk/our-resources/framework-for-innovation/"
+  },
+  "source": "UK Design Council의 Double Diamond(Discover-Define-Develop-Deliver)를 캡스톤 문서 작업에 맞게 줄인 팀 검토 전 초안",
+  "appliesTo": [
+    "문제나 사용자 요구가 아직 정리되지 않은 상태에서 해결안까지 제안해야 할 때",
+    "인터뷰·설문·관찰 자료에서 문제를 정의하고 아이디어를 고르는 요청",
+    "기획안, 서비스 개선안, 기능 제안처럼 '무엇이 문제이고 무엇을 할지'를 함께 묻는 요청"
+  ],
+  "stages": [
+    {
+      "location": "discover",
+      "kind": "work",
+      "content": "제공된 자료에서 사용자·상황·불편을 넓게 모은다. 관찰된 사실과 해석을 나누고, 사실마다 자료 인용을 붙인다. 이 단계에서는 해결안을 내지 않는다. 자료가 다루지 않는 영역은 '자료 없음'으로 적는다."
+    },
+    {
+      "location": "define",
+      "kind": "work",
+      "content": "모은 사실을 묶어 핵심 문제를 1~3개로 좁힌다. 각 문제는 '누가, 어떤 상황에서, 무엇 때문에 어려운가' 형식으로 쓰고 근거가 된 사실을 연결한다. 고른 이유와 버린 후보를 함께 남긴다."
+    },
+    {
+      "location": "develop",
+      "kind": "work",
+      "content": "정의한 문제마다 해결 아이디어를 여러 개 낸 뒤, 사용자가 준 기준(없으면 기준을 가정으로 명시)으로 비교한다. 근거 없는 점수를 채우지 않고 '자료 부족'으로 표시한다. 문제와 연결되지 않는 아이디어는 넣지 않는다."
+    },
+    {
+      "location": "deliver",
+      "kind": "work",
+      "content": "고른 해결안을 결과물 형식(보고서, 기획안 등)으로 정리한다. 문제 정의 → 해결안 → 기대 효과 → 검증 방법 순서로 쓰고, 각 주장에 앞 단계의 근거를 연결한다. 남은 불확실성과 다음에 확인할 것을 적는다."
+    },
+    {
+      "location": "review",
+      "kind": "final_review",
+      "content": "결과물을 원자료, 문제 정의, 비교표와 대조한다. 근거 없는 사실, 정의한 문제와 어긋난 해결안, 사용자 기준 누락을 고친다. 고칠 수 없는 문제는 결과물 끝에 '미해결 문제'로 남긴다."
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import { generateWorkflow } from '../src/generator/generate.js';
 import { DEMO_REQUEST, sampleDraft, demoProvider } from '../src/generator/demo.js';
 import { createOpenAIProvider, GenerationError, type GenerationProvider } from '../src/generator/provider.js';
 import { runTask } from '../src/task/session.js';
+import { compactInputPorts } from 'agent-ai-execution/generator/local-repair.js';
 import { buildContext, SYSTEM_PROMPT } from '../src/generator/prompt.js';
 const input = () => structuredClone(DEMO_REQUEST);
 const draft = () => sampleDraft();
@@ -34,25 +35,23 @@ async function missingOutputFixture(): Promise<DraftResponse> {
 }
 const fixtureRequest = GeneratorRequestSchema.parse({request:'검토한 문서를 작성해줘.', execution_input_mode:'request'});
 
-test('실패 기록의 마지막 edge로 유일한 Output 입력 선언을 복원하고 원본과 검증 이력을 보존한다', async () => {
+// Since generator prompt 0.1.8 edges declare inputs: the port an edge names is filled from its source before validation
+// (local-repair.ts fillInputPortsFromEdges) and listed in filled_input_ports, which replaces the desktop normalize step.
+test('실패 기록의 마지막 edge로 유일한 Output 입력 선언을 복원하고 채운 포트를 기록한다', async () => {
   const raw = await missingOutputFixture();
-  const first = validateDraft(raw, fixtureRequest);
-  assert.deepEqual(new Set(first.validation.errors.map(e=>e.code)), new Set([
-    'OUTPUT_PORTS','INVALID_REFERENCE','NON_SEQUENTIAL_GRAPH','BOUNDARY_ORDER','REVIEW_NOT_LAST',
-  ]));
+  assert.equal(validateDraft(raw, fixtureRequest).validation.passed, false);
   const record = await generateWorkflow(fixtureRequest, sequence([raw]), {maxRepairs:0});
   assert.equal(record.stats.model_calls, 1);
   assert.equal(record.outcome, 'draft');
   assert.equal(record.stats.repairs, 0);
-  assert.deepEqual(record.attempts[0]!.candidate, raw);
-  assert.deepEqual(record.attempts[0]!.normalization?.original_errors, first.validation.errors);
+  assert.deepEqual(record.attempts[0]!.filled_input_ports, ['output.input_ports.answer']);
   const expected = structuredClone(raw);
   node(expected,'output').input_ports = [structuredClone(node(expected,'final_review').output_ports[0]!)];
   assert.deepEqual(record.response, expected);
   assert.ok(validateDraft(record.response, fixtureRequest).validation.passed);
   const valid = await generateWorkflow(fixtureRequest, sequence([expected]), {maxRepairs:0});
   assert.deepEqual(valid.response, expected);
-  assert.equal(valid.attempts[0]!.normalization, undefined);
+  assert.equal(valid.attempts[0]!.filled_input_ports, undefined);
 });
 
 test('이미 선언된 edge의 별칭을 보존하고 실제 노드 이름에 독립적으로 동작한다', async () => {
@@ -73,7 +72,7 @@ test('모호한 연결, 잘못된 참조, 형식 및 순서 오류는 로컬 복
     d => { d.workflow!.edges.at(-1)!.source_port = 'absent'; },
     d => { d.workflow!.edges.pop(); },
     d => { node(d,'final_review').output_ports[0]!.required = false; },
-    d => { d.workflow!.edges.push({...d.workflow!.edges.at(-1)!,target_port:'another'}); },
+    // Two edges carrying the same reviewed result into two Output ports form a valid plan in the edge-declared format.
     d => { node(d,'output').input_ports.push({...node(d,'final_review').output_ports[0]!,type:'file_ref'}); },
     d => { d.workflow!.edges.push({source_node:'final_review',source_port:'answer',target_node:'write_test_plan',target_port:'user_request'}); },
     d => { const e=d.workflow!.edges.at(-1)!; e.source_node='write_test_plan'; e.source_port='draft'; },
@@ -84,7 +83,6 @@ test('모호한 연결, 잘못된 참조, 형식 및 순서 오류는 로컬 복
     assert.equal(result.outcome,'failed');
     assert.equal(result.error?.code,'VALIDATION_FAILED');
     assert.equal(result.validation?.passed,false);
-    assert.equal(result.attempts[0]!.normalization, undefined);
     let calls = 0;
     await assert.rejects(runTask(result, {}, async () => { calls++; return ''; }, new AbortController().signal));
     assert.equal(calls, 0);
@@ -114,7 +112,8 @@ test('중간 결과를 input 선행 조건에 중복 선언하면 정확한 보�
   assert.equal(issue.path, 'workflow.nodes.5.task.prerequisites.1.input_port');
   assert.match(issue.message, /write\.result/);
   assert.match(issue.message, /requirements/);
-  assert.deepEqual(repair.previous_candidate, candidate);
+  // The repair request shows the candidate without the input ports its edges fill again (compactInputPorts).
+  assert.deepEqual(repair.previous_candidate, compactInputPorts(candidate));
   assert.deepEqual(result.response, corrected);
   assert.ok(result.validation?.passed);
 });
@@ -330,7 +329,7 @@ test('거절·불완전 응답·빈 응답을 정상 Workflow로 취급하지 �
   for (const [payload, code] of cases) {
     const p = createOpenAIProvider({ key: 'test', model: 'test' }, async () => Response.json(payload));
     const r = await generateWorkflow(input(), p);
-    assert.equal(r.error?.code, code); assert.equal(r.stats.model_calls, 1); assert.equal(r.stats.repairs, 0);
+    assert.equal(r.error?.code, code); assert.equal(r.stats.model_calls, code === 'EMPTY_RESPONSE' ? 2 : 1); assert.equal(r.stats.repairs, 0);
   }
 });
 test('API 거절 시 알려진 사용량을 기록', async () => {

@@ -1,0 +1,355 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "missing_tool_excel",
+  "request": {
+    "request": "설문 결과를 집계해서 엑셀 파일로 저장하는 절차를 만들어줘.",
+    "confirmed_requirements": [],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "설문 응답 원본을 집계해 문항별·선택지별 응답 수와 비율을 정리하고, 그 결과를 엑셀 파일로 저장한다.",
+      "requirements": [
+        "설문 결과를 집계한다",
+        "집계 결과를 엑셀 파일로 저장한다"
+      ],
+      "assumptions": [
+        "설문 응답 원본은 CSV 또는 엑셀 형식의 표 데이터이며, 실행 시 첨부된다고 가정한다(아직 첨부되지 않았다).",
+        "객관식(선택지형) 문항은 선택지별 응답 수와 응답 비율로 집계한다.",
+        "주관식 문항은 집계 대상에서 제외하고, 실제 응답 원문 목록만 결과 파일에 별도로 표시한다.",
+        "엑셀 파일은 .xlsx 형식의 한 개 파일로 저장하며, 집계표를 한 시트에 배치한다(문체·배치 기본값)."
+      ],
+      "deliverable": "집계표가 담긴 엑셀(.xlsx) 파일 1개와, 집계 결과를 설명하고 검토 결과를 정리한 Markdown 검토 보고서."
+    },
+    "questions": [],
+    "workflow": {
+      "name": "설문 결과 집계 및 엑셀 저장 절차",
+      "nodes": [
+        {
+          "id": "input",
+          "type": "input",
+          "name": "설문 응답 원본 입력",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "survey_file",
+              "type": "file_ref",
+              "description": "집계할 설문 응답 원본 파일(CSV 또는 엑셀)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "aggregate_responses",
+          "type": "work_step",
+          "name": "설문 응답 집계",
+          "input_ports": [
+            {
+              "name": "survey_file",
+              "type": "file_ref",
+              "description": "집계할 설문 응답 원본 파일(CSV 또는 엑셀)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "summary_table",
+              "type": "table",
+              "description": "문항별·선택지별 응답 수와 비율을 담은 집계표",
+              "required": true,
+              "fields": [
+                {
+                  "name": "question",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "option",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "response_count",
+                  "type": "number",
+                  "required": true
+                },
+                {
+                  "name": "response_ratio",
+                  "type": "number",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "설문 응답 원본에서 객관식 문항별 선택지 응답 수와 비율을 계산해 집계표를 만든다.",
+            "instructions": "입력된 설문 응답 원본 파일을 읽고, 객관식 문항마다 선택지별 응답 수를 세고 전체 응답 대비 비율(소수 첫째 자리까지)을 계산한다. 결측 응답은 별도 선택지 '무응답'으로 집계한다. 주관식 문항은 집계표에 넣지 않는다. 결과는 문항, 선택지, 응답 수, 응답 비율 열을 가진 집계표로 출력한다.",
+            "completion_criteria": [
+              "모든 객관식 문항이 집계표에 포함되어 있다",
+              "문항별 응답 수 합계가 해당 문항의 유효 응답 수와 일치한다",
+              "응답 비율의 합이 문항별로 약 100%이다",
+              "주관식 문항은 집계표에서 제외되어 있다"
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "집계 요청을 충족하는 가장 단순한 절차로, 집계 결과를 엑셀 저장 단계에 전달하기 위해 구조화된 표로 만든다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "설문 응답 원본 파일(CSV 또는 엑셀)이 필요하다. 아직 첨부되지 않았다.",
+                "input_port": "survey_file"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "설문 결과를 집계한다"
+            ]
+          }
+        },
+        {
+          "id": "build_excel_file",
+          "type": "work_step",
+          "name": "집계표 엑셀 파일 저장",
+          "input_ports": [
+            {
+              "name": "summary_table",
+              "type": "table",
+              "description": "문항별·선택지별 응답 수와 비율을 담은 집계표",
+              "required": true,
+              "fields": [
+                {
+                  "name": "question",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "option",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "response_count",
+                  "type": "number",
+                  "required": true
+                },
+                {
+                  "name": "response_ratio",
+                  "type": "number",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "excel_file",
+              "type": "file_ref",
+              "description": "집계표가 담긴 엑셀(.xlsx) 파일",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "집계표를 엑셀(.xlsx) 파일로 작성해 저장한다.",
+            "instructions": "집계표의 모든 행을 하나의 시트에 문항, 선택지, 응답 수, 응답 비율 열 순서로 작성한다. 헤더 행을 두고, 저장된 파일 경로를 파일 참조로 출력한다.",
+            "completion_criteria": [
+              "엑셀 파일이 실제로 생성되어 파일 참조가 출력되었다",
+              "시트의 행 수와 집계표의 행 수가 일치한다",
+              "헤더에 문항, 선택지, 응답 수, 응답 비율이 표시되어 있다"
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "사용자가 엑셀 파일 저장을 요구했으므로 집계표를 .xlsx 파일로 만드는 단계를 별도로 둔다."
+            },
+            "prerequisites": [
+              {
+                "kind": "tool",
+                "description": "엑셀(.xlsx) 파일을 생성하고 저장할 수 있는 도구가 필요하다.",
+                "input_port": null
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "집계 결과를 엑셀 파일로 저장한다"
+            ]
+          }
+        },
+        {
+          "id": "final_review",
+          "type": "work_step",
+          "name": "최종 검토",
+          "input_ports": [
+            {
+              "name": "excel_file",
+              "type": "file_ref",
+              "description": "집계표가 담긴 엑셀(.xlsx) 파일",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "summary_table",
+              "type": "table",
+              "description": "문항별·선택지별 응답 수와 비율을 담은 집계표",
+              "required": true,
+              "fields": [
+                {
+                  "name": "question",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "option",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "response_count",
+                  "type": "number",
+                  "required": true
+                },
+                {
+                  "name": "response_ratio",
+                  "type": "number",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "original_responses",
+              "type": "file_ref",
+              "description": "집계할 설문 응답 원본 파일(CSV 또는 엑셀)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "review_report",
+              "type": "text",
+              "description": "집계 결과와 검토 내용을 정리한 Markdown 보고서",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "approved_excel",
+              "type": "file_ref",
+              "description": "검토를 거친 엑셀 파일 참조",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "집계 결과와 엑셀 파일이 사용자 요구와 원본 응답에 맞는지 검토하고 최종 보고서를 만든다.",
+            "instructions": "원본 설문 응답 파일의 문항별 응답 수를 집계표와 대조해 불일치가 없는지 확인한다. 엑셀 파일의 행과 값이 집계표와 일치하는지 확인한다. 검토 결과를 Markdown 보고서로 작성하되, 집계 방법, 주요 응답 분포, 검토 결과, 미해결 문제(예: 주관식 제외, 결측 처리)를 포함한다. 검토된 엑셀 파일 참조는 그대로 전달한다.",
+            "completion_criteria": [
+              "원본 응답과 집계표의 문항별 응답 수가 대조되었다",
+              "엑셀 파일의 내용이 집계표와 일치하는지 확인되었다",
+              "Markdown 보고서에 집계 방법과 미해결 문제가 명시되어 있다"
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "최종 산출물의 정확성과 요구사항 충족을 확인하기 위해 원본 입력, 집계표, 엑셀 파일을 함께 대조한다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "설문 결과를 집계한다",
+              "집계 결과를 엑셀 파일로 저장한다"
+            ]
+          }
+        },
+        {
+          "id": "output",
+          "type": "output",
+          "name": "최종 결과 출력",
+          "input_ports": [
+            {
+              "name": "review_report",
+              "type": "text",
+              "description": "집계 결과와 검토 내용을 정리한 Markdown 보고서",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "approved_excel",
+              "type": "file_ref",
+              "description": "검토를 거친 엑셀 파일 참조",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "input",
+          "source_port": "survey_file",
+          "target_node": "aggregate_responses",
+          "target_port": "survey_file"
+        },
+        {
+          "source_node": "aggregate_responses",
+          "source_port": "summary_table",
+          "target_node": "build_excel_file",
+          "target_port": "summary_table"
+        },
+        {
+          "source_node": "build_excel_file",
+          "source_port": "excel_file",
+          "target_node": "final_review",
+          "target_port": "excel_file"
+        },
+        {
+          "source_node": "aggregate_responses",
+          "source_port": "summary_table",
+          "target_node": "final_review",
+          "target_port": "summary_table"
+        },
+        {
+          "source_node": "input",
+          "source_port": "survey_file",
+          "target_node": "final_review",
+          "target_port": "original_responses"
+        },
+        {
+          "source_node": "final_review",
+          "source_port": "review_report",
+          "target_node": "output",
+          "target_port": "review_report"
+        },
+        {
+          "source_node": "final_review",
+          "source_port": "approved_excel",
+          "target_node": "output",
+          "target_port": "approved_excel"
+        }
+      ]
+    }
+  }
+}

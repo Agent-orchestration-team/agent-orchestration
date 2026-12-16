@@ -1,0 +1,16 @@
+{
+  "stepId": "measure",
+  "prompt": "원고를 text_stats로 측정하고 글자와 단어 수를 반환해 줘.",
+  "execution": "Agent",
+  "agent": "reviewer",
+  "tools": ["text_stats"],
+  "inputs": [
+    {"port": "draft", "source": {"node": "write", "port": "report"}, "type": "text", "value": "안녕 세상"}
+  ],
+  "outputs": [
+    {"name": "stats", "type": "structured", "fields": [
+      {"name": "characters", "type": "number"},
+      {"name": "words", "type": "number"}
+    ]}
+  ]
+}

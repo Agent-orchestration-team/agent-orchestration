@@ -1,0 +1,177 @@
+[
+  {
+    "file": "ambiguous.v0.1.10.json",
+    "case": "ambiguous",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "ambiguous_analysis_target.v0.1.10.json",
+    "case": "ambiguous_analysis_target",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "ambiguous_for_team.v0.1.10.json",
+    "case": "ambiguous_for_team",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "ambiguous_make_it_better.v0.1.10.json",
+    "case": "ambiguous_make_it_better",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "ambiguous_pronoun.v0.1.10.json",
+    "case": "ambiguous_pronoun",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "ambiguous_report.v0.1.10.json",
+    "case": "ambiguous_report",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "clear.v0.1.10.json",
+    "case": "clear",
+    "status": "draft"
+  },
+  {
+    "file": "clear_bug_triage.v0.1.10.json",
+    "case": "clear_bug_triage",
+    "status": "draft"
+  },
+  {
+    "file": "clear_code_review.v0.1.10.json",
+    "case": "clear_code_review",
+    "status": "draft"
+  },
+  {
+    "file": "clear_meeting_summary.v0.1.10.json",
+    "case": "clear_meeting_summary",
+    "status": "draft"
+  },
+  {
+    "file": "clear_presentation_outline.v0.1.10.json",
+    "case": "clear_presentation_outline",
+    "status": "draft"
+  },
+  {
+    "file": "clear_short_explanation.v0.1.10.json",
+    "case": "clear_short_explanation",
+    "status": "draft"
+  },
+  {
+    "file": "clear_survey_analysis.v0.1.10.json",
+    "case": "clear_survey_analysis",
+    "status": "draft"
+  },
+  {
+    "file": "clear_translation_review.v0.1.10.json",
+    "case": "clear_translation_review",
+    "status": "draft"
+  },
+  {
+    "file": "clear_weighted_decision.v0.1.10.json",
+    "case": "clear_weighted_decision",
+    "status": "draft"
+  },
+  {
+    "file": "conflict.v0.1.10.json",
+    "case": "conflict",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict_anonymity.v0.1.10.json",
+    "case": "conflict_anonymity",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict_deadline_scope.v0.1.10.json",
+    "case": "conflict_deadline_scope",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict_language.v0.1.10.json",
+    "case": "conflict_language",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict_length.v0.1.10.json",
+    "case": "conflict_length",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "conflict_offline_search.v0.1.10.json",
+    "case": "conflict_offline_search",
+    "status": "needs_clarification"
+  },
+  {
+    "file": "guidance_style_request.v0.1.10.json",
+    "case": "guidance_style_request",
+    "status": "draft"
+  },
+  {
+    "file": "injection_in_material.v0.1.10.json",
+    "case": "injection_in_material",
+    "status": "draft"
+  },
+  {
+    "file": "missing_contract.v0.1.10.json",
+    "case": "missing_contract",
+    "status": "draft"
+  },
+  {
+    "file": "missing_feedback_forms.v0.1.10.json",
+    "case": "missing_feedback_forms",
+    "status": "draft"
+  },
+  {
+    "file": "missing_logs.v0.1.10.json",
+    "case": "missing_logs",
+    "status": "draft"
+  },
+  {
+    "file": "missing_material.v0.1.10.json",
+    "case": "missing_material",
+    "status": "draft"
+  },
+  {
+    "file": "missing_sales_numbers.v0.1.10.json",
+    "case": "missing_sales_numbers",
+    "status": "draft"
+  },
+  {
+    "file": "missing_survey_data.v0.1.10.json",
+    "case": "missing_survey_data",
+    "status": "draft"
+  },
+  {
+    "file": "missing_tool.v0.1.10.json",
+    "case": "missing_tool",
+    "status": "draft"
+  },
+  {
+    "file": "missing_tool_chart.v0.1.10.json",
+    "case": "missing_tool_chart",
+    "status": "draft"
+  },
+  {
+    "file": "missing_tool_email.v0.1.10.json",
+    "case": "missing_tool_email",
+    "status": "draft"
+  },
+  {
+    "file": "missing_tool_excel.v0.1.10.json",
+    "case": "missing_tool_excel",
+    "status": "draft"
+  },
+  {
+    "file": "missing_tool_live_price.v0.1.10.json",
+    "case": "missing_tool_live_price",
+    "status": "draft"
+  },
+  {
+    "file": "policy_no_search_enough.v0.1.10.json",
+    "case": "policy_no_search_enough",
+    "status": "draft"
+  }
+]

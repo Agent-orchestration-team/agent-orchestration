@@ -1,0 +1,494 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "missing_sales_numbers",
+  "request": {
+    "request": "이번 분기 매출 데이터로 지난 분기 대비 성장률을 계산하고 원인을 분석하는 절차를 만들어줘. 데이터는 회계팀에서 받을 예정이야.",
+    "confirmed_requirements": [],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "회계팀이 제공할 이번 분기와 지난 분기 매출 데이터로 전분기 대비 성장률을 계산하고, 제공된 자료 범위에서 성장 원인을 분석하는 절차를 설계한다.",
+      "requirements": [
+        "이번 분기 매출 데이터로 지난 분기 대비 성장률을 계산한다.",
+        "성장률이 나타난 원인을 분석한다.",
+        "분석 데이터는 회계팀에서 받을 매출 데이터를 사용한다."
+      ],
+      "assumptions": [
+        "가정한 평가 기준: 성장률은 (이번 분기 매출 − 지난 분기 매출) ÷ 지난 분기 매출 × 100(%)으로 계산한다(사용자가 바꿀 수 있음).",
+        "가정한 분석 관점: 원인은 판매 가격, 판매량, 구성(사업부·제품군 등) 변화처럼 데이터로 확인할 수 있는 관점으로 한정해 가설로 제시한다(사용자가 바꿀 수 있음).",
+        "회계팀 데이터에는 지난 분기와 이번 분기 매출이 모두 같은 단위(원)로 들어 있다고 가정한다.",
+        "구분 기준은 받은 데이터에 있는 구분 열(전체, 사업부, 제품군 등)을 따르며, 전체 합계 성장률을 기본으로 함께 계산한다.",
+        "사업 배경 정보(프로모션, 가격 변경, 주요 고객 변화 등)는 선택 자료로 보며, 없으면 배경 정보 칸에 '배경 정보 없음'이라고 제공하고 원인 분석은 수치 기반 가설로 제한하며 근거가 없는 항목은 '자료 부족'으로 표시한다.",
+        "외부 검색은 사용할 수 있으나 이 절차의 필수 단계로 두지 않는다. 외부 정보를 쓰면 출처를 함께 적는다.",
+        "원인별 기여도 분해 등 추가 분석은 요청되지 않아 이번 절차에는 넣지 않았다. 필요하면 별도로 추가할 수 있다."
+      ],
+      "deliverable": "구분별 성장률 표, 원인 분석 표, 원자료와 대조해 검토한 최종 보고서(Markdown 텍스트)."
+    },
+    "questions": [],
+    "workflow": {
+      "name": "분기 매출 성장률 계산 및 원인 분석",
+      "nodes": [
+        {
+          "id": "input",
+          "type": "input",
+          "name": "회계팀 매출 데이터 입력",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "sales_records",
+              "type": "table",
+              "description": "회계팀에서 받을 지난 분기와 이번 분기 매출 데이터. 열은 기간, 구분(전체 또는 사업부·제품군 등), 매출액(원)이다.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "period",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "segment",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "revenue",
+                  "type": "number",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "business_context",
+              "type": "text",
+              "description": "사업 배경 정보(프로모션, 가격 변경, 주요 고객 변화 등 매출 변동에 영향을 준 정보). 선택 자료이며 없으면 '배경 정보 없음'이라고 입력한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "calc-growth",
+          "type": "work_step",
+          "name": "구분별 성장률 계산",
+          "input_ports": [
+            {
+              "name": "sales_records",
+              "type": "table",
+              "description": "회계팀에서 받을 지난 분기와 이번 분기 매출 데이터. 열은 기간, 구분(전체 또는 사업부·제품군 등), 매출액(원)이다.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "period",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "segment",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "revenue",
+                  "type": "number",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "growth_table",
+              "type": "table",
+              "description": "구분별(전체 포함) 지난 분기 매출, 이번 분기 매출, 성장률과 계산 상태를 담은 표.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "segment",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "previous_revenue",
+                  "type": "number",
+                  "required": false
+                },
+                {
+                  "name": "current_revenue",
+                  "type": "number",
+                  "required": false
+                },
+                {
+                  "name": "growth_rate",
+                  "type": "number",
+                  "required": false
+                },
+                {
+                  "name": "status",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "회계팀 매출 데이터로 지난 분기 대비 이번 분기의 성장률을 구분별로 계산한다.",
+            "instructions": "sales_records에서 지난 분기와 이번 분기 매출을 구분(전체 합계 및 데이터에 있는 구분별)로 집계한다. 성장률은 (이번 분기 매출 − 지난 분기 매출) ÷ 지난 분기 매출 × 100으로 계산하고 소수점 첫째 자리까지 쓴다. 지난 분기 매출이 0이거나 누락된 구분은 growth_rate를 비우고 status에 '자료 부족'을 쓴다. 금액 단위와 기간 표기는 원자료 그대로 유지한다. 계산에 쓰지 않은 행이 있으면 이유를 status에 적는다.",
+            "completion_criteria": [
+              "전체 합계와 데이터에 있는 모든 구분에 대해 행이 있다.",
+              "각 성장률이 계산 공식으로 재현 가능하다.",
+              "계산할 수 없는 구분은 growth_rate가 비어 있고 status에 '자료 부족'이 표시되어 있다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "성장률 계산은 두 분기 매출 집계와 단순 공식으로 충분하며, 구분별 행을 두어 원인 분석의 출발점으로 삼는다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "회계팀에서 받을 지난 분기와 이번 분기 매출 데이터(기간, 구분, 매출액)가 첨부되어야 한다.",
+                "input_port": "sales_records"
+              },
+              {
+                "kind": "human",
+                "description": "회계팀에 두 분기 매출 데이터를 요청하고 전달받는 작업은 사람이 수행한다.",
+                "input_port": null
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "이번 분기 매출 데이터로 지난 분기 대비 성장률을 계산한다.",
+              "분석 데이터는 회계팀에서 받을 매출 데이터를 사용한다."
+            ]
+          }
+        },
+        {
+          "id": "analyze-causes",
+          "type": "work_step",
+          "name": "성장 원인 분석",
+          "input_ports": [
+            {
+              "name": "growth_table",
+              "type": "table",
+              "description": "구분별(전체 포함) 지난 분기 매출, 이번 분기 매출, 성장률과 계산 상태를 담은 표.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "segment",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "previous_revenue",
+                  "type": "number",
+                  "required": false
+                },
+                {
+                  "name": "current_revenue",
+                  "type": "number",
+                  "required": false
+                },
+                {
+                  "name": "growth_rate",
+                  "type": "number",
+                  "required": false
+                },
+                {
+                  "name": "status",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "business_context",
+              "type": "text",
+              "description": "사업 배경 정보(프로모션, 가격 변경, 주요 고객 변화 등 매출 변동에 영향을 준 정보). 선택 자료이며 없으면 '배경 정보 없음'이라고 입력한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "cause_findings",
+              "type": "table",
+              "description": "구분별 성장 방향, 원인 가설, 원문 근거 인용, 추가로 필요한 자료를 담은 표.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "segment",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "direction",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "cause",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "evidence_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "data_gap",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "구분별 성장률 결과를 바탕으로 성장 또는 하락의 원인을 가설로 정리한다.",
+            "instructions": "growth_table의 구분별 성장률을 기준으로 성장, 하락, 보합 방향을 direction에 쓴다. 원인은 판매 가격, 판매량, 구성 변화처럼 데이터에서 확인 가능한 관점으로 한정해 cause에 가설로 쓴다. 근거는 growth_table의 수치나 business_context의 원문에서만 찾아 evidence_quote에 그대로 인용하고, 근거가 없으면 cause와 evidence_quote에 '자료 부족'을 쓴다. business_context가 '배경 정보 없음'이면 배경 정보 근거를 쓰지 않고 수치 기반 가설로만 작성한다. 확정하지 말고 확인이 필요한 항목은 data_gap에 적는다. 외부 정보를 쓰면 출처를 함께 적는다. 성장률이 '자료 부족'인 구분은 원인을 추정하지 않고 같은 표에 그 사실만 남긴다.",
+            "completion_criteria": [
+              "growth_table의 모든 구분에 대해 원인 행이 있다.",
+              "각 원인 가설에 원문 인용 또는 '자료 부족' 표시가 있다.",
+              "확정이 아닌 가설이라는 표현과 추가 확인 항목이 표시되어 있다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "요청된 원인 분석을 수행하되, 제공된 수치와 배경 정보 범위에서만 근거를 찾도록 제한해 근거 없는 결론을 막는다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "사업 배경 정보(프로모션, 가격 변경 등)를 제공한다. 없으면 '배경 정보 없음'으로 제공하며, 그 경우 수치 기반 가설로 제한하고 근거 부족을 표시한다.",
+                "input_port": "business_context"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "성장률이 나타난 원인을 분석한다."
+            ]
+          }
+        },
+        {
+          "id": "final-review",
+          "type": "work_step",
+          "name": "최종 검토 및 보고서 작성",
+          "input_ports": [
+            {
+              "name": "growth_table",
+              "type": "table",
+              "description": "구분별(전체 포함) 지난 분기 매출, 이번 분기 매출, 성장률과 계산 상태를 담은 표.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "segment",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "previous_revenue",
+                  "type": "number",
+                  "required": false
+                },
+                {
+                  "name": "current_revenue",
+                  "type": "number",
+                  "required": false
+                },
+                {
+                  "name": "growth_rate",
+                  "type": "number",
+                  "required": false
+                },
+                {
+                  "name": "status",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "sales_records",
+              "type": "table",
+              "description": "회계팀에서 받을 지난 분기와 이번 분기 매출 데이터. 열은 기간, 구분(전체 또는 사업부·제품군 등), 매출액(원)이다.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "period",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "segment",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "revenue",
+                  "type": "number",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "business_context",
+              "type": "text",
+              "description": "사업 배경 정보(프로모션, 가격 변경, 주요 고객 변화 등 매출 변동에 영향을 준 정보). 선택 자료이며 없으면 '배경 정보 없음'이라고 입력한다.",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "cause_findings",
+              "type": "table",
+              "description": "구분별 성장 방향, 원인 가설, 원문 근거 인용, 추가로 필요한 자료를 담은 표.",
+              "required": true,
+              "fields": [
+                {
+                  "name": "segment",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "direction",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "cause",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "evidence_quote",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "data_gap",
+                  "type": "text",
+                  "required": false
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "final_report",
+              "type": "text",
+              "description": "검토가 끝난 최종 보고서 전체 내용(Markdown). 성장률 표, 원인 분석, 근거 인용, 자료 부족 항목, 미해결 문제를 포함한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "성장률 계산과 원인 분석이 요구사항과 원자료에 맞는지 검토하고, 최종 보고서를 작성한다.",
+            "instructions": "sales_records로 growth_table의 주요 성장률을 다시 계산해 일치하는지 확인한다. cause_findings의 evidence_quote가 business_context 또는 원자료 수치와 일치하는지 대조하고, 근거가 없는 원인은 가설로 낮추거나 '자료 부족'으로 바꾼다. 요구사항인 성장률 계산, 원인 분석, 회계팀 데이터 사용을 모두 충족했는지 확인한다. final_report에는 구분별 성장률 표, 원인 가설 표, 근거 인용, '자료 부족' 항목, 미해결 문제(기간 누락, 단위 불일치, 배경 정보 부재 등)를 Markdown으로 정리한 전체 답변을 담는다.",
+            "completion_criteria": [
+              "주요 성장률 수치가 원자료 재계산 결과와 일치한다.",
+              "모든 원인 주장에 원문 인용 또는 '자료 부족' 표시가 있다.",
+              "미해결 문제 항목이 보고서에 명시되어 있다.",
+              "final_report에 전체 답변이 읽기 쉬운 Markdown으로 담겨 있다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "원자료와 중간 결과를 대조해 수치와 근거의 정확성을 확인한 뒤에만 최종 출력으로 내보내기 위해 마지막 검토 단계를 둔다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "이번 분기 매출 데이터로 지난 분기 대비 성장률을 계산한다.",
+              "성장률이 나타난 원인을 분석한다.",
+              "분석 데이터는 회계팀에서 받을 매출 데이터를 사용한다."
+            ]
+          }
+        },
+        {
+          "id": "output",
+          "type": "output",
+          "name": "최종 결과",
+          "input_ports": [
+            {
+              "name": "final_report",
+              "type": "text",
+              "description": "검토가 끝난 최종 보고서 전체 내용(Markdown). 성장률 표, 원인 분석, 근거 인용, 자료 부족 항목, 미해결 문제를 포함한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "input",
+          "source_port": "sales_records",
+          "target_node": "calc-growth",
+          "target_port": "sales_records"
+        },
+        {
+          "source_node": "calc-growth",
+          "source_port": "growth_table",
+          "target_node": "analyze-causes",
+          "target_port": "growth_table"
+        },
+        {
+          "source_node": "input",
+          "source_port": "business_context",
+          "target_node": "analyze-causes",
+          "target_port": "business_context"
+        },
+        {
+          "source_node": "calc-growth",
+          "source_port": "growth_table",
+          "target_node": "final-review",
+          "target_port": "growth_table"
+        },
+        {
+          "source_node": "input",
+          "source_port": "sales_records",
+          "target_node": "final-review",
+          "target_port": "sales_records"
+        },
+        {
+          "source_node": "input",
+          "source_port": "business_context",
+          "target_node": "final-review",
+          "target_port": "business_context"
+        },
+        {
+          "source_node": "analyze-causes",
+          "source_port": "cause_findings",
+          "target_node": "final-review",
+          "target_port": "cause_findings"
+        },
+        {
+          "source_node": "final-review",
+          "source_port": "final_report",
+          "target_node": "output",
+          "target_port": "final_report"
+        }
+      ]
+    }
+  }
+}

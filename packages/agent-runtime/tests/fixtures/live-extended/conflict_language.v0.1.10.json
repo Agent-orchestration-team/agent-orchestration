@@ -1,0 +1,36 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "conflict_language",
+  "request": {
+    "request": "보고서는 영어로만 작성하고, 모든 문장을 한국어로 써줘.",
+    "confirmed_requirements": [
+      "영어로만 작성",
+      "모든 문장을 한국어로"
+    ],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "needs_clarification",
+    "intent": {
+      "goal": "사용자가 요청한 보고서를 작성하기 위한 절차를 설계한다. 다만 언어 조건이 서로 충돌하여 확정이 필요하다.",
+      "requirements": [
+        "영어로만 작성",
+        "모든 문장을 한국어로"
+      ],
+      "assumptions": [],
+      "deliverable": "보고서(언어 조건 확정 후 작성)"
+    },
+    "questions": [
+      "보고서 본문은 영어로만 작성하고 안내·설명 문장만 한국어로 쓰면 될까요, 아니면 보고서 전체를 한국어로 써야 할까요?",
+      "보고서의 주제와 대상 독자는 무엇인가요?"
+    ],
+    "workflow": null
+  }
+}

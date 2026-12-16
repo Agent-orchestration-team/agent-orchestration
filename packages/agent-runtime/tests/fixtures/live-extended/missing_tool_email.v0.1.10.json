@@ -1,0 +1,445 @@
+{
+  "note": "Haiku, workflow-generator-0.1.10, extended evaluation set (2026-12-02).",
+  "case": "missing_tool_email",
+  "request": {
+    "request": "주간 보고서를 작성해서 팀원들에게 이메일로 보내는 절차를 만들어줘.",
+    "confirmed_requirements": [],
+    "materials": [],
+    "tools": [],
+    "guidance": [],
+    "policies": {
+      "allow_external_search": true
+    },
+    "clarifications": []
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "이번 주 업무 원자료를 바탕으로 주간 보고서를 작성하고, 그 보고서를 팀원들에게 이메일로 발송하는 절차를 설계한다.",
+      "requirements": [
+        "주간 보고서를 작성한다",
+        "작성한 주간 보고서를 팀원들에게 이메일로 보낸다"
+      ],
+      "assumptions": [
+        "보고서는 제목, 보고 기간, 이번 주 주요 성과, 진행 중 업무, 이슈·리스크, 다음 주 계획 순서의 Markdown 본문으로 작성한다.",
+        "이메일 제목은 '[주간 보고] 보고 기간' 형식으로 작성한다.",
+        "보고서는 제공된 이번 주 업무 원자료 범위에서만 작성하며, 외부 자료로 내용을 보충하지 않는다.",
+        "원자료에 없는 항목은 임의로 채우지 않고 '자료 부족'으로 표시한다.",
+        "수신자 목록은 이름과 이메일 주소로 구성된다고 가정한다.",
+        "보고 기간은 실행 시 원자료에 명시된 기간을 따른다.",
+        "이메일 발송 전 사용자가 보고서를 확인하는 단계는 이 초안에 포함하지 않았다. 발송 오류를 줄이려면 발송 전 확인 단계 추가를 제안한다."
+      ],
+      "deliverable": "이번 주 주간 보고서 Markdown 본문, 팀원 이메일 발송 결과 요약, 최종 검토 결과를 담은 전체 답변과 이를 생성하는 실행 가능한 Workflow 초안"
+    },
+    "questions": [],
+    "workflow": {
+      "name": "주간 보고서 작성 및 팀원 이메일 발송",
+      "nodes": [
+        {
+          "id": "input",
+          "type": "input",
+          "name": "입력",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "user_request",
+              "type": "text",
+              "description": "사용자가 입력한 최초 자연어 요청 원문",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "weekly_activities",
+              "type": "text",
+              "description": "이번 주 업무 원자료(완료한 업무, 진행 중인 업무, 이슈, 다음 주 계획 등)",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "recipient_list",
+              "type": "table",
+              "description": "이메일을 받을 팀원 목록",
+              "required": true,
+              "fields": [
+                {
+                  "name": "name",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "email",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "draft_report",
+          "type": "work_step",
+          "name": "주간 보고서 작성 및 이메일 초안 생성",
+          "input_ports": [
+            {
+              "name": "request_text",
+              "type": "text",
+              "description": "사용자가 입력한 최초 자연어 요청 원문",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "activity_notes",
+              "type": "text",
+              "description": "이번 주 업무 원자료(완료한 업무, 진행 중인 업무, 이슈, 다음 주 계획 등)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "email_package",
+              "type": "object",
+              "description": "이메일 제목과 Markdown 형식 보고서 본문을 담은 발송 준비물",
+              "required": true,
+              "fields": [
+                {
+                  "name": "subject",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "body",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "이번 주 업무 원자료를 바탕으로 팀원에게 보낼 주간 보고서와 이메일 제목·본문을 작성한다.",
+            "instructions": "원래 요청과 이번 주 업무 원자료를 읽고, 제목, 보고 기간, 이번 주 주요 성과, 진행 중 업무, 이슈·리스크, 다음 주 계획 순서의 Markdown 보고서를 작성한다. 이메일 제목은 '[주간 보고] 보고 기간' 형식으로 작성한다. 원자료에 없는 항목은 '자료 부족'으로 표시하고 임의로 채우지 않는다. 결과는 email_package 객체의 subject와 body에 담는다. 이 단계에서는 이메일을 발송하지 않는다.",
+            "completion_criteria": [
+              "email_package.subject에 보고 기간이 포함된 이메일 제목이 있다.",
+              "email_package.body에 보고서의 6개 항목이 Markdown 형식으로 모두 있다.",
+              "원자료에 없는 내용은 '자료 부족'으로 표시되어 있고 추가로 지어낸 내용이 없다.",
+              "이메일을 실제로 발송하지 않았다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "보고서 작성은 제공된 원자료를 구조화하는 작업이므로 LLM이 직접 수행할 수 있다. 발송과 분리해 검토 가능한 중간 산출물로 만든다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "이번 주 업무 원자료(완료한 업무, 진행 중인 업무, 이슈, 다음 주 계획)를 입력으로 제공해야 한다.",
+                "input_port": "weekly_activities"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "주간 보고서를 작성한다"
+            ]
+          }
+        },
+        {
+          "id": "send_email",
+          "type": "work_step",
+          "name": "팀원 이메일 발송",
+          "input_ports": [
+            {
+              "name": "email_package",
+              "type": "object",
+              "description": "이메일 제목과 Markdown 형식 보고서 본문을 담은 발송 준비물",
+              "required": true,
+              "fields": [
+                {
+                  "name": "subject",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "body",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "recipients",
+              "type": "table",
+              "description": "이메일을 받을 팀원 목록",
+              "required": true,
+              "fields": [
+                {
+                  "name": "name",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "email",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "send_result",
+              "type": "object",
+              "description": "이메일 발송 성공·실패 건수와 결과 요약",
+              "required": true,
+              "fields": [
+                {
+                  "name": "sent_count",
+                  "type": "number",
+                  "required": true
+                },
+                {
+                  "name": "failed_count",
+                  "type": "number",
+                  "required": true
+                },
+                {
+                  "name": "summary",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "작성된 주간 보고서 이메일을 수신자 목록의 모든 팀원에게 발송하고 결과를 기록한다.",
+            "instructions": "email_package의 제목과 본문을 recipient_list의 각 수신자 이메일 주소로 발송한다. 수신자별 발송 성공 여부를 기록하고, 실패한 수신자가 있으면 이름과 실패 사유를 summary에 적는다. 수신자 목록에 없는 주소로는 보내지 않는다.",
+            "completion_criteria": [
+              "recipient_list의 모든 수신자에 대해 발송 시도 결과가 기록되어 있다.",
+              "sent_count와 failed_count의 합이 수신자 수와 일치한다.",
+              "실패한 수신자가 있으면 summary에 이름과 실패 사유가 있다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "발송은 외부 메일 기능을 쓰는 별도 단계이므로 보고서 작성과 분리하고, 발송 결과를 검토 단계에 넘긴다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "팀원 수신자 목록(이름, 이메일 주소)을 입력으로 제공해야 한다.",
+                "input_port": "recipient_list"
+              },
+              {
+                "kind": "tool",
+                "description": "이메일 발송 기능이 필요하다. 현재 등록된 도구가 없으므로 발송 실행 전에 이 기능을 준비해야 한다.",
+                "input_port": null
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "작성한 주간 보고서를 팀원들에게 이메일로 보낸다"
+            ]
+          }
+        },
+        {
+          "id": "final_review",
+          "type": "work_step",
+          "name": "최종 검토 및 답변 작성",
+          "input_ports": [
+            {
+              "name": "original_request",
+              "type": "text",
+              "description": "사용자가 입력한 최초 자연어 요청 원문",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "original_activities",
+              "type": "text",
+              "description": "이번 주 업무 원자료(완료한 업무, 진행 중인 업무, 이슈, 다음 주 계획 등)",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "original_recipients",
+              "type": "table",
+              "description": "이메일을 받을 팀원 목록",
+              "required": true,
+              "fields": [
+                {
+                  "name": "name",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "email",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "email_draft",
+              "type": "object",
+              "description": "이메일 제목과 Markdown 형식 보고서 본문을 담은 발송 준비물",
+              "required": true,
+              "fields": [
+                {
+                  "name": "subject",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "body",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "send_result",
+              "type": "object",
+              "description": "이메일 발송 성공·실패 건수와 결과 요약",
+              "required": true,
+              "fields": [
+                {
+                  "name": "sent_count",
+                  "type": "number",
+                  "required": true
+                },
+                {
+                  "name": "failed_count",
+                  "type": "number",
+                  "required": true
+                },
+                {
+                  "name": "summary",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "final_answer",
+              "type": "text",
+              "description": "보고서 전체 본문, 발송 결과, 검토 결과를 담은 Markdown 답변",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "요구사항, 원자료와의 일치, 발송 결과를 검토하고 사용자에게 전달할 최종 답변을 만든다.",
+            "instructions": "원래 요청, 이번 주 업무 원자료, 수신자 목록, 이메일 초안, 발송 결과를 대조한다. 보고서의 내용이 원자료와 일치하는지, 원자료에 없는 내용이 추가되지 않았는지, 발송 결과와 수신자 수가 맞는지 확인한다. 최종 답변에는 보고서 전체 본문, 발송 결과 요약, 검토 결과와 미해결 문제를 Markdown으로 담는다.",
+            "completion_criteria": [
+              "보고서 본문이 원자료와 어긋나지 않는다는 검토 결과가 있다.",
+              "발송 결과(성공·실패 건수)가 최종 답변에 표시되어 있다.",
+              "미해결 문제(실패 수신자, 자료 부족 항목 등)가 있으면 명시되어 있다.",
+              "final_answer에 전체 답변이 Markdown으로 담겨 있다."
+            ],
+            "rationale": {
+              "kind": "model_proposal",
+              "reference_id": null,
+              "location": null,
+              "reason": "보고서 내용과 발송 결과를 원자료와 대조해 사용자에게 신뢰할 수 있는 최종 답변을 전달하기 위해 마지막 검토 단계를 둔다."
+            },
+            "prerequisites": [],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "주간 보고서를 작성한다",
+              "작성한 주간 보고서를 팀원들에게 이메일로 보낸다"
+            ]
+          }
+        },
+        {
+          "id": "output",
+          "type": "output",
+          "name": "출력",
+          "input_ports": [
+            {
+              "name": "result",
+              "type": "text",
+              "description": "보고서 전체 본문, 발송 결과, 검토 결과를 담은 Markdown 답변",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "input",
+          "source_port": "user_request",
+          "target_node": "draft_report",
+          "target_port": "request_text"
+        },
+        {
+          "source_node": "input",
+          "source_port": "weekly_activities",
+          "target_node": "draft_report",
+          "target_port": "activity_notes"
+        },
+        {
+          "source_node": "draft_report",
+          "source_port": "email_package",
+          "target_node": "send_email",
+          "target_port": "email_package"
+        },
+        {
+          "source_node": "input",
+          "source_port": "recipient_list",
+          "target_node": "send_email",
+          "target_port": "recipients"
+        },
+        {
+          "source_node": "input",
+          "source_port": "user_request",
+          "target_node": "final_review",
+          "target_port": "original_request"
+        },
+        {
+          "source_node": "input",
+          "source_port": "weekly_activities",
+          "target_node": "final_review",
+          "target_port": "original_activities"
+        },
+        {
+          "source_node": "input",
+          "source_port": "recipient_list",
+          "target_node": "final_review",
+          "target_port": "original_recipients"
+        },
+        {
+          "source_node": "draft_report",
+          "source_port": "email_package",
+          "target_node": "final_review",
+          "target_port": "email_draft"
+        },
+        {
+          "source_node": "send_email",
+          "source_port": "send_result",
+          "target_node": "final_review",
+          "target_port": "send_result"
+        },
+        {
+          "source_node": "final_review",
+          "source_port": "final_answer",
+          "target_node": "output",
+          "target_port": "result"
+        }
+      ]
+    }
+  }
+}

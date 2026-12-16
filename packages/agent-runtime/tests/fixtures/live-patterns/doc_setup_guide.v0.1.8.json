@@ -1,0 +1,356 @@
+{
+  "note": "Haiku, workflow-generator-0.1.8 Guidance pattern evaluation (2026-12-01). Passed all automatic checks.",
+  "case": "doc_setup_guide",
+  "request": {
+    "request": "기존 README와 설치 메모를 바탕으로 신규 팀원용 개발 환경 설정 안내서를 작성하는 절차를 만들어줘.",
+    "pattern": {
+      "id": "document-drafting",
+      "version": "0.1"
+    },
+    "confirmed_requirements": [
+      "README와 설치 메모에 없는 명령은 추가하지 않음"
+    ],
+    "policies": {
+      "allow_external_search": false
+    }
+  },
+  "response": {
+    "schema_version": "0.1",
+    "status": "draft",
+    "intent": {
+      "goal": "기존 README와 설치 메모에 담긴 내용만 근거로, 신규 팀원이 개발 환경을 순서대로 설정할 수 있는 안내서를 작성한다.",
+      "requirements": [
+        "README와 설치 메모에 없는 명령은 추가하지 않음",
+        "기존 README와 설치 메모를 바탕으로 작성한다",
+        "대상 독자는 신규 팀원이다",
+        "결과물은 신규 팀원용 개발 환경 설정 안내서이다"
+      ],
+      "assumptions": [
+        "README와 설치 메모 원문은 실행 시 텍스트로 제공되는 것으로 가정한다. 현재 제공된 자료는 없다.",
+        "외부 검색이 꺼져 있으므로 제공된 자료 범위 안에서만 작성한다.",
+        "문체와 목차 구성은 신규 팀원이 순서대로 따라 할 수 있는 단계형으로 정하는 합리적 기본값을 쓴다.",
+        "자료에 근거가 없는 명령, 버전, 경로는 추측하지 않고 '자료 필요'로 표시한다.",
+        "작성된 명령이 실제 환경에서 동작하는지는 이 절차에서 검증하지 않는다. 필요하면 사람이 별도로 확인해야 한다.",
+        "안내서 완성 후 추가 평가 기준이나 우선순위 산정은 요청되지 않았으므로 포함하지 않는다."
+      ],
+      "deliverable": "제공된 README와 설치 메모만 근거로 작성한 신규 팀원용 개발 환경 설정 안내서(Markdown 전체 문서). 끝에 남은 '자료 필요' 항목 목록을 포함한다."
+    },
+    "questions": [],
+    "workflow": {
+      "name": "신규 팀원용 개발 환경 설정 안내서 작성 절차",
+      "nodes": [
+        {
+          "id": "input_materials",
+          "type": "input",
+          "name": "기존 README와 설치 메모 입력",
+          "input_ports": [],
+          "output_ports": [
+            {
+              "name": "source_materials",
+              "type": "text",
+              "description": "기존 README와 설치 메모의 원문. 붙여넣기 또는 파일 내용으로 제공된다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": null
+        },
+        {
+          "id": "outline",
+          "type": "work_step",
+          "name": "목차 및 절별 핵심 문장 작성",
+          "input_ports": [
+            {
+              "name": "source_materials",
+              "type": "text",
+              "description": "기존 README와 설치 메모의 원문. 붙여넣기 또는 파일 내용으로 제공된다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "outline_table",
+              "type": "table",
+              "description": "안내서 각 절의 제목, 핵심 문장, 연결된 원자료 위치를 담은 목차 표",
+              "required": true,
+              "fields": [
+                {
+                  "name": "section_title",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "core_sentence",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "material_ref",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "독자, 목적, 분량, 필수 항목을 정리하고 신규 팀원이 따라 할 수 있는 목차를 만든다.",
+            "instructions": "원자료에서 독자(신규 팀원), 목적(개발 환경 설정), 분량, 필수 항목(설치 순서, 필요한 도구, 실행 확인 방법 등 원자료에 있는 항목)을 정리한다. 목차의 각 절마다 핵심 문장 한 줄과 근거가 되는 원자료 위치를 연결한다. 원자료에 없는 명령이나 절은 목차에 넣지 않는다. 필요한 내용이 원자료에 없으면 해당 절의 material_ref에 '자료 필요'를 적는다. 결과는 outline_table 표로 낸다.",
+            "completion_criteria": [
+              "목차의 모든 절에 section_title, core_sentence, material_ref가 채워져 있다.",
+              "목차의 모든 절이 원자료 위치 또는 '자료 필요' 표시와 연결되어 있다.",
+              "요구사항 중 목차에 들어가지 않은 항목이 없다.",
+              "원자료에 없는 명령이 목차에 포함되지 않았다."
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "document-drafting@0.1",
+              "location": "outline",
+              "reason": "정해진 독자에게 내는 안내 문서를 쓰기 위해 독자·목적·필수 항목을 먼저 정리하고 목차를 만드는 참조 단계를 개발 환경 설정 안내서에 맞게 구체화했다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "기존 README와 설치 메모의 원문이 제공되어야 한다.",
+                "input_port": "source_materials"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "README와 설치 메모에 없는 명령은 추가하지 않음",
+              "기존 README와 설치 메모를 바탕으로 작성한다",
+              "대상 독자는 신규 팀원이다",
+              "결과물은 신규 팀원용 개발 환경 설정 안내서이다"
+            ]
+          }
+        },
+        {
+          "id": "draft",
+          "type": "work_step",
+          "name": "목차 기반 안내서 본문 작성",
+          "input_ports": [
+            {
+              "name": "source_materials",
+              "type": "text",
+              "description": "기존 README와 설치 메모의 원문. 붙여넣기 또는 파일 내용으로 제공된다.",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "outline_table",
+              "type": "table",
+              "description": "안내서 각 절의 제목, 핵심 문장, 연결된 원자료 위치를 담은 목차 표",
+              "required": true,
+              "fields": [
+                {
+                  "name": "section_title",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "core_sentence",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "material_ref",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "draft_text",
+              "type": "text",
+              "description": "목차 순서대로 작성한 안내서 본문 초안(Markdown)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "work",
+            "purpose": "목차대로 신규 팀원용 개발 환경 설정 안내서 본문을 작성한다.",
+            "instructions": "outline_table의 절 순서대로 Markdown 본문을 쓴다. 각 절은 core_sentence로 시작한다. 명령과 설정값은 원자료에 있는 것만 원문 그대로 또는 충실히 옮긴다. 원자료에 없는 명령, 버전, 경로, 수치는 만들지 않는다. 근거가 없는 자리에는 '자료 필요'를 표시한다. 독자가 순서대로 따라 할 수 있도록 단계 번호를 쓰되 원자료에 없는 단계를 새로 만들지 않는다.",
+            "completion_criteria": [
+              "목차의 모든 절이 본문에 포함되어 있다.",
+              "각 절이 핵심 문장으로 시작한다.",
+              "본문의 모든 명령과 설정값이 원자료에 있거나 '자료 필요'로 표시되어 있다.",
+              "원자료에 없는 명령, 버전, 경로, 수치가 없다."
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "document-drafting@0.1",
+              "location": "draft",
+              "reason": "목차를 따라 본문을 쓰는 참조 단계를 유지하되, 명령과 설정은 원자료 범위로 제한해 요구사항을 지키도록 구체화했다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "README와 설치 메모 원문이 제공되어야 본문을 근거와 대조하며 쓸 수 있다.",
+                "input_port": "source_materials"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "README와 설치 메모에 없는 명령은 추가하지 않음",
+              "기존 README와 설치 메모를 바탕으로 작성한다",
+              "대상 독자는 신규 팀원이다",
+              "결과물은 신규 팀원용 개발 환경 설정 안내서이다"
+            ]
+          }
+        },
+        {
+          "id": "review",
+          "type": "work_step",
+          "name": "최종 검토 및 보완",
+          "input_ports": [
+            {
+              "name": "source_materials",
+              "type": "text",
+              "description": "기존 README와 설치 메모의 원문. 붙여넣기 또는 파일 내용으로 제공된다.",
+              "required": true,
+              "fields": []
+            },
+            {
+              "name": "outline_table",
+              "type": "table",
+              "description": "안내서 각 절의 제목, 핵심 문장, 연결된 원자료 위치를 담은 목차 표",
+              "required": true,
+              "fields": [
+                {
+                  "name": "section_title",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "core_sentence",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "material_ref",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "name": "draft_text",
+              "type": "text",
+              "description": "목차 순서대로 작성한 안내서 본문 초안(Markdown)",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [
+            {
+              "name": "reviewed_document",
+              "type": "text",
+              "description": "검토와 보완을 거친 안내서 전체 문서(Markdown). 끝에 남은 '자료 필요' 항목 목록을 포함한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "task": {
+            "kind": "final_review",
+            "purpose": "초안을 요구사항, 목차, 원자료와 대조해 자료와 다른 서술과 빠진 항목을 고치고 완성된 안내서를 낸다.",
+            "instructions": "draft_text를 요구사항, outline_table, 원자료와 대조한다. 원자료에 없는 명령이나 설정값이 있으면 삭제하거나 '자료 필요'로 바꾼다. 빠진 필수 항목은 원자료 범위 안에서만 보완하고, 보완할 근거가 없으면 '자료 필요'로 표시한다. 신규 팀원에게 불필요한 내용은 줄인다. 고친 안내서 전체를 Markdown으로 reviewed_document에 담고, 끝에 남은 '자료 필요' 항목을 모아 적는다. 핵심 미해결 문제가 있으면 문서 끝에 명시한다.",
+            "completion_criteria": [
+              "모든 명령과 설정값이 원자료와 대조되어 근거가 없는 항목은 삭제 또는 '자료 필요'로 바뀌었다.",
+              "요구사항 네 가지가 모두 문서에 반영되었는지 확인되었다.",
+              "목차의 모든 절이 문서에 있고 빠진 필수 항목이 없다.",
+              "reviewed_document에 고친 안내서 전체가 Markdown으로 담겨 있다.",
+              "문서 끝에 '자료 필요' 항목 목록과 핵심 미해결 문제가 적혀 있다."
+            ],
+            "rationale": {
+              "kind": "reference_adapted",
+              "reference_id": "document-drafting@0.1",
+              "location": "review",
+              "reason": "초안을 요구사항, 목차, 원자료와 대조하는 최종 검토 참조 단계를 적용하고, 명령 추가 금지 조건을 검토 기준으로 구체화했다."
+            },
+            "prerequisites": [
+              {
+                "kind": "input",
+                "description": "README와 설치 메모 원문이 제공되어야 초안을 원자료와 대조할 수 있다.",
+                "input_port": "source_materials"
+              }
+            ],
+            "required_tools": [],
+            "missing_capabilities": [],
+            "requirement_refs": [
+              "README와 설치 메모에 없는 명령은 추가하지 않음",
+              "기존 README와 설치 메모를 바탕으로 작성한다",
+              "대상 독자는 신규 팀원이다",
+              "결과물은 신규 팀원용 개발 환경 설정 안내서이다"
+            ]
+          }
+        },
+        {
+          "id": "output_guide",
+          "type": "output",
+          "name": "완성된 안내서 출력",
+          "input_ports": [
+            {
+              "name": "final_document",
+              "type": "text",
+              "description": "검토와 보완을 거친 안내서 전체 문서(Markdown). 끝에 남은 '자료 필요' 항목 목록을 포함한다.",
+              "required": true,
+              "fields": []
+            }
+          ],
+          "output_ports": [],
+          "task": null
+        }
+      ],
+      "edges": [
+        {
+          "source_node": "input_materials",
+          "source_port": "source_materials",
+          "target_node": "outline",
+          "target_port": "source_materials"
+        },
+        {
+          "source_node": "input_materials",
+          "source_port": "source_materials",
+          "target_node": "draft",
+          "target_port": "source_materials"
+        },
+        {
+          "source_node": "outline",
+          "source_port": "outline_table",
+          "target_node": "draft",
+          "target_port": "outline_table"
+        },
+        {
+          "source_node": "input_materials",
+          "source_port": "source_materials",
+          "target_node": "review",
+          "target_port": "source_materials"
+        },
+        {
+          "source_node": "outline",
+          "source_port": "outline_table",
+          "target_node": "review",
+          "target_port": "outline_table"
+        },
+        {
+          "source_node": "draft",
+          "source_port": "draft_text",
+          "target_node": "review",
+          "target_port": "draft_text"
+        },
+        {
+          "source_node": "review",
+          "source_port": "reviewed_document",
+          "target_node": "output_guide",
+          "target_port": "final_document"
+        }
+      ]
+    }
+  }
+}
