@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { Sidebar } from "../components/Sidebar";
 import { Titlebar } from "../components/Titlebar";
 import { Dialog } from "../components/ui";
-import { useQuery } from "../domain/workspace";
+import { formatTime, useQuery } from "../domain/workspace";
 import { Home } from "../features/Home";
 import { initializeNavigation, syncNavigation } from "../platform/navigation";
 import { useWorkspace } from "./store";
@@ -46,7 +46,7 @@ function SearchDialog({ onClose }: { onClose(): void }) {
         .map(item =>
           item.kind === "run" ? (
             <button className="artifact-row" key={item.runId} onClick={() => go({ screen: "run", taskId: item.taskId, runId: item.runId })}>
-              Run · {item.title} · {new Date(item.time).toLocaleString("ko-KR")}
+              Run · {item.title} · {formatTime(item.time)}
             </button>
           ) : null,
         )}

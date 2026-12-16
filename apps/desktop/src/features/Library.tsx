@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Plus, Search, ArrowUpRight, FileText, Workflow as WorkflowIcon } from "lucide-react";
 import { useWorkspace } from "../app/store";
 import { Empty, PageHead, Status, statusLabel } from "../components/ui";
-import { queryErrorMessage, useQuery, type Query, type Warning } from "../domain/workspace";
+import { formatTime, queryErrorMessage, useQuery, type Query, type Warning } from "../domain/workspace";
 import { ArtifactPreview } from "./Run";
 import { samples } from "./Home";
 import { isDesktop } from "../platform/desktop";
@@ -39,7 +39,7 @@ function useList(query: Query) {
   const loading = !state.page && !state.error && <div className="loading">저장 기록을 불러오고 있습니다…</div>;
   return { ...state, fallback: failure || loading };
 }
-const when = (time: string) => new Date(time).toLocaleString("ko-KR");
+const when = formatTime;
 const modeLabel = (mode: string) => (mode === "live" ? "Live" : mode === "demo" ? "Demo" : "모드 미확인");
 const storage = () => (isDesktop() ? "앱 데이터 폴더 · desktop-tasks" : "브라우저 미리보기 · 이 탭");
 

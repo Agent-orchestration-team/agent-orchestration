@@ -43,6 +43,7 @@ export function runErrorMessage(code: string) {
   if (/^API_HTTP_[45]\d\d$/.test(code)) return `모델 요청에 실패했습니다. 계정 권한과 한도를 확인하세요. (${code})`;
   if (code === "CONTEXT_LIMIT") return "단계 입력과 작업 지시가 전체 문맥 한도(40,000자)를 초과했습니다.";
   if (code === "SAVE_ERROR") return "실행 기록을 저장할 수 없습니다.";
+  if (code === "STRUCTURED_OUTPUT_UNSUPPORTED") return "선택한 모델 연결이 구조화 출력을 지원하지 않습니다. 모델 연결 설정을 확인하세요.";
   if (code.startsWith("MODEL_")) return "모델 연결 설정 또는 모델 응답을 확인하세요.";
   return "저장된 계획과 실행 환경을 확인하세요.";
 }
