@@ -425,7 +425,7 @@ fn visit_run(
     Ok(())
 }
 
-pub(super) fn query(project: &Path, q: Query) -> Result<Value> {
+pub(super) fn query(data: &Path, q: Query) -> Result<Value> {
     if q.task().is_some_and(|s| !uuid(s))
         || q.run().is_some_and(|s| !uuid(s))
         || matches!(&q,Query::GetArtifact{name,..} if !FILES.contains(&name.as_str()))
@@ -434,10 +434,8 @@ pub(super) fn query(project: &Path, q: Query) -> Result<Value> {
     }
     let mut page = Page::default();
     let read = (|| {
-        let anchor = Dir::anchor(project)?;
-        let runtime = anchor.dir("packages")?.dir("agent-runtime")?;
-        let local = runtime.dir(".local")?;
-        let root = local.dir("desktop-tasks")?;
+        let anchor = Dir::anchor(data)?;
+        let root = anchor.dir("desktop-tasks")?;
         let tasks = match q.task() {
             Some(id) => vec![id.to_owned()],
             None => ids(&root)?,
@@ -473,8 +471,12 @@ pub(super) fn query(project: &Path, q: Query) -> Result<Value> {
     Ok(reply)
 }
 #[tauri::command]
-pub async fn workspace_query(request: Query) -> Result<Value> {
-    tauri::async_runtime::spawn_blocking(move || query(crate::project_root(), request))
+pub async fn workspace_query<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    request: Query,
+) -> Result<Value> {
+    let data = crate::data_root(&app)?;
+    tauri::async_runtime::spawn_blocking(move || query(&data, request))
         .await
         .map_err(|_| "QUERY_FAILED")?
 }

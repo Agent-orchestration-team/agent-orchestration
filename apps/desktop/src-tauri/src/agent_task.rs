@@ -17,15 +17,21 @@ impl Drop for BusyGuard {
 }
 
 #[tauri::command]
-pub async fn agent_task(payload: Value) -> Result<Value, String> {
+pub async fn agent_task<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    payload: Value,
+) -> Result<Value, String> {
+    let tasks = crate::data_root(&app)?.join("desktop-tasks");
     BUSY.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .map_err(|_| "이미 AI 작업이 실행 중입니다.")?;
     let guard = BusyGuard;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
+        std::fs::create_dir_all(&tasks).map_err(|_| "앱 데이터 폴더를 만들 수 없습니다.")?;
         let root = crate::project_root().join("packages/agent-runtime");
         let node = std::env::var_os("AGENT_NODE_PATH").unwrap_or_else(|| "node".into());
         let mut command = Command::new(node);
+        command.env("AGENT_DESKTOP_TASKS_DIR", &tasks);
         command.current_dir(root).args([
             "--env-file-if-exists=.env",
             "--import",

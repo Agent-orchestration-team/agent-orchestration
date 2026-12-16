@@ -113,7 +113,7 @@ export function SettingsPage() {
             <h3>로컬 기록</h3>
             <p>
               {isDesktop()
-                ? "계획은 packages/agent-runtime/.local/desktop-tasks/<계획 ID>/에, 실행은 그 아래 runs/<실행 ID>/에 JSON과 Markdown으로 저장됩니다. 앱을 닫아도 남습니다."
+                ? "계획은 이 컴퓨터의 앱 데이터 폴더(macOS: ~/Library/Application Support/com.capstone.agentworkspace.integrated/desktop-tasks)의 <계획 ID>/에, 실행은 그 아래 runs/<실행 ID>/에 JSON과 Markdown으로 저장됩니다. 앱을 닫아도 남습니다."
                 : "브라우저 미리보기는 Runtime 없이 화면을 확인하기 위한 모드입니다. 기록은 이 탭의 세션 저장소에만 보관됩니다."}
             </p>
           </div>

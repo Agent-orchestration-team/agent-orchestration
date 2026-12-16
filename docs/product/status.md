@@ -9,7 +9,7 @@
 | 구분 | 상태 | 구현 방식 / 한계 |
 | --- | --- | --- |
 | Home → 계획 생성 → Workflow 미리보기 → 승인 → 실행 결과 | 구현·검증 | `agent_task(plan/run)` → Node Runtime. Linux 디버그 빌드에서 Demo 전체 흐름 확인 |
-| Workflows·Runs·Artifacts·사이드바·검색 | 구현·검증 | `workspace_query`로 `packages/agent-runtime/.local/desktop-tasks` 조회 |
+| Workflows·Runs·Artifacts·사이드바·검색 | 구현·검증 | `workspace_query`로 OS 앱 데이터 폴더의 `desktop-tasks` 조회 |
 | 단계 상세(목적·작업 지시·입출력) | 구현·검증 | `workspace_query`가 포트·작업 요약을 반환. 이전 기록도 읽음 |
 | 텍스트 첨부·필수 자료 파일 불러오기 | 구현·검증 | TXT·MD·CSV·JSON, 요청 전체 20,000자 |
 | Settings 연결 확인 | 구현·검증 | `receive_user_input` ID·원문 대조 |
@@ -37,6 +37,8 @@
 2026-12-15 Linux 검증 컨테이너(Node 22, Rust 1.97 대체): 프런트엔드 190개, Runtime 275개, Rust 단위 15개·Workspace IPC 2개 통과. 수신 IPC 1개는 변경 전부터 실패(ACL `Plugin not found`). 상세는 [디자인·기능 통합 검증](../validation/product-integration.md).
 
 2026-12-16 macOS(Node 26.15, Rust 1.99.1), KAN-52 폴더 구조 변경(Runtime을 `packages/agent-runtime`으로 이동) 후: 프런트엔드 190개, Runtime 275개, Rust 단위 15개·Workspace IPC 2개 통과. 문서 상대 링크 깨짐 0개. Tauri 창 실행과 Live 호출은 이 변경에서 확인하지 않았다.
+
+2026-12-16 macOS, KAN-53 실행 기록 위치 변경(소스 폴더 → OS 앱 데이터 폴더) 후: 프런트엔드 190개, Runtime 275개, Rust 단위 16개(앱 데이터 폴더 결정 테스트 추가)·Workspace IPC 2개 통과. Runtime `desktop-cli`가 `AGENT_DESKTOP_TASKS_DIR`로 받은 폴더에 Demo 계획을 저장하는 것을 직접 확인했다. Tauri mock IPC로 실제 기록을 읽는 선택 검사(`WDI_VERIFY_EXISTING`)는 변경 전 `main`에서도 같은 ACL 오류(`Plugin not found`)로 실패한다. Tauri 창 실행은 확인하지 않았다.
 
 ## 다음 순서
 

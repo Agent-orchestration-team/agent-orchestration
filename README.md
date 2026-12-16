@@ -27,7 +27,7 @@ React (apps/desktop/src)
   Workflow ─자료·승인─▶ agent_task(run) ─┼─▶ Rust (src-tauri) ─stdin/stdout JSON─▶ Node Runtime (packages/agent-runtime)
   목록·상세 화면 ────▶ workspace_query ──┤      한 번에 1개 요청 · 시간/크기 제한       Demo 고정 응답 또는 AI Provider
   Settings ─────────▶ receive_user_input ┘                                            계획 검증 · 순차 실행 · 최종 검토
-                                         ◀── packages/agent-runtime/.local/desktop-tasks 의 계획·실행·Markdown 결과물 읽기
+                                         ◀── 앱 데이터 폴더 desktop-tasks/ 의 계획·실행·Markdown 결과물 읽기
 ```
 
 Rust는 Node 자식 프로세스와 JSON 한 건을 주고받고, 응답 형식·ID·크기를 검사합니다. `workspace_query`는 Runtime이 저장한 폴더를 읽기 전용으로 조회합니다. 화면은 Rust 응답을 다시 검증한 뒤 표시합니다. 자세한 내용은 [통합 아키텍처](docs/architecture/integrated-architecture.md)에 있습니다.
@@ -67,7 +67,7 @@ agent-orchestration/
 └── scripts/                      Windows 개발 명령 실행(dev-env.cmd)
 ```
 
-루트의 `pnpm dev`, `pnpm build`, `pnpm test`, `pnpm tauri`는 `apps/desktop`에서 실행됩니다. `agent-runtime`은 자체 npm 잠금 파일을 사용하고 실행 기록은 `packages/agent-runtime/.local/desktop-tasks`에 저장합니다.
+루트의 `pnpm dev`, `pnpm build`, `pnpm test`, `pnpm tauri`는 `apps/desktop`에서 실행됩니다. `agent-runtime`은 자체 npm 잠금 파일을 사용하고 실행 기록은 OS 앱 데이터 폴더의 `desktop-tasks`에 저장합니다.
 
 ## 필수 개발 환경
 
@@ -101,7 +101,9 @@ Git, **Node.js 24.x**, **pnpm 10.34.9**, npm, rustup과 **Rust/Cargo 1.99.1**이
 3. **필요한 자료**가 있으면 입력하거나 텍스트 파일에서 불러옵니다. **Workflow 실행 → 실행 승인**을 누르면 실행이 시작됩니다. 실행은 최대 약 5분이 걸릴 수 있고, 그동안 다른 화면으로 이동해도 계속됩니다.
 4. 완료되면 **실행 결과**가 열립니다. 결과 문서와 결과물을 확인하고, **실행 흐름 보기**에서 단계별 시도와 검토 판정을 살펴봅니다. 같은 계획은 Workflows에서 다시 열어 새 자료로 실행할 수 있습니다.
 
-계획은 `packages/agent-runtime/.local/desktop-tasks/<taskId>/`의 `record.json`, `session.json`, `plan.md`로 저장됩니다. 실행마다 그 아래 `runs/<runId>/execution.json`과 `answer.md`(완료) 또는 `draft.md`·`review.md`(검토 필요)가 저장됩니다.
+계획은 앱 데이터 폴더의 `desktop-tasks/<taskId>/`에 `record.json`, `session.json`, `plan.md`로 저장됩니다. 앱 데이터 폴더는 macOS `~/Library/Application Support/com.capstone.agentworkspace.integrated/`, Windows `%APPDATA%\com.capstone.agentworkspace.integrated\`, Linux `~/.local/share/com.capstone.agentworkspace.integrated/`이고, 개발·테스트에서는 `AGENT_WORKSPACE_DATA_DIR`로 바꿀 수 있습니다. 이전 버전의 기록은 `packages/agent-runtime/.local/desktop-tasks/` 안의 폴더를 새 위치로 옮기면 그대로 보입니다.
+
+실행마다 그 아래 `runs/<runId>/execution.json`과 `answer.md`(완료) 또는 `draft.md`·`review.md`(검토 필요)가 저장됩니다.
 
 ## 실제 AI 설정
 

@@ -11,7 +11,7 @@
 
 - 데스크톱 앱(디자인 프로토타입의 화면 + 팀 Runtime)은 이미 통합되어 있다. 프로젝트를 다시 생성하거나, Live Provider·독립 설치본·macOS/Windows 네이티브 검증이 완료된 것으로 가정하지 않는다.
 - 관련 소스와 `git status --short`를 먼저 확인한다. 기존 작업을 삭제·덮어쓰거나 `git clean`으로 정리하지 않는다.
-- 최신 사용자 UX와 계약을 유지한다. 화면 구성·색·간격은 `docs/archive/prototype/`의 기준을 따른다. Tauri 명령은 `apps/desktop/src/platform/backend.ts`로만 호출하고, Runtime·Rust 응답은 `src/domain/`의 검증을 거친 뒤 화면에 쓴다. `agent_task`·`workspace_query`·`receive_user_input`의 응답 형식과 `packages/agent-runtime/.local/desktop-tasks` 저장 구조를 바꿀 때는 Rust·Runtime·화면 검증을 함께 고친다.
+- 최신 사용자 UX와 계약을 유지한다. 화면 구성·색·간격은 `docs/archive/prototype/`의 기준을 따른다. Tauri 명령은 `apps/desktop/src/platform/backend.ts`로만 호출하고, Runtime·Rust 응답은 `src/domain/`의 검증을 거친 뒤 화면에 쓴다. `agent_task`·`workspace_query`·`receive_user_input`의 응답 형식과 앱 데이터 폴더의 `desktop-tasks` 저장 구조(위치는 `AGENT_WORKSPACE_DATA_DIR`로 바꿀 수 있음)를 바꿀 때는 Rust·Runtime·화면 검증을 함께 고친다.
 - 변경 범위에 맞게 검증한다. 브라우저 미리보기와 jsdom 테스트는 Tauri 창·AppKit·OS 동작이나 실제 Provider 호출 검증을 대신하지 않는다. 같은 결과 폴더를 쓰는 브라우저 검사를 동시에 실행하지 않는다.
 - 기능 작업 완료 시 `docs/product/status.md`의 갱신일·완료·미구현·검증·다음 순서를 반드시 갱신한다. 실제 / 고정 예시(Demo·브라우저 미리보기) / 미구현을 구분하고, 상세 증거는 `docs/validation/`에, 설계 결정은 관련 문서에 기록한다.
 
