@@ -29,8 +29,7 @@ pub async fn agent_task<R: tauri::Runtime>(
         let _guard = guard;
         std::fs::create_dir_all(&tasks).map_err(|_| "앱 데이터 폴더를 만들 수 없습니다.")?;
         let root = crate::project_root().join("packages/agent-runtime");
-        let node = std::env::var_os("AGENT_NODE_PATH").unwrap_or_else(|| "node".into());
-        let mut command = Command::new(node);
+        let mut command = Command::new(node_program(std::env::var_os("AGENT_NODE_PATH")));
         command.env("AGENT_DESKTOP_TASKS_DIR", &tasks);
         command.current_dir(root).args([
             "--env-file-if-exists=.env",
@@ -42,6 +41,13 @@ pub async fn agent_task<R: tauri::Runtime>(
     })
     .await
     .map_err(|_| "Runtime 작업 처리 실패")?
+}
+
+/// An empty `AGENT_NODE_PATH` counts as unset, like `AGENT_WORKSPACE_DATA_DIR`.
+fn node_program(value: Option<std::ffi::OsString>) -> std::ffi::OsString {
+    value
+        .filter(|path| !path.is_empty())
+        .unwrap_or_else(|| "node".into())
 }
 
 fn exchange(mut command: Command, payload: &Value, timeout: Duration) -> Result<Value, String> {
@@ -167,10 +173,18 @@ mod tests {
     use serde_json::json;
 
     fn node(script: &str) -> Command {
-        let mut cmd =
-            Command::new(std::env::var_os("AGENT_NODE_PATH").unwrap_or_else(|| "node".into()));
+        let mut cmd = Command::new(node_program(std::env::var_os("AGENT_NODE_PATH")));
         cmd.args(["-e", script]);
         cmd
+    }
+    #[test]
+    fn empty_node_path_means_default_node() {
+        assert_eq!(node_program(None), "node");
+        assert_eq!(node_program(Some("".into())), "node");
+        assert_eq!(
+            node_program(Some("/opt/node/bin/node".into())),
+            "/opt/node/bin/node"
+        );
     }
     #[test]
     fn unread_stdin_is_covered_by_deadline() {
