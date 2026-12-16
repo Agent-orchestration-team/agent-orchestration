@@ -11,7 +11,7 @@
 | Home → 계획 생성 → Workflow 미리보기 → 승인 → 실행 결과 | 구현·검증 | `agent_task(plan/run)` → Node Runtime. Linux 디버그 빌드에서 Demo 전체 흐름 확인 |
 | Workflows·Runs·Artifacts·사이드바·검색 | 구현·검증 | `workspace_query`로 OS 앱 데이터 폴더의 `desktop-tasks` 조회 |
 | 단계 상세(목적·작업 지시·입출력) | 구현·검증 | `workspace_query`가 포트·작업 요약을 반환. 이전 기록도 읽음 |
-| 텍스트 첨부·필수 자료 파일 불러오기 | 구현·검증 | TXT·MD·CSV·JSON, 요청 전체 20,000자 |
+| 텍스트 첨부·필수 자료 파일 불러오기 | 구현·검증 | TXT·MD·CSV·JSON, 요청 전체 20,000자. 실행 단계 문맥(입력 합계+작업 지시) 40,000자 |
 | Settings 연결 확인 | 구현·검증 | `receive_user_input` ID·원문 대조 |
 | 브라우저 미리보기 | 고정 예시 | Runtime Demo 출력을 고정한 자료. 파일 저장·Live 없음 |
 | Demo 모드 | 고정 예시 | Runtime 고정 응답. 실제 AI 답변 아님 |
@@ -25,6 +25,7 @@
 
 - 작업 하나 = Jira KAN 이슈 하나 = GitHub 이슈 하나. 이름 규칙과 PR 양식은 [.github/CONTRIBUTING.md](../../.github/CONTRIBUTING.md).
 - Jira KAN 스페이스는 2026-12-16에 새로 만들었다(상태: 할 일·진행 중·완료). 이전 커밋·PR에 남은 KAN 키는 이전 스페이스 번호라 지금 이슈와 관계없다.
+- 작업 브랜치는 `develop`에서 갈라 `develop`으로 PR을 열고, `main`에는 `develop`→`main` 통합 PR로 올린다. 여러 PR이 동시에 열려 있을 때는 작업 PR에서 이 문서를 고치지 않고, 병합된 뒤 문서 PR 하나로 모아 갱신한다(2026-12-16 결정. 같은 자리를 고쳐 병합마다 충돌했다).
 
 ## 최신 사용자 UX 결정
 
@@ -32,6 +33,7 @@
 - 입력창의 모델 선택은 Demo/Live 실행 모드 선택으로 바꿨다. 실제 모델은 `packages/agent-runtime/.env`에서 정한다.
 - 그래프는 저장된 계획을 읽기 전용으로 보여 주고 카드 배치만 이 컴퓨터에 기억한다.
 - 실행은 항상 실행 전 확인 창에서 승인한 뒤에 시작한다.
+- 새 업무 시작은 요청과 첨부를 함께 비운다. AI 작업이 진행 중이면 Home으로 이동만 하고 입력과 첨부는 그대로 둔다(Workflows의 요청 예시 카드도 같다).
 
 ## 검증
 
@@ -47,9 +49,28 @@
 
 2026-12-16 macOS arm64(Rust 1.99.1), Tauri mock IPC 테스트 origin 수정(KAN-1): 테스트 요청 URL을 OS별 로컬 origin(Windows·Android `http://tauri.localhost`, 그 외 `tauri://localhost`)으로 바꾼 뒤 `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 전체가 통과했다(단위 16개, 수신 IPC 1개, Workspace IPC 2개). Workspace IPC는 이제 오류 내용을 단언한다(잘못된 ID는 `INVALID_ID`, 알 수 없는 action·허용되지 않는 필드는 인자 오류, ACL 거부 없음). 이전 origin으로 되돌리면 `workspace_query not allowed. Plugin not found`로 실패하는 것을 확인했다. CI Rust 작업도 전체 `cargo test`로 되돌렸고, PR #32의 CI(ubuntu-latest)에서 같은 테스트(단위 16개, 수신 IPC 1개, Workspace IPC 2개)가 통과했다.
 
+2026-12-16 macOS(Node 26.15.0), Provider 오류 분류·응답 크기 제한(KAN-3): OpenAI 직접 연결의 미완료 응답이 `MODEL_INCOMPLETE`, 거절 응답이 `MODEL_REFUSAL`로 분류된다. 실행용 HTTP 호출(`providers/http.ts`의 `post()`, OpenAI·Gemini·FactChat·도구 루프 공통)은 응답을 1MB까지만 읽고, 오류 응답 본문 취소가 실패해도 원래 HTTP 상태 오류를 유지한다(계획 생성 `generator/provider.ts`도 같게 수정). Runtime 286개 통과(회귀 테스트 5개 추가, KAN-2 병합 후). 모의 응답 검증이며 Live 호출은 하지 않았다.
+
+2026-12-16 macOS(Node 26.15), 요청·입력 길이 한도 정렬(KAN-10): 계획 생성기의 요청 최대 길이를 12,000자에서 20,000자로, 실행 단계 문맥 한도(`STEP_CONTEXT_CHARS`)와 `runModel` 프롬프트 한도를 10,000자에서 40,000자로 올렸다. 20,000자 요청으로 만든 계획의 Demo 실행과 20,000자 입력 하나를 받는 단계가 `CONTEXT_LIMIT` 없이 끝나고, 입력 합계가 40,000자를 넘으면 지금처럼 `CONTEXT_LIMIT`로 중단하는 것을 테스트로 확인했다. Runtime 284개(KAN-2 병합 후), 프런트엔드 190개, 프런트엔드 타입 검사 통과. 40,000자 프롬프트가 Live 모델의 실제 문맥 한도 안에 드는지는 확인하지 않았다(미실행).
+
+2026-12-16 macOS arm64(Rust 1.99.1), 데이터 폴더·Node 경로·폴더 읽기 오류 정리(KAN-4): `AGENT_WORKSPACE_DATA_DIR`의 상대 경로를 앱 작업 디렉터리 기준 절대 경로로 바꿔 Rust와 Runtime이 같은 폴더를 쓰게 했고, 빈 `AGENT_NODE_PATH`는 설정하지 않은 것으로 처리한다. Unix 폴더 목록 읽기 오류는 목록 끝으로 처리하지 않고 `UNREADABLE`로 돌려준다. 폴더를 열지 못한 경고의 `file` 값은 `record.json`·`execution.json` 대신 `desktop-tasks` 기준 폴더 경로(`<task>/`, `<task>/runs/`, `<task>/runs/<run>/`)다. `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib --test workspace_ipc`: 단위 19개(새 테스트 3개)·Workspace IPC 2개 통과. 폴더 읽기 오류(errno) 경로는 테스트로 재현하지 못했다.
+
+2026-12-16 macOS(Node 26.15, pnpm 10.34.9), Dialog·첨부·접근성 정리(KAN-5): Dialog가 열린 채 부모가 다시 그려져도 `showModal`/`close`가 다시 호출되지 않고, 읽기에 실패한 첨부는 거부 목록에 들어가며, 허용된 파일이 없으면 추가 설명 요청 안내를 지우지 않는다. 필요한 자료 입력과 파일 버튼을 label에서 분리했고(입력 이름은 설명 그대로), Settings 오류 문구를 입력에 연결했고, 실행 이력 표의 빈 머리글에 이름을 줬다. `pnpm test` 196개(새 6개, 변경 전 코드에서는 6개 모두 실패), `pnpm test:typecheck`, `pnpm build` 통과. jsdom 검증이라 Tauri 창의 포커스 동작과 화면 낭독기는 확인하지 않았다.
+
+2026-12-16 macOS(Node 26.15, pnpm 10.34.9), 응답 검증·오류 안내 정리(KAN-6): 화면이 `mode`·노드 `type`을 문자열인지 확인한 뒤 비교하고, 읽을 수 없는 시각은 목록 전체를 실패시키지 않고 '시각 미확인'으로 보여 준다. Rust `agent_task` 오류 문구 8개와 `DATA_DIR_UNAVAILABLE`, Runtime `STRUCTURED_OUTPUT_UNSUPPORTED`를 구체적으로 안내한다. 결과 문서는 불러오는 중과 조회 실패를 표시하고(실패하면 저장된 단계 출력을 대신 보여 줌), 결과물 내려받기는 내용을 받기 전에만 비활성이다. 계획 생성 실패·추가 설명 요청은 Home이 아닌 화면에서만 알림으로 띄운다. 모드를 알 수 없는 기록은 세 곳 모두 `MODE UNKNOWN`으로 표시한다. `pnpm test` 195개(새 5개, 변경 전 코드에서는 5개 모두 실패), `pnpm test:typecheck`, `pnpm build` 통과. Tauri 창에서는 확인하지 않았다.
+
+2026-12-16 macOS arm64(Rust 1.99.1), CI 다중 OS·clippy(KAN-8): CI의 Rust 작업이 `cargo clippy -D warnings`를 함께 돌리고, macOS·Windows 러너에서 `cargo check --all-targets`로 OS 전용 코드를 컴파일한다(clippy는 ubuntu에서만). 기존 clippy 경고 4개 중 3개를 정리하고 1개(`visit_run` 인자 8개)는 사유와 함께 허용했다. PR #41 CI 6개 작업 통과.
+
+2026-12-16 macOS(Node 26.15.0), 도구 루프 OpenAI 거절 응답 분류(KAN-12): 도구 루프(`providers/tool-session.ts`)의 OpenAI 경로에서 거절 응답이 빈 답변 실패("최종 답변이 비어 있습니다.") 대신 거절 오류로 전달되어 `MODEL_REFUSAL`로 분류된다. 거절과 함께 온 도구 호출은 실행하지 않는다. Runtime 290개 통과(회귀 테스트 1개 추가). 모의 응답 검증이며 Live 호출은 하지 않았다.
+
+2026-12-16 macOS(Node 26.15, pnpm 10.34.9), 스토어 구독 정리(KAN-9): 화면마다 필요한 스토어 필드만 구독하고 그래프를 메모이제이션해, 입력창에 글자를 칠 때 Sidebar와 그래프가 다시 그려지지 않는다(Home 요청 9글자 입력에 Sidebar 9회, Workflow 자료 10글자 입력에 그래프 10회이던 추가 렌더 → 0회, jsdom 렌더 횟수 테스트). `pnpm test` 203개, `pnpm test:typecheck`, `pnpm build` 통과.
+
+2026-12-16 macOS(Node 26.15), 응답 크기 초과 오류 분류(KAN-11): 모델 응답이 1MB 한도를 넘으면 실행 실패가 `MODEL_CONNECTION_ERROR` 대신 `MODEL_RESPONSE_TOO_LARGE`와 원인 문구로 기록된다. 화면은 기존 `MODEL_` 안내(모델 연결 설정 또는 모델 응답 확인)를 보여 준다. Runtime 291개 통과. Live 호출은 확인하지 않았다.
+
 ## 다음 순서
 
 1. macOS에서 창 버튼 배치와 Demo 계획→승인→실행 흐름 확인. 이어서 Windows 확인.
 2. 새 화면에서 Live 계획 생성·실행·검토 필요 결과 확인.
 3. Node 24·Rust 1.99.1 환경에서 전체 검증 재실행.
 4. 제출처 확정 후 표시명·식별자 결정, Runtime 동봉 독립 설치본 구성과 깨끗한 환경 검증.
+5. Tauri CSP 설정(KAN-7, [PR #40](https://github.com/Agent-orchestration-team/agent-orchestration/pull/40))은 아직 병합하지 않았다. macOS 실제 창에서 Demo 전체 흐름과 콘솔의 CSP 위반·IPC 폴백 경고, `pnpm tauri dev` 동작을 확인한 뒤 병합한다.
