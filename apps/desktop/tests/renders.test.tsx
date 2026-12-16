@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import App from "../src/app/App";
 import { useWorkspace } from "../src/app/store";
+import type { GeneratedPlan, PlanMode } from "../src/domain/plan";
 import fixture from "../src/platform/browserDemo.fixture.json";
 
 // Count how often the sidebar and the graph canvas render while someone types.
@@ -39,7 +40,7 @@ const workflow = {
   kind: "workflow", taskId, title: graph.name, mode: "demo", status: "draft", time: "2026-12-15T07:00:00Z",
   request: "회의록을 정리해줘", goal: "회의 결정 사항 정리", graph, markdown: "# 저장된 계획",
 };
-const plan = { kind: "generated", taskId, markdown: "# 계획", inputs: [notes], blockers: [], mode: "demo" } as const;
+const plan: GeneratedPlan & { mode: PlanMode } = { kind: "generated", taskId, markdown: "# 계획", inputs: [notes], blockers: [], mode: "demo" };
 
 beforeEach(() => {
   useWorkspace.setState(initial, true);
