@@ -7,7 +7,7 @@ import type { RunDependencies } from '../agent-runner.js';
 import { AgentError } from '../types.js';
 import type { WorkflowEvent } from '../workflow/schema.js';
 import { desktopTask, desktopResumePlan, RunNotFoundError, ResumeStateError } from '../task/desktop.js';
-import { ResumeError, ResumeFromError } from '../execution/resume.js';
+import { ResumeError, ResumeFromError, ResumeExcludeError } from '../execution/resume.js';
 import { ExecutionSaveError } from '../execution/store.js';
 
 // task.run-only error codes (KAN-28). Other failures keep the existing codes.
@@ -17,7 +17,7 @@ function taskFailure(e: unknown): unknown {
   if (e instanceof AgentError) return e;
   if (e instanceof RunNotFoundError) return new TaskRunError('RUN_NOT_FOUND', e.message);
   // A run that cannot be resumed (KAN-46): its state, or a record that does not read back.
-  if (e instanceof ResumeStateError || e instanceof ResumeError || e instanceof ResumeFromError) return new AgentError(e.message);
+  if (e instanceof ResumeStateError || e instanceof ResumeError || e instanceof ResumeFromError || e instanceof ResumeExcludeError) return new AgentError(e.message);
   if (e instanceof ExecutionSaveError) return new TaskRunError('SAVE_ERROR', e.message);
   if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') return new TaskRunError('TASK_NOT_FOUND', '계획 ID를 찾을 수 없습니다.');
   if (e instanceof z.ZodError || (e instanceof Error && ['TASK_RECORD_REQUIRED', 'REQUEST_INPUT_OVERRIDE', 'RECORD_LIMIT'].includes(e.message)))

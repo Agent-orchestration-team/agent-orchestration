@@ -8,6 +8,7 @@ import { runStep, failureOf, STEP_CONTEXT_CHARS, type StepCall, type StepRevisio
 import { stopFailure } from './errors.js';
 import { ReadyQueue, runSlots, saveQueue } from './scheduler.js';
 import { writerIds, type Attempt, type NodeRun } from './node-runs.js';
+import { exclusionPlan } from './partial.js';
 
 export { STEP_CONTEXT_CHARS, type StepCall } from './step.js';
 export { nodeRunsOf, type NodeRun, type Attempt } from './node-runs.js';
@@ -16,7 +17,7 @@ export { nodeRunsOf, type NodeRun, type Attempt } from './node-runs.js';
 export type StepStatus = 'Running' | 'Completed' | 'Attention' | 'Failed' | 'Cancelled' | 'Skipped';
 /** sequence counts events of one run from 1 (KAN-40); reason explains a Skipped step. */
 /** reused (KAN-46): a resumed run took this step's result from the original record without a model call. */
-export type StepObserver = (event: { stepId: string; status: StepStatus; runId: string; sequence: number; reason?: 'upstream_failed' | 'cancelled'; reused?: true }) => void;
+export type StepObserver = (event: { stepId: string; status: StepStatus; runId: string; sequence: number; reason?: SkipReason; reused?: true }) => void;
 // Reserve the remaining space for original inputs, task instructions and JSON framing.
 const INTERMEDIATE_OUTPUT_CHARS = STEP_CONTEXT_CHARS * 0.6;
 
@@ -29,7 +30,9 @@ export interface ExecutionRecord {
   user_feedback?: string;
   resumed_from?: string;
   /** How a resumed run was made: a plain resume (KAN-46) or from_step with the chosen nodes (KAN-47); recovered_interrupted when the original was left running. */
-  resume?: { kind: 'resume' | 'from_step'; from?: string[]; recovered_interrupted?: true };
+  resume?: { kind: 'resume' | 'from_step' | 'partial'; from?: string[]; excluded?: string[]; recovered_interrupted?: true };
+  /** A run that continued with what was obtained (KAN-49): the failed steps the person left out. Results may be partial. */
+  partial?: { excluded: string[] };
   reused_steps?: number;
   snapshot?: { version: 1; generation: unknown; inputs: Record<string, string>; max_revisions: number };
   revisions: number;
@@ -57,7 +60,8 @@ export function envConcurrency(env: NodeJS.ProcessEnv = process.env): number {
 }
 /** Retryable API failures (KAN-32): rate limit and server errors, retried once. Output contract failures are not. */
 const RETRIES = 1;
-export interface ExecuteOptions { maxRevisions?: number; concurrency?: number; retryDelayMs?: number }
+/** exclude (KAN-49): work steps left out of the run (they do not run); see partial.ts for what can still run. */
+export interface ExecuteOptions { maxRevisions?: number; concurrency?: number; retryDelayMs?: number; exclude?: string[] }
 // Only text ports and LLM steps are supported; reject unsupported graphs before any call.
 export function executeDraft(saved: unknown, rawInputs: unknown, call: StepCall, signal: AbortSignal, options: ExecuteOptions = {}, hooks: ExecuteHooks = {}): Promise<ExecutionRecord> {
   return execute(saved, rawInputs, call, signal, options, hooks, validateDraft);
@@ -98,7 +102,9 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     const checked = check(envelope.response, envelope.request);
     if (!checked.validation.passed || !checked.response?.workflow) throw new Error('INVALID_WORKFLOW');
     const workflow = checked.response.workflow;
-    return await runGraph(workflow, checked.response.intent, envelope, maxRevisions, concurrency, retryDelay);
+    const exclude = z.array(z.string()).max(200).parse(options.exclude ?? []);
+    if (exclude.some(id => !workflow.nodes.some(n => n.id === id && n.type === 'work_step'))) throw new Error('INVALID_EXCLUDE');
+    return await runGraph(workflow, checked.response.intent, envelope, maxRevisions, concurrency, retryDelay, [...new Set(exclude)]);
   } catch (e) {
     if (e instanceof ExecutionSaveError) throw e;
     // needs_review was saved and reported where it happened.
@@ -141,7 +147,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     open.delete(id);
   }
 
-  async function runGraph(workflow: Workflow, intent: unknown, envelope: unknown, maxRevisions: number, concurrency: number, retryDelay: number): Promise<ExecutionRecord> {
+  async function runGraph(workflow: Workflow, intent: unknown, envelope: unknown, maxRevisions: number, concurrency: number, retryDelay: number, exclude: string[]): Promise<ExecutionRecord> {
     const inputNode = workflow.nodes.find(n => n.type === 'input')!;
     const values = ExecutionInput.parse(rawInputs);
     if (Object.keys(values).some(k => !inputNode.output_ports.some(p => p.name === k))) throw new Error('UNKNOWN_INPUT');
@@ -163,7 +169,21 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     const results = new Map<string, Record<string, string>>([[inputNode.id, values]]);
     const deps = new Map(workflow.nodes.map(n => [n.id, workflow.edges.filter(e => e.target_node === n.id).map(e => e.source_node)]));
     const queue = new ReadyQueue(deps, workflow.nodes.filter(n => n.type !== 'input').map(n => n.id), [inputNode.id]);
-    const writers = writerIds(workflow);
+    // Left-out steps and the steps that cannot run without them (KAN-49). Neither runs nor has an output; a step that
+    // accepts partial input runs with their ports empty.
+    const left = exclusionPlan(workflow, exclude);
+    const missingOutput = new Set([...exclude, ...left.blocked.keys()]);
+    if (exclude.length) {
+      record.partial = { excluded: workflow.nodes.filter(n => exclude.includes(n.id)).map(n => n.id) };
+      for (const r of record.node_runs!) {
+        if (exclude.includes(r.node_id)) Object.assign(r, { status: 'skipped', skip_reason: 'excluded' });
+        else if (left.blocked.has(r.node_id)) Object.assign(r, { status: 'blocked', blocked_by: left.blocked.get(r.node_id) });
+      }
+      queue.drop(missingOutput);
+      for (const id of missingOutput) queue.complete(id);
+    }
+    // The review's writers, without the left-out or blocked ones: a revision never runs them.
+    const writers = writerIds(workflow).filter(id => !missingOutput.has(id));
     const descendants = (id: string) => {
       const seen = new Set<string>(), stack = [id];
       for (let at = stack.pop(); at !== undefined; at = stack.pop())
@@ -178,6 +198,11 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     // The running record: ready work steps are queued from the start.
     markQueued();
     await persist();
+    // Left-out steps are Skipped (excluded) and the steps they block are Skipped (upstream_failed, as for a failed step).
+    for (const id of order) {
+      if (exclude.includes(id)) emit(id, 'Skipped', 'excluded');
+      else if (left.blocked.has(id)) emit(id, 'Skipped', 'upstream_failed');
+    }
     // Writers re-run for the current automatic revision, by node ID.
     let revisions = new Map<string, StepRevision>();
     // A failed node: its descendants that have not run are blocked by it and never start (design 2.2).
@@ -221,11 +246,14 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
       begin(tracked?.attempts.length ? 'revision' : 'initial');
       try {
         const inputs: Record<string, string> = {};
+        // A left-out or blocked source has no result (KAN-49): its ports stay empty.
         for (const e of workflow.edges.filter(e => e.target_node === n.id)) {
-          const v = results.get(e.source_node)![e.source_port];
+          const v = results.get(e.source_node)?.[e.source_port];
           if (v !== undefined) inputs[e.target_port] = v;
         }
-        for (const p of n.input_ports) if (p.required && !inputs[p.name]?.trim()) throw new Error('MISSING_STEP_INPUT');
+        // Only a step that accepts partial input may leave out the ports of a missing source; any other empty port fails.
+        const missing = left.partial.get(n.id) ?? [];
+        for (const p of n.input_ports) if (p.required && !inputs[p.name]?.trim() && !missing.some(m => m.port === p.name)) throw new Error('MISSING_STEP_INPUT');
         if (n.type === 'output') { record.output = inputs; return true; }
         const isReview = n.task!.kind === 'final_review';
         // A work product may feed several consumers. Budget for the tightest downstream
@@ -242,7 +270,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
         let result: Awaited<ReturnType<typeof runStep>>;
         for (let retry = 0; ; retry++) {
           result = await runStep({
-            node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions,
+            node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, ...(missing.length ? { missing } : {}),
             limits: { contextChars: STEP_CONTEXT_CHARS, outputChars: outputLengthTargets }, signal,
             beforeCall: async () => {
               await persist();
@@ -317,7 +345,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
   }
 }
 type Workflow = NonNullable<DraftResponse['workflow']>;
-export type SkipReason = 'upstream_failed' | 'cancelled';
+export type SkipReason = 'upstream_failed' | 'cancelled' | 'excluded';
 const delay = (ms: number, signal: AbortSignal) => ms <= 0 || signal.aborted ? Promise.resolve() : new Promise<void>(resolve => {
   const timer = setTimeout(done, ms);
   function done() { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); }

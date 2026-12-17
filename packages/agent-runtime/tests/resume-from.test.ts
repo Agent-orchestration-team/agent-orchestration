@@ -81,7 +81,7 @@ test('완료된 실행에서 중간 단계를 고르면 그 단계와 후손만 
   for (const [from, rerun] of [[['c'], ['c', 'review']], [['a'], ['a', 'c', 'review']], [['c', 'd'], ['c', 'd', 'review']], [['review'], ['review']]] as const) {
     const preview = await resumePlan(structuredClone(old), { from: [...from] });
     const reuse = Object.keys(DIAMOND).filter(id => !rerun.includes(id as never));
-    assert.deepEqual(preview, { reuse, rerun: [...rerun], blocked: [] }, `plan ${from}`);
+    assert.deepEqual(preview, { reuse, rerun: [...rerun], blocked: [], canExclude: [] }, `plan ${from}`);
     const { record, live } = await rerunFrom(old, [...from]);
     assert.equal(record.status, 'completed');
     assert.deepEqual([...live].sort(), [...rerun].sort(), `live ${from}`);
@@ -164,7 +164,7 @@ test('자동 수정이 있던 기록: 재사용하는 작성 단계는 고친 �
   assert.deepEqual(plain.record.node_runs!.find(n => n.node_id === 'w')!.reused_from, { run_id: old.id, step_index: wLast[1] });
   assert.deepEqual(attempts(plain.record, 'x'), ['3:initial:completed']);
   assert.equal(plain.record.reused_steps, 2);
-  assert.deepEqual(await resumePlan(structuredClone(old), { from: ['x'] }), { reuse: ['a', 'w'], rerun: ['x', 'review'], blocked: [] });
+  assert.deepEqual(await resumePlan(structuredClone(old), { from: ['x'] }), { reuse: ['a', 'w'], rerun: ['x', 'review'], blocked: [], canExclude: [] });
   // The new review asks for a revision: w is called for real, numbered after its last original attempt.
   let reviews = 0;
   const live: string[] = [];
@@ -191,7 +191,7 @@ test('자동 수정이 있던 기록: 재사용하는 작성 단계는 고친 �
 test('실패한 실행에서 from: 고른 단계의 후손과 실패·막힌 단계를 함께 다시 돈다', async () => {
   const old = await original(plan(DIAMOND), { fail: new Set(['c']) });
   assert.equal(old.status, 'failed');
-  assert.deepEqual(await resumePlan(structuredClone(old), { from: ['b'] }), { reuse: ['a'], rerun: ['b', 'c', 'd', 'review'], blocked: [] });
+  assert.deepEqual(await resumePlan(structuredClone(old), { from: ['b'] }), { reuse: ['a'], rerun: ['b', 'c', 'd', 'review'], blocked: [], canExclude: [] });
   const { record, live } = await rerunFrom(old, ['b']);
   assert.equal(record.status, 'completed'); assert.deepEqual(live.sort(), ['b', 'c', 'd', 'review']);
   assert.deepEqual(attempts(record, 'c'), ['2:initial:completed']);
@@ -236,7 +236,7 @@ test('sidecar: 완료된 앱 실행을 from으로 다시 돌린다 (미리보기
     assert.equal(first.status, 'completed');
     const params = { taskId, runId: first.runId, from: ['recommend'] };
     await handle(line('plan-1', 'task.resumePlan', params));
-    assert.deepEqual(response('plan-1').data, { taskId, runId: first.runId, reuse: ['summarize', 'compare'], rerun: ['recommend', 'write', 'review'], blocked: [] });
+    assert.deepEqual(response('plan-1').data, { taskId, runId: first.runId, reuse: ['summarize', 'compare'], rerun: ['recommend', 'write', 'review'], blocked: [], canExclude: [] });
     await handle(line('resume-1', 'task.resume', params));
     assert.deepEqual(events('resume-1'), ['summarize:Completed:reused', 'compare:Completed:reused',
       ...['recommend', 'write', 'review'].flatMap(id => [`${id}:Running`, `${id}:Completed`])]);
@@ -246,7 +246,7 @@ test('sidecar: 완료된 앱 실행을 from으로 다시 돌린다 (미리보기
     const record = JSON.parse(await readFile(data.recordPath, 'utf8'));
     assert.deepEqual(record.resume, { kind: 'from_step', from: ['recommend'] });
     assert.equal(record.resumed_from, first.runId);
-    // Errors: a finished run without from (KAN-46), a node outside the plan's work steps, malformed from, exclude.
+    // Errors: a finished run without from (KAN-46), a node outside the plan's work steps, malformed from, from with exclude (KAN-49).
     const cases: [string, unknown, string][] = [
       ['no-from', { taskId, runId: first.runId }, 'OPERATION_FAILED'],
       ['input', { ...params, from: ['input'] }, 'OPERATION_FAILED'],

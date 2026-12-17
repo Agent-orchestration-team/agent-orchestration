@@ -77,7 +77,7 @@ test('sidecar: task.run 취소 → task.resumePlan → task.resume, 재사용 �
     const before = await readFile(first.recordPath, 'utf8');
 
     await handle(line('plan-1', 'task.resumePlan', { taskId, runId: first.runId }));
-    assert.deepEqual(response(messages, 'plan-1').data, { taskId, runId: first.runId, reuse: ['summarize'], rerun: STEPS.slice(1), blocked: [] });
+    assert.deepEqual(response(messages, 'plan-1').data, { taskId, runId: first.runId, reuse: ['summarize'], rerun: STEPS.slice(1), blocked: [], canExclude: [] });
     assert.deepEqual(events(messages, 'plan-1'), []);
 
     await handle(line('resume-1', 'task.resume', { taskId, runId: first.runId }));
@@ -109,7 +109,7 @@ test('실패한 실행을 이어하면 실패한 단계부터만 다시 돈다 (
   const { store, messages, handle } = service(root);
   try {
     await handle(line('plan-1', 'task.resumePlan', { taskId, runId: failed.id }));
-    assert.deepEqual(response(messages, 'plan-1').data, { taskId, runId: failed.id, reuse: ['summarize', 'compare'], rerun: ['recommend', 'write', 'review'], blocked: [] });
+    assert.deepEqual(response(messages, 'plan-1').data, { taskId, runId: failed.id, reuse: ['summarize', 'compare'], rerun: ['recommend', 'write', 'review'], blocked: [], canExclude: [{ node: 'recommend', ok: false, reason: 'final_review_blocked' }] });
     await handle(line('resume-1', 'task.resume', { taskId, runId: failed.id }));
     assert.deepEqual(events(messages, 'resume-1'), ['summarize:Completed:reused', 'compare:Completed:reused',
       ...['recommend', 'write', 'review'].flatMap(id => [`${id}:Running`, `${id}:Completed`])]);
@@ -210,11 +210,10 @@ test('task.resume·task.resumePlan 오류: 없는 계획·실행, 끝난 실행,
       assert.equal(response(messages, `${m}-other`).error.code, 'RUN_NOT_FOUND');
       await handle(line(`${m}-done`, method, { taskId, runId: done.id }));
       assert.equal(response(messages, `${m}-done`).error.code, 'OPERATION_FAILED');
-      // exclude (KAN-49) is not accepted yet; from (KAN-47) is checked in tests/resume-from.test.ts.
-      for (const extra of [{ exclude: ['compare'] }]) {
-        await handle(line(`${m}-${Object.keys(extra)[0]}`, method, { taskId, runId: failed.id, ...extra }));
-        assert.equal(response(messages, `${m}-${Object.keys(extra)[0]}`).error.code, 'INVALID_REQUEST');
-      }
+      // from (KAN-47) and exclude (KAN-49) are checked in their own test files. Here: excluding the failed step of a
+      // sequential plan leaves the review without input, so it is refused before any call.
+      await handle(line(`${m}-exclude`, method, { taskId, runId: failed.id, exclude: ['compare'] }));
+      assert.equal(response(messages, `${m}-exclude`).error.code, 'OPERATION_FAILED');
     }
     // A damaged record (steps out of completion order) is refused before any step runs.
     const damaged = await readJson(done.path);
