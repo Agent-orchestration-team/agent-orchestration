@@ -1,6 +1,6 @@
 # 개발 진행 상황
 
-최종 갱신 **2026-12-16 · Asia/Seoul**. 이 문서는 현재 구현 상태의 기준 문서다. 대화 기록이 없는 에이전트도 [제품 개요](overview.md), [README](../../README.md), [통합 아키텍처](../architecture/integrated-architecture.md)와 함께 읽고 이어서 작업한다.
+최종 갱신 **2026-12-17 · Asia/Seoul**. 이 문서는 현재 구현 상태의 기준 문서다. 대화 기록이 없는 에이전트도 [제품 개요](overview.md), [README](../../README.md), [통합 아키텍처](../architecture/integrated-architecture.md)와 함께 읽고 이어서 작업한다.
 
 ## 현재 위치
 
@@ -16,7 +16,7 @@
 | 브라우저 미리보기 | 고정 예시 | Runtime Demo 출력을 고정한 자료. 파일 저장·Live 없음 |
 | Demo 모드 | 고정 예시 | Runtime 고정 응답. 실제 AI 답변 아님 |
 | Live 모드 | 이전 UI에서만 검증 | 팀 Windows에서 FactChat 검증 기록. 새 화면에서는 미검증 |
-| macOS 창(신호등 버튼 재배치) | 일부 확인 | `pnpm tauri dev`로 창이 열리고 앱 데이터 폴더의 기존 기록을 불러옴. 신호등 버튼 배치와 Demo 실행은 미확인 |
+| macOS 창(신호등 버튼 재배치) | 일부 확인 | 빌드본과 `pnpm tauri dev` 창에서 Demo 계획→승인→실행 통과(KAN-7). 신호등 버튼 배치는 미확인 |
 | Windows 창(웹 창 제어) | 미검증 | 테두리 없는 창의 이동·최대화 확인 필요 |
 | 실시간 단계 진행·실행 중 취소·그래프 편집 | 미구현 | 실행이 끝난 뒤 기록으로 표시 |
 | 독립 설치본(Runtime·Node 동봉) | 미구현 | 현재 빌드 시점 소스 경로와 시스템 Node 사용 |
@@ -67,10 +67,27 @@
 
 2026-12-16 macOS(Node 26.15), 응답 크기 초과 오류 분류(KAN-11): 모델 응답이 1MB 한도를 넘으면 실행 실패가 `MODEL_CONNECTION_ERROR` 대신 `MODEL_RESPONSE_TOO_LARGE`와 원인 문구로 기록된다. 화면은 기존 `MODEL_` 안내(모델 연결 설정 또는 모델 응답 확인)를 보여 준다. Runtime 291개 통과. Live 호출은 확인하지 않았다.
 
+2026-12-17 macOS 27.3 arm64, WebView 콘텐츠 보안 정책(KAN-7, [PR #40](https://github.com/Agent-orchestration-team/agent-orchestration/pull/40)): `tauri.conf.json`의 `csp`를 명시 정책으로 바꿨다(스크립트·스타일은 앱 자체 출처만, Tauri IPC 허용). 빌드본(`pnpm tauri build --debug --no-bundle --ci`)의 실제 창에서 Home→Demo 계획→그래프→실행 승인→결과 Markdown 표시까지 통과했고, 관찰 코드를 넣은 진단 빌드에서 CSP 위반·IPC 폴백 경고·JS 오류는 각 0건이었다. `pnpm tauri dev --no-watch`의 실제 창에서도 Demo 실행이 통과했다. 개발 모드는 창이 Vite를 직접 읽어 CSP가 적용되지 않는다. Windows·Linux 실제 창은 확인하지 않았다. 상세는 [Tauri CSP 검증](../validation/tauri-csp.md).
+
+2026-12-17, Runtime 계약·통합 방안 문서(KAN-27, [PR #66](https://github.com/Agent-orchestration-team/agent-orchestration/pull/66)): Sidecar protocol v1 계약을 [Runtime Sidecar 계약](../architecture/runtime-sidecar-contract.md)에, 앱 경로와 sidecar 경로의 비교와 통합 선택지를 [Runtime 실행 경로 비교와 통합 방안](../architecture/runtime-execution-paths.md)에 적었다. 총괄은 B안으로 KAN-28을 하고 KAN-29에서 C안으로 넘어가기로 정했다(2026-12-17). 코드는 바꾸지 않았다.
+
+2026-12-17 macOS(Node 26.15.0), 생성 평가 조건과 준비 검사 채점(KAN-30, [PR #69](https://github.com/Agent-orchestration-team/agent-orchestration/pull/69)): `evaluate:generation`에 구조 보정 최대 횟수 옵션(`--max-repairs 0~5`)을 더하고 보고서에 `max_repairs`를 기록한다. `compare:generation`은 한도가 다른 보고서를 비교하면 조건이 다르다고 표시한다. 사례 파일은 100개까지 받는다. 사례의 선택 필드 `readiness_checks`로 준비 검사 판정·이유 코드를 채점해 판정 일치율, 이유 코드별 정밀도·재현율, 과잉 차단률을 분모와 함께 낸다(채점 버전 3, 버전이 다르면 비교하지 않음). Runtime 302개 통과(평가 테스트 10개 추가, 병합 뒤 `develop` CI). DEMO·테스트로만 확인했고 Live 평가는 하지 않았다.
+
+2026-12-17, 에이전트 내부 설계 문서(KAN-32, [PR #72](https://github.com/Agent-orchestration-team/agent-orchestration/pull/72)): [에이전트 내부 설계](../architecture/agent-internals.md)에 단계 실행의 문맥 구성·출력 계약·Provider 공통 계약·Agent Loop와 Runtime·Tool Gateway 경계의 설계 기준을 적었다. 총괄 결정 9개(D1~D9, 2026-12-17)를 9장 "결정된 것"에 담당 작업과 함께 반영했다. KAN-15~18이 이 문서를 따른다. 코드는 바꾸지 않았고 Live 호출은 하지 않았다.
+
+2026-12-17, UI 설계 명세(KAN-31, [PR #73](https://github.com/Agent-orchestration-team/agent-orchestration/pull/73)): [UI 설계 명세](../design/ui-spec.md)에 편집 상태 화면·Node Inspector·실행 중 단계 상태 표시·확인 창과 오류 화면의 구성·모양·문구 기준을 적었다. KAN-22~25가 화면 표시에서 이 문서를 따른다. 범위는 UI로 좁혔고(총괄 결정 2026-12-17), 조작 방식 같은 UX는 정하지 않고 보류 목록으로 남겼다. 총괄 결정 5개는 8장 "결정된 것"에 반영했다. 화면 코드는 바꾸지 않았고 실기 확인은 하지 않았다.
+
+2026-12-17, 앱 계획의 sidecar 실행(KAN-28, [PR #67](https://github.com/Agent-orchestration-team/agent-orchestration/pull/67)): sidecar protocol v1에 `task.run`을 더해 앱 계획을 같은 실행 엔진·`desktop-tasks` 저장·`agent_task` 응답 형식으로 실행하고, 단계 진행 이벤트와 실행 중 취소를 받을 수 있다. 단계 이벤트에는 실행 ID(`runId`)가 들어간다. `task.run` 전용 오류 코드는 계획 없음 `TASK_NOT_FOUND`, 저장 실패 `SAVE_ERROR`다. 검토 단계는 자동 수정이 이어지는 동안 완료로, 사람이 봐야 할 때(`needs_review`)만 확인 필요로 보낸다. 요청 한 줄 한도는 1,000,000바이트. 계약 문서에 `task.run`을 반영했다. Rust·화면 연결은 아직 없다(KAN-19·20·25). Runtime 311개, 데스크톱 203개 통과. Live 미실행.
+
+2026-12-17, 기록 모델과 실행기(KAN-29, [PR #77](https://github.com/Agent-orchestration-team/agent-orchestration/pull/77)·[PR #78](https://github.com/Agent-orchestration-team/agent-orchestration/pull/78)): 계약 문서(#77)에 실행 기록과 이벤트의 `runId`·`sequence`·`reason`, 병렬 `task.run`을 적었다. 실행기를 준비 큐 방식으로 바꾸고 실행 기록에 단계별 실행(NodeRun)·시도(Attempt) 기록을 더했다(#78). 동시 실행 수는 1로 고정해 동작은 전과 같다. 예전 경로 이벤트에 실행 ID를 넣었다. Runtime 322개 통과. Live 미실행.
+
+2026-12-17, 병렬 실행(KAN-40, [PR #79](https://github.com/Agent-orchestration-team/agent-orchestration/pull/79)): 앱 계획 실행에서 의존 없는 단계를 동시에(기본 4, 설정 1~8) 돌린다. 한 갈래의 실패는 그 후손만 막고, 이벤트에 순번이 붙으며, 429·5xx는 1회 다시 시도한다. 최종 검토가 수정을 요청하면 검토 직전 작업을 모두 다시 돌린다. Runtime 335개, 데스크톱 203개 통과. Live 미실행.
+
+2026-12-17, 병렬 계획 허용(KAN-39, [PR #76](https://github.com/Agent-orchestration-team/agent-orchestration/pull/76)): 계획 검사가 병렬 갈래가 있는 비순환 그래프를 받는다. 새 검사 코드 `UNREACHABLE_NODE`·`NOT_REVIEWED`를 더하고 `NON_SEQUENTIAL_GRAPH`를 없앴으며, `REVIEW_RESULT_MISSING`·`REVIEW_NOT_LAST`·`BOUNDARY_ORDER`의 뜻을 바꿨다. 생성 프롬프트 0.2.0, 미리보기는 의존 묶음을 표시한다. KAN-40 병합 뒤 병합했고, 병렬 테스트가 모두 실제 계획 검사를 거치는 실행 진입점으로 돌도록 바꿔 테스트 전용 진입점(`executeUncheckedPlanForTests`)을 없앴다. Demo·고정 응답 테스트로 갈래 3개 계획이 앱 경로에서 검사·저장·병렬 실행·완료되는 것, 자동 수정에서 검토 직전 갈래가 모두 다시 도는 것, 새 코드로 막힌 계획이 모델 호출 없이 실행되지 않는 것을 확인했다. Runtime 343개, 데스크톱 203개 통과. Live 미실행. 앱 화면은 새 검사 코드를 일반 문구로 보여 준다.
+
 ## 다음 순서
 
-1. macOS에서 창 버튼 배치와 Demo 계획→승인→실행 흐름 확인. 이어서 Windows 확인.
+1. macOS에서 창 버튼 배치 확인(Demo 계획→승인→실행 흐름은 KAN-7에서 확인). 이어서 Windows 확인.
 2. 새 화면에서 Live 계획 생성·실행·검토 필요 결과 확인.
 3. Node 24·Rust 1.99.1 환경에서 전체 검증 재실행.
 4. 제출처 확정 후 표시명·식별자 결정, Runtime 동봉 독립 설치본 구성과 깨끗한 환경 검증.
-5. Tauri CSP 설정(KAN-7, [PR #40](https://github.com/Agent-orchestration-team/agent-orchestration/pull/40))은 아직 병합하지 않았다. macOS 실제 창에서 Demo 전체 흐름과 콘솔의 CSP 위반·IPC 폴백 경고, `pnpm tauri dev` 동작을 확인한 뒤 병합한다.
