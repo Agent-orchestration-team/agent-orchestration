@@ -2,7 +2,7 @@ import { assessReadiness, type ReadinessReport } from './readiness.js';
 import { ExecutionSaveError } from './store.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { DraftResponseSchema, GeneratorRequestSchema, type DraftResponse, type GeneratorRequest } from '../generator/schema.js';
+import { GeneratorRequestSchema, type DraftResponse, type GeneratorRequest } from '../generator/schema.js';
 import { validateDraft } from '../generator/validate.js';
 import { runStep, failureOf, STEP_CONTEXT_CHARS, type StepCall, type StepRevision } from './step.js';
 import { ReadyQueue, runSlots, saveQueue } from './scheduler.js';
@@ -57,16 +57,6 @@ export interface ExecuteOptions { maxRevisions?: number; concurrency?: number; r
 // Only text ports and LLM steps are supported; reject unsupported graphs before any call.
 export function executeDraft(saved: unknown, rawInputs: unknown, call: StepCall, signal: AbortSignal, options: ExecuteOptions = {}, hooks: ExecuteHooks = {}): Promise<ExecutionRecord> {
   return execute(saved, rawInputs, call, signal, options, hooks, validateDraft);
-}
-/**
- * Runs a hand-written plan without plan validation. Tests only: parallel plans cannot pass validation until KAN-39
- * adds the DAG rules, and the executor itself has no DAG check (design D1). The app never calls this.
- */
-export function executeUncheckedPlanForTests(saved: unknown, rawInputs: unknown, call: StepCall, signal: AbortSignal, options: ExecuteOptions = {}, hooks: ExecuteHooks = {}): Promise<ExecutionRecord> {
-  return execute(saved, rawInputs, call, signal, options, hooks, value => {
-    const response = DraftResponseSchema.parse(value);
-    return { response, validation: { passed: true } };
-  });
 }
 type ExecuteHooks = { checkpoint?: (record: ExecutionRecord) => Promise<void>; checkOnly?: boolean; onStep?: StepObserver };
 async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signal: AbortSignal, options: ExecuteOptions, hooks: ExecuteHooks,

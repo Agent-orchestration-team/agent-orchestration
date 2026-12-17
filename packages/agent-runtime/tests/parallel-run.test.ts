@@ -3,15 +3,16 @@ import { test } from 'node:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { envConcurrency, executeDraft, executeUncheckedPlanForTests, DEFAULT_CONCURRENCY, type ExecutionRecord, type StepCall, type StepObserver } from '../src/execution/run.js';
+import { envConcurrency, executeDraft, DEFAULT_CONCURRENCY, type ExecutionRecord, type StepCall, type StepObserver } from '../src/execution/run.js';
 import { DEMO_REQUEST, sampleDraft } from '../src/generator/demo.js';
 import { desktopTask, desktopDemoProvider } from '../src/task/desktop.js';
 import { AgentError } from '../src/types.js';
+import { validateDraft } from '../src/generator/validate.js';
 for (const k of ['LANGSMITH_TRACING_V2', 'LANGCHAIN_TRACING_V2', 'LANGSMITH_TRACING', 'LANGCHAIN_TRACING']) process.env[k] = '';
 
-// Hand-written plans (KAN-29 design 2.1): parallel plans cannot pass plan validation until KAN-39,
-// so these tests run them through the unchecked test entry. `deps` lists each work step's predecessors;
-// steps without predecessors read the run input. The last step is the final review and reads every sink.
+// Hand-written plans (KAN-29 design 2.1) that pass plan validation (KAN-39 DAG rules), run through executeDraft.
+// `deps` lists each work step's predecessors; steps without predecessors read the run input. The last step is the
+// final review: it reads every listed predecessor and the original input, and every step maps every requirement.
 type Event = Parameters<StepObserver>[0];
 const port = (name: string) => ({ name, type: 'text' as const, description: `${name} 자료`, required: true, fields: [] });
 const task = (kind: 'work' | 'final_review') => ({ kind, purpose: '목적', instructions: '지시', completion_criteria: ['완료 기준'],
@@ -20,14 +21,17 @@ function plan(deps: Record<string, string[]>) {
   const ids = Object.keys(deps), review = ids.at(-1)!;
   const nodes: any[] = [{ id: 'input', type: 'input', name: '입력', input_ports: [], output_ports: [port('source')], task: null }];
   const edges: any[] = [];
+  const draft = sampleDraft(), refs = draft.intent.requirements;
   for (const id of ids) {
-    const from = deps[id]!.length ? deps[id]! : ['input'];
-    nodes.push({ id, type: 'work_step', name: id, input_ports: from.map(f => port(`in_${f}`)), output_ports: [port('result')], task: task(id === review ? 'final_review' : 'work') });
+    const from = deps[id]!.length ? [...deps[id]!] : ['input'];
+    // The final review also reads the original input directly (REVIEW_ORIGINAL_INPUT_MISSING).
+    if (id === review && !from.includes('input')) from.push('input');
+    nodes.push({ id, type: 'work_step', name: id, input_ports: from.map(f => port(`in_${f}`)), output_ports: [port('result')],
+      task: { ...task(id === review ? 'final_review' : 'work'), requirement_refs: refs } });
     for (const f of from) edges.push({ source_node: f, source_port: f === 'input' ? 'source' : 'result', target_node: id, target_port: `in_${f}` });
   }
   nodes.push({ id: 'output', type: 'output', name: '출력', input_ports: [port('report')], output_ports: [], task: null });
   edges.push({ source_node: review, source_port: 'result', target_node: 'output', target_port: 'report' });
-  const draft = sampleDraft();
   return { outcome: 'draft', request: DEMO_REQUEST, response: { ...draft, workflow: { name: '손 계획', nodes, edges } } };
 }
 const INPUTS = { source: '원본 자료' };
@@ -99,7 +103,7 @@ test('무작위 DAG 300개: 선행 완료 전 시작 없음·동시 수 한도 �
       const random = rng(seed * 7919), g = gates(), store = slowSaves(random), events: Event[] = [], ac = new AbortController();
       const status = new Map<string, string>();
       let resolved = 0;
-      const started = executeUncheckedPlanForTests(plan(deps), INPUTS, async (prompt, signal) => {
+      const started = executeDraft(plan(deps), INPUTS, async (prompt, signal) => {
         const id = JSON.parse(prompt).node.id;
         // Invariant: every predecessor reported Completed before this step's model call.
         for (const d of deps[id]!) assert.equal(status.get(d), 'Completed', `seed ${seed}: ${id} started before ${d}`);
@@ -170,7 +174,7 @@ test('무작위 DAG 300개: 선행 완료 전 시작 없음·동시 수 한도 �
 test('병렬·Fan-in(Demo 고정 응답): 의존 없는 두 단계가 함께 돌고, 합치는 단계는 둘 다 끝난 뒤 두 결과를 받는다', async () => {
   const deps = { a: [], b: [], merge: ['a', 'b'], review: ['merge'] };
   const g = gates(), events: Event[] = [];
-  const done = executeUncheckedPlanForTests(plan(deps), INPUTS, g.call, new AbortController().signal, {}, { onStep: e => events.push(e) });
+  const done = executeDraft(plan(deps), INPUTS, g.call, new AbortController().signal, {}, { onStep: e => events.push(e) });
   await flush();
   assert.deepEqual(g.open.map(x => x.node), ['a', 'b']);
   g.open[1]!.resolve(demo(g.open[1]!.prompt));
@@ -195,7 +199,7 @@ test('실패 격리: 한 갈래가 실패해도 다른 갈래는 끝나고, 실�
   // a → c → review, b → d → review: a fails; c and review are blocked by a (c's direct predecessor, review's grand-ancestor).
   const deps = { a: [], b: [], c: ['a'], d: ['b'], review: ['c', 'd'] };
   const events: Event[] = [];
-  const record = await executeUncheckedPlanForTests(plan(deps), INPUTS, async p => (JSON.parse(p).node.id === 'a' ? 'not json' : demo(JSON.parse(p))),
+  const record = await executeDraft(plan(deps), INPUTS, async p => (JSON.parse(p).node.id === 'a' ? 'not json' : demo(JSON.parse(p))),
     new AbortController().signal, { concurrency: 4 }, { onStep: e => events.push(e) });
   assert.equal(record.status, 'failed');
   assert.equal(record.error, 'MODEL_INVALID_JSON');
@@ -208,14 +212,14 @@ test('실패 격리: 한 갈래가 실패해도 다른 갈래는 끝나고, 실�
   assert.ok(events.some(e => e.stepId === 'd' && e.status === 'Completed'));
   // A failure that ends the run is saved once with the final record, then reported (as before KAN-40).
   const saves: ExecutionRecord[] = [], seen: string[] = [];
-  const last = await executeUncheckedPlanForTests(plan({ a: [], review: ['a'] }), INPUTS, async () => 'not json', new AbortController().signal, {}, {
+  const last = await executeDraft(plan({ a: [], review: ['a'] }), INPUTS, async () => 'not json', new AbortController().signal, {}, {
     checkpoint: async r => { saves.push(r); }, onStep: e => { if (e.status !== 'Running') seen.push(`${e.stepId}:${e.status}:${saves.at(-1)!.status}`); } });
   assert.deepEqual(seen, ['a:Failed:failed', 'review:Skipped:failed']);
   assert.deepEqual(saves.map(r => r.status), ['running', 'running', 'failed']);
   assert.deepEqual(saves.at(-1), last);
   // A failure while another branch still runs is saved and reported at once.
   const g = gates(), early: string[] = [];
-  const pending = executeUncheckedPlanForTests(plan(deps), INPUTS, g.call, new AbortController().signal, {}, { onStep: e => early.push(`${e.stepId}:${e.status}`) });
+  const pending = executeDraft(plan(deps), INPUTS, g.call, new AbortController().signal, {}, { onStep: e => early.push(`${e.stepId}:${e.status}`) });
   await flush();
   g.open.find(x => x.node === 'a')!.resolve('not json');
   await flush();
@@ -225,7 +229,7 @@ test('실패 격리: 한 갈래가 실패해도 다른 갈래는 끝나고, 실�
   g.open[0]!.resolve(ok(g.open[0]!.prompt));
   assert.equal((await pending).status, 'failed');
   // A second failure below the same review adds itself to blocked_by.
-  const both = await executeUncheckedPlanForTests(plan(deps), INPUTS, async p => (['a', 'd'].includes(JSON.parse(p).node.id) ? 'not json' : demo(JSON.parse(p))),
+  const both = await executeDraft(plan(deps), INPUTS, async p => (['a', 'd'].includes(JSON.parse(p).node.id) ? 'not json' : demo(JSON.parse(p))),
     new AbortController().signal, { concurrency: 4 });
   assert.deepEqual(both.node_runs!.find(r => r.node_id === 'review')!.blocked_by!.sort(), ['a', 'd']);
 });
@@ -234,7 +238,7 @@ test('자동 수정: 검토 직전 작업이 여럿이면 모두 다시 돌고 A
   const deps = { a: [], b: [], review: ['a', 'b'] };
   const prompts: any[] = [];
   let reviews = 0;
-  const record = await executeUncheckedPlanForTests(plan(deps), INPUTS, async raw => {
+  const record = await executeDraft(plan(deps), INPUTS, async raw => {
     const p = JSON.parse(raw); prompts.push(p);
     return p.task.kind === 'final_review' ? ok(p, ++reviews === 1 ? 'needs_revision' : 'pass', reviews === 1 ? ['근거 보강'] : []) : ok(p);
   }, new AbortController().signal, { concurrency: 4, maxRevisions: 2 });
@@ -244,7 +248,7 @@ test('자동 수정: 검토 직전 작업이 여럿이면 모두 다시 돌고 A
   assert.deepEqual(prompts.slice(3, 5).map(p => p.revision?.node_id), ['a', 'b']);
   assert.deepEqual(record.node_runs!.map(r => `${r.node_id}:${r.attempts.map(x => x.cause).join(',')}`), ['a:initial,revision', 'b:initial,revision', 'review:initial,revision']);
   // The limit is the same: with 0, the review hands over to a person.
-  const stop = await executeUncheckedPlanForTests(plan(deps), INPUTS, async raw => { const p = JSON.parse(raw); return ok(p, 'needs_revision', ['x']); },
+  const stop = await executeDraft(plan(deps), INPUTS, async raw => { const p = JSON.parse(raw); return ok(p, 'needs_revision', ['x']); },
     new AbortController().signal, { concurrency: 4, maxRevisions: 0 });
   assert.equal(stop.status, 'needs_review');
 });
@@ -254,7 +258,7 @@ test('API 재시도: 429·5xx는 한 번 더 시도하고 시도마다 Attempt�
   const http = (status: number) => new AgentError(`API HTTP ${status}: 서비스 상태를 확인하세요.`);
   const run = async (call: StepCall, signal = new AbortController().signal) => {
     const events: Event[] = [];
-    const record = await executeUncheckedPlanForTests(plan(deps), INPUTS, call, signal, { retryDelayMs: 0 }, { onStep: e => events.push(e) });
+    const record = await executeDraft(plan(deps), INPUTS, call, signal, { retryDelayMs: 0 }, { onStep: e => events.push(e) });
     return { record, events: events.map(e => `${e.stepId}:${e.status}`), a: record.node_runs![0]! };
   };
   let calls = 0;
@@ -295,7 +299,7 @@ test('API 재시도: 429·5xx는 한 번 더 시도하고 시도마다 Attempt�
   // Cancelled during the wait before a retry: no second call.
   calls = 0;
   const waiting = new AbortController();
-  const during = executeUncheckedPlanForTests(plan(deps), INPUTS, async () => { calls++; throw http(502); }, waiting.signal, { retryDelayMs: 60_000 });
+  const during = executeDraft(plan(deps), INPUTS, async () => { calls++; throw http(502); }, waiting.signal, { retryDelayMs: 60_000 });
   await flush();
   waiting.abort();
   const stopped = await during;
@@ -307,7 +311,7 @@ test('API 재시도: 429·5xx는 한 번 더 시도하고 시도마다 Attempt�
 test('취소: 진행 중인 단계는 모두 Cancelled, 시작 안 한 단계는 Skipped(cancelled), 취소 뒤 새 시작 없음', async () => {
   const deps = { a: [], b: [], c: [], d: ['a', 'b', 'c'], review: ['d'] };
   const g = gates(), events: Event[] = [], ac = new AbortController();
-  const done = executeUncheckedPlanForTests(plan(deps), INPUTS, g.call, ac.signal, { concurrency: 2 }, { onStep: e => events.push(e) });
+  const done = executeDraft(plan(deps), INPUTS, g.call, ac.signal, { concurrency: 2 }, { onStep: e => events.push(e) });
   await flush();
   assert.deepEqual(g.open.map(x => x.node), ['a', 'b']);
   g.open[0]!.resolve(ok(g.open[0]!.prompt));
@@ -329,27 +333,30 @@ test('동시 실행 수: 기본 4, AGENT_RUN_CONCURRENCY와 옵션으로 1~8, �
   const deps = { a: [], b: [], c: [], d: [], e: [], review: ['a', 'b', 'c', 'd', 'e'] };
   for (const limit of [1, 3, 8]) {
     const g = gates();
-    const done = executeUncheckedPlanForTests(plan(deps), INPUTS, g.call, new AbortController().signal, { concurrency: limit });
+    const done = executeDraft(plan(deps), INPUTS, g.call, new AbortController().signal, { concurrency: limit });
     const record = await drive(done, g, open => open[0]!.resolve(ok(open[0]!.prompt)));
     assert.equal(record.concurrency, limit);
     assert.equal(g.peak, Math.min(limit, 5));
   }
   for (const bad of [0, 9, 1.5]) {
     let called = false;
-    const record = await executeUncheckedPlanForTests(plan(deps), INPUTS, async () => { called = true; return ''; }, new AbortController().signal, { concurrency: bad });
+    const record = await executeDraft(plan(deps), INPUTS, async () => { called = true; return ''; }, new AbortController().signal, { concurrency: bad });
     assert.equal(record.status, 'failed');
     assert.equal(called, false);
   }
 });
 
-test('앱 경로: 병렬 계획은 아직 계획 검사에서 막히고(KAN-39 전), task.run은 AGENT_RUN_CONCURRENCY를 기록에 남긴다', async () => {
-  let called = false;
-  const blocked = await executeDraft(plan({ a: [], b: [], review: ['a', 'b'] }), INPUTS, async () => { called = true; return ''; }, new AbortController().signal);
-  assert.equal(blocked.error, 'INVALID_WORKFLOW');
-  assert.equal(called, false);
+test('앱 경로(KAN-39 뒤): 갈래 3개 병렬 계획이 계획 검사를 통과해 저장되고, task.run(Demo)에서 갈래가 함께 돌아 완료되며 AGENT_RUN_CONCURRENCY를 기록에 남긴다', async () => {
+  const parallel = plan({ a: [], b: [], c: [], review: ['a', 'b', 'c'] }) as any;
+  // The app runs plans in request mode: the input node carries the request as user_request.
+  parallel.response.workflow.nodes[0].output_ports[0].name = 'user_request';
+  for (const e of parallel.response.workflow.edges) if (e.source_node === 'input') e.source_port = 'user_request';
   const root = await mkdtemp(join(tmpdir(), 'parallel-run-'));
   try {
-    const planned = await desktopTask({ action: 'plan', request: '자료를 설명해줘', mode: 'demo' }, { root, env: {}, provider: desktopDemoProvider() }) as any;
+    // A provider that answers plan generation with the parallel plan: the app's own plan check (validateDraft) decides.
+    const provider = { ...desktopDemoProvider(), async generate() { return { value: structuredClone(parallel.response), usage: null, response_id: null }; } };
+    const planned = await desktopTask({ action: 'plan', request: '자료를 세 관점으로 나눠 검토해줘', mode: 'demo' }, { root, env: {}, provider }) as any;
+    assert.equal(planned.status, 'draft', JSON.stringify({ codes: planned.validationCodes, error: planned.error }));
     const env = { AGENT_RUN_CONCURRENCY: '3' };
     const events: Event[] = [];
     const ran = await desktopTask({ action: 'run', taskId: planned.taskId, inputs: {} }, { root, env, onStep: e => events.push(e) }) as any;
@@ -357,7 +364,28 @@ test('앱 경로: 병렬 계획은 아직 계획 검사에서 막히고(KAN-39 �
     const record = JSON.parse(await readFile(join(root, planned.taskId, 'runs', ran.runId, 'execution.json'), 'utf8'));
     assert.equal(record.concurrency, 3);
     assert.deepEqual(events.map(e => e.sequence), events.map((_, i) => i + 1));
+    // All three branches start before any of them completes; the review starts after all three complete.
+    const order = events.map(e => `${e.stepId}:${e.status}`);
+    const firstDone = order.findIndex(x => x.endsWith(':Completed'));
+    assert.deepEqual(order.slice(0, firstDone).sort(), ['a:Running', 'b:Running', 'c:Running']);
+    assert.ok(order.indexOf('review:Running') > Math.max(...['a', 'b', 'c'].map(id => order.indexOf(`${id}:Completed`))));
+    assert.deepEqual(record.node_runs.map((r: any) => r.node_id).sort(), ['a', 'b', 'c', 'review']);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('검사에서 막힌 계획은 실행되지 않는다: UNREACHABLE_NODE(Input에서 닿지 않는 작업)·NOT_REVIEWED(검토에 닿지 않는 갈래)', async () => {
+  const unreachable = plan({ a: [], b: [], review: ['a', 'b'] }) as any;
+  unreachable.response.workflow.edges = unreachable.response.workflow.edges.filter((e: any) => e.target_node !== 'b');
+  // side's result goes nowhere: the review lists only a and b.
+  const unreviewed = plan({ a: [], side: ['a'], b: [], review: ['a', 'b'] }) as any;
+  for (const [saved, code] of [[unreachable, 'UNREACHABLE_NODE'], [unreviewed, 'NOT_REVIEWED']] as const) {
+    assert.ok(validateDraft(saved.response, saved.request).validation.errors.some((e: any) => e.code === code), code);
+    let called = false;
+    const blocked = await executeDraft(saved, INPUTS, async () => { called = true; return ''; }, new AbortController().signal);
+    assert.equal(blocked.error, 'INVALID_WORKFLOW', code);
+    assert.equal(called, false, code);
+    assert.deepEqual(blocked.steps, [], code);
+  }
 });
 
 test('실패 즉시 알림: 다른 갈래가 시작 저장을 기다리는 동안 실패해도 Failed·Skipped(upstream_failed)는 그 갈래가 끝나기 전에 나간다', async () => {
@@ -365,7 +393,7 @@ test('실패 즉시 알림: 다른 갈래가 시작 저장을 기다리는 동�
   const g = gates(), events: string[] = [];
   let release!: () => void, held = false;
   const hold = new Promise<void>(r => { release = r; });
-  const done = executeUncheckedPlanForTests(plan(deps), INPUTS, async (prompt, signal) => {
+  const done = executeDraft(plan(deps), INPUTS, async (prompt, signal) => {
     if (JSON.parse(prompt).node.id === 'a') return 'not json';
     return g.call(prompt, signal);
   }, new AbortController().signal, { concurrency: 2 }, {
@@ -388,7 +416,7 @@ test('재시도 대기 취소: 재시도 저장 중에 취소되면 기다리지
   const deps = { a: [], review: ['a'] };
   const ac = new AbortController(), saves: ExecutionRecord[] = [];
   let calls = 0, result: ExecutionRecord | undefined;
-  void executeUncheckedPlanForTests(plan(deps), INPUTS, async () => { calls++; throw new AgentError('API HTTP 503: 서비스 상태를 확인하세요.'); },
+  void executeDraft(plan(deps), INPUTS, async () => { calls++; throw new AgentError('API HTTP 503: 서비스 상태를 확인하세요.'); },
     ac.signal, { retryDelayMs: 60_000 }, {
       checkpoint: async r => {
         saves.push(r);

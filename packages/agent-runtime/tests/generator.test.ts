@@ -38,7 +38,7 @@ test('실패 기록의 마지막 edge로 유일한 Output 입력 선언을 복�
   const raw = await missingOutputFixture();
   const first = validateDraft(raw, fixtureRequest);
   assert.deepEqual(new Set(first.validation.errors.map(e=>e.code)), new Set([
-    'OUTPUT_PORTS','INVALID_REFERENCE','NON_SEQUENTIAL_GRAPH','BOUNDARY_ORDER','REVIEW_NOT_LAST',
+    'OUTPUT_PORTS','INVALID_REFERENCE','BOUNDARY_ORDER','REVIEW_NOT_LAST',
   ]));
   const record = await generateWorkflow(fixtureRequest, sequence([raw]), {maxRepairs:0});
   assert.equal(record.stats.model_calls, 1);
@@ -198,9 +198,61 @@ test('같은 object라도 내부 필드 누락·타입·필수 여부가 다르�
   b.fields[0]!.type = 'text'; a.fields[0]!.required = false;
   assert.ok(validateDraft(d, input()).validation.errors.some(e => e.code === 'MISSING_REQUIRED_FIELD'));
 });
-test('순환 연결과 병렬 가능 구조 차단', () => {
+// summarize → (compare, recommend) → write(fan-in) → review: two parallel branches merged by one writer.
+const parallelDraft = () => { const d = draft(); d.workflow!.edges.find(e => e.target_node === 'recommend' && e.target_port === 'data')!.source_node = 'summarize'; return d; };
+// summarize → (compare, recommend) → review: two end branches, each taken by the review directly.
+function twoEndBranches() {
+  const d = draft(), w = d.workflow!;
+  w.nodes = w.nodes.filter(n => n.id !== 'write');
+  w.edges = w.edges.filter(e => e.source_node !== 'write' && e.target_node !== 'write' && !(e.source_node === 'compare' && e.target_node === 'recommend'));
+  w.edges.push({ source_node: 'summarize', source_port: 'result', target_node: 'recommend', target_port: 'data' });
+  w.edges.push({ source_node: 'compare', source_port: 'result', target_node: 'review', target_port: 'data' });
+  node(d, 'review').input_ports.push({ name: 'recommendation', type: 'text', description: '추천 근거', required: true, fields: [] });
+  w.edges.push({ source_node: 'recommend', source_port: 'result', target_node: 'review', target_port: 'recommendation' });
+  return d;
+}
+const codes = (d: DraftResponse) => validateDraft(d, input()).validation.errors.map(e => e.code);
+test('순환 연결 차단', () => {
   blocked(d => { d.workflow!.edges.push({ source_node: 'review', source_port: 'result', target_node: 'summarize', target_port: 'data' }); }, 'CYCLE');
-  blocked(d => { const edge = d.workflow!.edges.find(e => e.target_node === 'recommend' && e.target_port === 'data')!; edge.source_node = 'summarize'; }, 'NON_SEQUENTIAL_GRAPH');
+});
+test('병렬 갈래와 fan-in이 있는 DAG 계획을 받는다', () => {
+  assert.deepEqual(codes(parallelDraft()), []);
+  assert.deepEqual(codes(twoEndBranches()), []);
+});
+test('순차 계획은 그대로 통과하고 끝 작업은 검토 직전 작업 하나다', () => {
+  assert.deepEqual(codes(draft()), []);
+  // 직전 작업(write) 결과를 선택 입력으로만 받으면 지금처럼 REVIEW_RESULT_MISSING
+  blocked(d => { node(d, 'review').input_ports.find(p => p.name === 'data')!.required = false; }, 'REVIEW_RESULT_MISSING');
+});
+test('검토에 닿지 않는 갈래·고립 작업 차단', () => {
+  // recommend 갈래의 결과를 아무도 받지 않음: compare만 write로 간다.
+  const dangling = parallelDraft(), w = dangling.workflow!;
+  w.edges = w.edges.filter(e => !(e.source_node === 'recommend' && e.target_node === 'write'));
+  w.edges.find(e => e.target_node === 'write' && e.target_port === 'comparison')!.target_port = 'data';
+  node(dangling, 'write').input_ports = node(dangling, 'write').input_ports.filter(p => p.name !== 'comparison');
+  const errors = validateDraft(dangling, input()).validation.errors;
+  assert.deepEqual(errors.map(e => [e.code, e.node_id]), [['NOT_REVIEWED', 'recommend']]);
+  // 입력이 하나도 연결되지 않은 작업
+  const isolated = draft();
+  isolated.workflow!.edges = isolated.workflow!.edges.filter(e => e.target_node !== 'recommend');
+  isolated.workflow!.edges.find(e => e.target_node === 'write' && e.target_port === 'data')!.source_node = 'compare';
+  const isolatedCodes = codes(isolated);
+  assert.ok(isolatedCodes.includes('UNREACHABLE_NODE') && isolatedCodes.includes('NOT_REVIEWED'), JSON.stringify(isolatedCodes));
+});
+test('끝 갈래 결과를 검토가 필수로 직접 받지 않으면 차단', () => {
+  const d = twoEndBranches(); node(d, 'review').input_ports.find(p => p.name === 'recommendation')!.required = false;
+  node(d, 'recommend').output_ports[0]!.required = false;
+  const errors = validateDraft(d, input()).validation.errors;
+  assert.ok(errors.some(e => e.code === 'REVIEW_RESULT_MISSING' && e.message.includes('recommend')), JSON.stringify(errors));
+});
+test('검토 출력이 작업으로 이어지면 검토가 마지막이 아님', () => {
+  const d = draft();
+  d.workflow!.nodes.splice(6, 0, { ...structuredClone(node(d, 'write')), id: 'polish', name: '다듬기' });
+  d.workflow!.edges.push({ source_node: 'review', source_port: 'result', target_node: 'polish', target_port: 'data' },
+    { source_node: 'input', source_port: 'requirements', target_node: 'polish', target_port: 'requirements' },
+    { source_node: 'compare', source_port: 'result', target_node: 'polish', target_port: 'comparison' });
+  const c = codes(d);
+  assert.ok(c.includes('REVIEW_NOT_LAST') && c.includes('NOT_REVIEWED'), JSON.stringify(c));
 });
 test('최종 검토 누락, 우회 출력, 마지막이 아닌 검토 차단', () => {
   blocked(d => { node(d, 'review').task!.kind = 'work'; }, 'MISSING_FINAL_REVIEW');
