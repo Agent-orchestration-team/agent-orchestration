@@ -36,8 +36,12 @@ export interface StepRequest {
 }
 export type StepPhase = 'input_routing' | 'model_call' | 'json_parse' | 'output_validation';
 export type StepResult =
-  | { ok: true; outputs: Record<string, string>; verdict: string | null; issues: string[] }
-  | { ok: false; code: string; message: string; phase: StepPhase; fields: string[]; cause: unknown };
+  | { ok: true; outputs: Record<string, string>; verdict: 'pass' | 'needs_revision' | null; issues: string[] }
+  | { ok: false; code: string; message: string; phase: StepPhase; fields: string[]; cause: unknown;
+      /** Worth one more attempt: rate limit or server error (API_HTTP_429, API_HTTP_5xx). Output contract failures never are. */
+      retryable: boolean };
+/** Retryable by the current error codes; KAN-17 may replace this with the provider's own classification. */
+export const isRetryable = (code: string) => /^API_HTTP_(429|5\d\d)$/.test(code);
 
 /** Run-level error codes that may be stored as-is. Anything else becomes EXECUTION_INPUT_INVALID. */
 const STORED_CODES = ['INVALID_WORKFLOW', 'TEXT_PORTS_ONLY', 'TOOLS_NOT_SUPPORTED', 'UNKNOWN_INPUT', 'MISSING_INPUT', 'DEPENDENCY_ERROR', 'MISSING_STEP_INPUT', 'CONTEXT_LIMIT'];
@@ -95,6 +99,9 @@ export async function runStep(request: StepRequest, call: StepCall): Promise<Ste
     return { ok: true, outputs: answer.outputs as Record<string, string>, verdict: answer.verdict, issues: answer.issues };
   } catch (e) {
     if (e instanceof HookError) throw e.cause;
-    return { ok: false, ...failureOf(e, phase), phase, cause: e };
+    // A stopped step reports the cancellation itself, never a connection error, and is never retried (KAN-32 review).
+    if (signal.aborted) return { ok: false, code: 'CANCELLED_OR_TIMEOUT', message: '취소 또는 전체 실행 제한 시간 초과로 중단했습니다.', phase, fields: [], cause: e, retryable: false };
+    const failure = failureOf(e, phase);
+    return { ok: false, ...failure, phase, cause: e, retryable: phase === 'model_call' && isRetryable(failure.code) };
   }
 }

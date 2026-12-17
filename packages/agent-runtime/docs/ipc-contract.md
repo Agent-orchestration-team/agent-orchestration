@@ -127,17 +127,17 @@ run.resume은 동일 Snapshot과 제한 시간으로 미완료 단계부터 새 
 - 전체 규격은 `docs/architecture/runtime-sidecar-contract.md`의 2.4·3.10·4.4에 있습니다.
 
 ```json
-{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Completed","runId":"실행 UUID"}
+{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Completed","runId":"실행 UUID","sequence":10}
 ```
 
 최종 검토가 수정을 요청해 자동 수정이 이어지는 동안 검토 단계는 `Completed`이고, 작성·검토 단계에 `Running`이 다시 옵니다. 수정 한도를 넘거나 작성 단계를 찾지 못해 `needs_review`로 끝날 때만 검토 단계가 `Attention`입니다(사람이 봐야 함). `task.run` 전용 오류 코드: 계획을 찾지 못하면 `TASK_NOT_FOUND`, 실행 기록 저장 실패는 `SAVE_ERROR`입니다. 요청·응답·이벤트 순서와 오류 처리의 전체 규격은 `docs/architecture/runtime-sidecar-contract.md`(Runtime Sidecar 계약)에 있습니다.
 
 ## 이벤트와 응답
 
-진행 이벤트는 실행 요청 ID로 연결합니다. runId는 최종 응답에서 받습니다(KAN-29 ②부터는 이벤트에도 runId가 붙습니다).
+진행 이벤트는 실행 요청 ID로 연결합니다. 이벤트에도 같은 runId가 붙습니다(KAN-29부터).
 
 ```json
-{"protocolVersion":1,"type":"event","requestId":"req-1","event":"step.status","stepId":"review","status":"Running"}
+{"protocolVersion":1,"type":"event","requestId":"req-1","event":"step.status","stepId":"review","status":"Running","runId":"실행 UUID"}
 ```
 
 상태는 기존 단계 계약의 Running/Completed/Failed/Skipped/Attention/Cancelled입니다. 지금은 단계 경계 이벤트이며 토큰 스트리밍·도구별 실시간 이벤트는 아닙니다. 성공 응답의 data는 run.start/run.get/run.resume/run.rerun/run.approve에서 `{run: WorkflowRun}`, run.list에서 `{runs: RunSummary[]}`입니다. 전체 계약은 src/workflow/records.ts를 참조하세요.

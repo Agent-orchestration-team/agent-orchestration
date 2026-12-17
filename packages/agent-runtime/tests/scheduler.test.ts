@@ -100,3 +100,17 @@ test('저장 줄 세우기: 저장이 늦게 끝나도 호출 순서대로 쓰�
   assert.deepEqual(await Promise.all(results), ['ok', 'fail', 'ok', 'ok']);
   assert.deepEqual(written, [1, 3, 4]);
 });
+
+test('runSlots: run이 동기로 던져도 자리가 풀리고 그 오류로 끝난다(새 시작 없음)', async () => {
+  const queue = new ReadyQueue(new Map([['a', []], ['b', []]]), ['a', 'b']);
+  const started: string[] = [];
+  await assert.rejects(runSlots(queue, 1, new AbortController().signal, ((id: string) => { started.push(id); throw new Error(`sync ${id}`); }) as any), /sync a/);
+  assert.deepEqual(started, ['a']);
+});
+
+test('runSlots: 동시 2 이상에서도 동기 예외 뒤에는 다음 노드를 시작하지 않는다', async () => {
+  const queue = new ReadyQueue(new Map([['a', []], ['b', []], ['c', []]]), ['a', 'b', 'c']);
+  const started: string[] = [];
+  await assert.rejects(runSlots(queue, 2, new AbortController().signal, ((id: string) => { started.push(id); throw new Error(`sync ${id}`); }) as any), /sync a/);
+  assert.deepEqual(started, ['a']);
+});

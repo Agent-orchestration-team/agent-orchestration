@@ -1,7 +1,7 @@
 /**
  * Ready queue and slots for one run (KAN-29). A node is ready when every node it depends on is done.
  * Ready nodes start in queue order: the plan's node order, with re-queued nodes (automatic revision) first.
- * KAN-29 runs one node at a time; KAN-40 opens more slots and failure isolation.
+ * The caller chooses how many run at once (KAN-40: default 4).
  */
 export class ReadyQueue {
   private readonly pending: string[];
@@ -12,6 +12,13 @@ export class ReadyQueue {
   }
   get size(): number { return this.pending.length; }
   isDone(id: string): boolean { return this.done.has(id); }
+  /** Waiting in the queue (not started, not dropped). */
+  isPending(id: string): boolean { return this.pending.includes(id); }
+  /** Removes pending nodes that must never start (descendants of a failed node). */
+  drop(ids: Iterable<string>): void {
+    const gone = new Set(ids);
+    for (let i = this.pending.length - 1; i >= 0; i--) if (gone.has(this.pending[i]!)) this.pending.splice(i, 1);
+  }
   /** The first pending node whose dependencies are all done, removed from the queue; null if none is ready. */
   take(): string | null {
     const i = this.pending.findIndex(id => (this.deps.get(id) ?? []).every(d => this.done.has(d)));
@@ -42,8 +49,11 @@ export function runSlots(queue: ReadyQueue, limit: number, signal: AbortSignal, 
             signal.throwIfAborted();
             const id = queue.take();
             if (id === null) { if (active) break; throw new Error('DEPENDENCY_ERROR'); }
+            let started: Promise<boolean>;
+            // A run that throws instead of rejecting is the first error: no further start.
+            try { started = run(id); } catch (e) { fail(e); break; }
             active++;
-            run(id).then(ok => { if (ok) queue.complete(id); }, fail).finally(() => { active--; pump(); });
+            started.then(ok => { if (ok) queue.complete(id); }, fail).finally(() => { active--; pump(); });
           }
         } catch (e) { fail(e); }
       }

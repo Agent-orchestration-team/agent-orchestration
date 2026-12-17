@@ -56,7 +56,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | --- | --- | --- |
 | `protocolVersion` | 숫자 `1`만 허용 | `src/ipc/protocol.ts:4` |
 | `requestId` | 영문·숫자·`_`·`-` 1~64자(`^[a-zA-Z0-9_-]{1,64}$`). 호스트가 만듭니다 | `src/ipc/protocol.ts:3` |
-| `method` | 메서드 7개 중 하나 | `src/ipc/protocol.ts:6-27` |
+| `method` | 메서드 8개 중 하나 | `src/ipc/protocol.ts:6-27` |
 | `params` | 메서드별 객체. 정의에 없는 필드가 있으면 거부합니다(`.strict()`) | `src/ipc/protocol.ts:7-22` |
 
 ### 2.3 응답 (Runtime → 호스트, 요청마다 한 번)
@@ -308,11 +308,11 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 예시. 세 단계 중 두 번째가 실패한 경우, 화면에 오는 줄은 다음 순서입니다.
 
 ```json
-{"protocolVersion":1,"type":"event","requestId":"start-1","event":"step.status","stepId":"plan","status":"Running"}
-{"protocolVersion":1,"type":"event","requestId":"start-1","event":"step.status","stepId":"plan","status":"Completed"}
-{"protocolVersion":1,"type":"event","requestId":"start-1","event":"step.status","stepId":"draft","status":"Running"}
-{"protocolVersion":1,"type":"event","requestId":"start-1","event":"step.status","stepId":"draft","status":"Failed"}
-{"protocolVersion":1,"type":"event","requestId":"start-1","event":"step.status","stepId":"review","status":"Skipped"}
+{"protocolVersion":1,"type":"event","requestId":"start-1","event":"step.status","stepId":"plan","status":"Running","runId":"<runId>"}
+{"protocolVersion":1,"type":"event","requestId":"start-1","event":"step.status","stepId":"plan","status":"Completed","runId":"<runId>"}
+{"protocolVersion":1,"type":"event","requestId":"start-1","event":"step.status","stepId":"draft","status":"Running","runId":"<runId>"}
+{"protocolVersion":1,"type":"event","requestId":"start-1","event":"step.status","stepId":"draft","status":"Failed","runId":"<runId>"}
+{"protocolVersion":1,"type":"event","requestId":"start-1","event":"step.status","stepId":"review","status":"Skipped","runId":"<runId>"}
 {"protocolVersion":1,"type":"response","requestId":"start-1","ok":true,"data":{"run":{"status":"Failed","...":"..."}}}
 ```
 
@@ -349,32 +349,32 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | 단계 끝(작업, 또는 검토 `pass`) | `Completed` | `running` |
 | 검토가 수정 요청, 자동 수정이 이어짐 | 검토 노드 `Completed`, 이어서 작성 노드 `Running`→`Completed`, 검토 노드 `Running`→… | `running` |
 | 검토가 수정 요청, 수정 한도를 넘었거나 작성 노드를 찾지 못함 | 검토 노드 `Attention`(사람이 봐야 함) | `needs_review` |
-| 실패 | 멈춘 단계 `Failed`, 뒤 단계 각각 `Skipped` | `failed` |
-| 취소·시간 초과 | 멈춘 단계 `Cancelled`(실행 중이 아니었으면 다음 단계), 뒤 단계 각각 `Skipped` | `cancelled` |
+| 실패 | 멈춘 단계 `Failed`, 그 후손 각각 `Skipped`(KAN-40부터 `reason: "upstream_failed"`, 독립 갈래는 계속) | `failed` |
+| 취소·시간 초과 | 멈춘 단계 `Cancelled`(실행 중이 아니었으면 다음 단계), 뒤 단계 각각 `Skipped`(KAN-40부터 `reason: "cancelled"`) | `cancelled` |
 | 준비 검사에서 막힘 | 없음 | `failed`(error는 사유 코드) |
 
-자동 수정 예시(작성 `write`, 검토 `review`, 수정 1회):
+자동 수정 예시(작성 `write`, 검토 `review`, 수정 1회. `sequence`는 KAN-40부터이고, 앞의 네 단계 이벤트 8개 뒤라 9부터):
 
 ```json
-{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Running","runId":"<runId>"}
-{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Completed","runId":"<runId>"}
-{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"write","status":"Running","runId":"<runId>"}
-{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"write","status":"Completed","runId":"<runId>"}
-{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Running","runId":"<runId>"}
-{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Completed","runId":"<runId>"}
+{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Running","runId":"<runId>","sequence":9}
+{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Completed","runId":"<runId>","sequence":10}
+{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"write","status":"Running","runId":"<runId>","sequence":11}
+{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"write","status":"Completed","runId":"<runId>","sequence":12}
+{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Running","runId":"<runId>","sequence":13}
+{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Completed","runId":"<runId>","sequence":14}
 ```
 
 취소 예시(첫 단계 실행 중 취소):
 
 ```json
-{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"summarize","status":"Running","runId":"<runId>"}
+{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"summarize","status":"Running","runId":"<runId>","sequence":1}
 {"protocolVersion":1,"type":"response","requestId":"cancel-1","ok":true,"data":{"targetRequestId":"task-1","accepted":true}}
-{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"summarize","status":"Cancelled","runId":"<runId>"}
-{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"compare","status":"Skipped","runId":"<runId>"}
+{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"summarize","status":"Cancelled","runId":"<runId>","sequence":2}
+{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"compare","status":"Skipped","runId":"<runId>","sequence":3,"reason":"cancelled"}
 {"protocolVersion":1,"type":"response","requestId":"task-1","ok":true,"data":{"status":"cancelled","error":"CANCELLED_OR_TIMEOUT","markdown":"","...":"..."}}
 ```
 
-수정 한도를 넘는 경우 예시(마지막 줄): `{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Attention","runId":"<runId>"}` 뒤에 `data.status: needs_review` 응답이 옵니다.
+수정 한도를 넘는 경우 예시(마지막 줄): `{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Attention","runId":"<runId>","sequence":<n>}` 뒤에 `data.status: needs_review` 응답이 옵니다.
 
 화면 상태 대응은 4.3과 같습니다. `task.run`의 `Attention`은 `needs_review`로 끝나 사람이 초안·검토 의견을 봐야 한다는 뜻이고, `run.start`의 승인 대기와 달리 `run.approve`로 넘길 수 없습니다.
 
@@ -487,7 +487,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | 이벤트 | 영속 이벤트는 실행 단위 `sequence`로 저장. 토큰 등 일시 이벤트는 Tauri Channel | `step.status` 하나. `runId`는 모든 실행 메서드(`run.start` 계열은 KAN-29 ②부터), `sequence`·`reason`은 `task.run`(KAN-40부터). `run.start` 기록의 `events[]`에는 `{stepId,status}`만 저장 |
 | 저장 책임 | Rust Core가 SQLite 소유. Runtime은 IPC로 체크포인트를 보냄 | Runtime이 자기 SQLite에 직접 저장(`sidecar.ts:12`). 코드 주석도 Rust로 옮길 대상이라고 적음(`records.ts:59`) |
 | Workflow 형식 | Canonical Workflow: `nodes[]`·`edges[]`(포트 연결), Work Step의 `execution_mode`·`hitl_policy`·`tools[]` 등 | `WorkflowSchema` v1: 순서 있는 `steps[]`, 포트·연결 없음(`schema.ts:4-16`) |
-| 인터페이스 이름 | 메서드·이벤트·오류 코드 이름은 정하지 않음(Engineering 단계로 미룸) | 이 문서의 7개 메서드, `step.status`, 오류 코드 11개 |
+| 인터페이스 이름 | 메서드·이벤트·오류 코드 이름은 정하지 않음(Engineering 단계로 미룸) | 이 문서의 8개 메서드, `step.status`, 오류 코드 13개 |
 
 ## 열린 문제
 
