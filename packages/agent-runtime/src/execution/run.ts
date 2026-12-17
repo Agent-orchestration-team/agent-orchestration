@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { GeneratorRequestSchema, type DraftResponse, type GeneratorRequest } from '../generator/schema.js';
 import { validateDraft } from '../generator/validate.js';
 import { runStep, failureOf, STEP_CONTEXT_CHARS, type StepCall, type StepRevision } from './step.js';
+import { stopFailure } from './errors.js';
 import { ReadyQueue, runSlots, saveQueue } from './scheduler.js';
 import { writerIds, type Attempt, type NodeRun } from './node-runs.js';
 
@@ -101,8 +102,10 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     if (e instanceof HandOver) return record;
     record.status = signal.aborted ? 'cancelled' : 'failed';
     const failure = failureOf(e, phase);
-    record.error = signal.aborted ? 'CANCELLED_OR_TIMEOUT' : failure.code;
-    const message = signal.aborted ? '취소 또는 전체 실행 제한 시간 초과로 중단했습니다.' : failure.message;
+    // A stopped run says why: the person cancelled (CANCELLED) or the whole-run time limit passed (RUN_TIMEOUT).
+    const stop = signal.aborted ? stopFailure(signal) : null;
+    record.error = stop ? stop.code : failure.code;
+    const message = stop ? stop.message : failure.message;
     record.diagnostic = { node_id: activeNode, phase, message, fields: failure.fields };
     return finish();
   }

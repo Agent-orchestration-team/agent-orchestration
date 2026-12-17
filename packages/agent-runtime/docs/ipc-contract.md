@@ -130,7 +130,7 @@ run.resume은 동일 Snapshot과 제한 시간으로 미완료 단계부터 새 
 {"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Completed","runId":"실행 UUID","sequence":10}
 ```
 
-최종 검토가 수정을 요청해 자동 수정이 이어지는 동안 검토 단계는 `Completed`이고, 작성·검토 단계에 `Running`이 다시 옵니다. 수정 한도를 넘거나 작성 단계를 찾지 못해 `needs_review`로 끝날 때만 검토 단계가 `Attention`입니다(사람이 봐야 함). `task.run` 전용 오류 코드: 계획을 찾지 못하면 `TASK_NOT_FOUND`, 실행 기록 저장 실패는 `SAVE_ERROR`입니다. 요청·응답·이벤트 순서와 오류 처리의 전체 규격은 `docs/architecture/runtime-sidecar-contract.md`(Runtime Sidecar 계약)에 있습니다.
+최종 검토가 수정을 요청해 자동 수정이 이어지는 동안 검토 단계는 `Completed`이고, 작성·검토 단계에 `Running`이 다시 옵니다. 수정 한도를 넘거나 작성 단계를 찾지 못해 `needs_review`로 끝날 때만 검토 단계가 `Attention`입니다(사람이 봐야 함). `task.run` 전용 오류 코드: 계획을 찾지 못하면 `TASK_NOT_FOUND`, 실행 기록 저장 실패는 `SAVE_ERROR`입니다. 실행이 멈추면 응답은 `ok: true`, `data.status: cancelled`이고 `data.error`가 사용자 취소면 `CANCELLED`, 전체 300초 제한 시간이면 `RUN_TIMEOUT`입니다(KAN-42 전 기록은 `CANCELLED_OR_TIMEOUT`). 요청·응답·이벤트 순서와 오류 처리의 전체 규격은 `docs/architecture/runtime-sidecar-contract.md`(Runtime Sidecar 계약)에 있습니다.
 
 ## 이벤트와 응답
 

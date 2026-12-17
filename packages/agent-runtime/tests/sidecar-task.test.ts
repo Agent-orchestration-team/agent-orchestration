@@ -91,7 +91,7 @@ test('task.run은 run.cancel로 멈추고 cancelled 기록과 Cancelled·Skipped
     assert.deepEqual((response(messages, 'cancel-1') as any).data, { targetRequestId: 'task-1', accepted: true });
     assert.deepEqual(events(messages, 'task-1'), ['summarize:Running', 'summarize:Cancelled', ...STEPS.slice(1).map(id => `${id}:Skipped`)]);
     const data = (response(messages, 'task-1') as any).data;
-    assert.equal(data.status, 'cancelled'); assert.equal(data.error, 'CANCELLED_OR_TIMEOUT'); assert.equal(data.markdown, '');
+    assert.equal(data.status, 'cancelled'); assert.equal(data.error, 'CANCELLED'); assert.equal(data.markdown, '');
     assert.equal(JSON.parse(await readFile(data.recordPath, 'utf8')).status, 'cancelled');
     assert.equal((await validateRun(data, plan.taskId, 'demo')).kind, 'failed');
   } finally { store.close(); }

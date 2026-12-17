@@ -158,7 +158,7 @@ test('무작위 DAG 300개: 선행 완료 전 시작 없음·동시 수 한도 �
     const skippedUpstream = events.filter(e => e.status === 'Skipped' && e.reason === 'upstream_failed').map(e => e.stepId).sort();
     assert.deepEqual(skippedUpstream, record.node_runs!.filter(r => r.status === 'blocked').map(r => r.node_id).sort(), `seed ${seed}: upstream_failed events`);
     if (cancelled) {
-      assert.equal(record.error, 'CANCELLED_OR_TIMEOUT');
+      assert.equal(record.error, 'CANCELLED');
       assert.ok(record.node_runs!.every(r => r.status !== 'running' && r.status !== 'queued' && r.status !== 'pending'));
       assert.ok(record.node_runs!.every(r => r.attempts.every(a => a.status !== 'running')));
     } else if (failed.length) {
