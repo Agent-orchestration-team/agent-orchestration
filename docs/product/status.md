@@ -85,6 +85,16 @@
 
 2026-12-17, 병렬 계획 허용(KAN-39, [PR #76](https://github.com/Agent-orchestration-team/agent-orchestration/pull/76)): 계획 검사가 병렬 갈래가 있는 비순환 그래프를 받는다. 새 검사 코드 `UNREACHABLE_NODE`·`NOT_REVIEWED`를 더하고 `NON_SEQUENTIAL_GRAPH`를 없앴으며, `REVIEW_RESULT_MISSING`·`REVIEW_NOT_LAST`·`BOUNDARY_ORDER`의 뜻을 바꿨다. 생성 프롬프트 0.2.0, 미리보기는 의존 묶음을 표시한다. KAN-40 병합 뒤 병합했고, 병렬 테스트가 모두 실제 계획 검사를 거치는 실행 진입점으로 돌도록 바꿔 테스트 전용 진입점(`executeUncheckedPlanForTests`)을 없앴다. Demo·고정 응답 테스트로 갈래 3개 계획이 앱 경로에서 검사·저장·병렬 실행·완료되는 것, 자동 수정에서 검토 직전 갈래가 모두 다시 도는 것, 새 코드로 막힌 계획이 모델 호출 없이 실행되지 않는 것을 확인했다. Runtime 343개, 데스크톱 203개 통과. Live 미실행. 앱 화면은 새 검사 코드를 일반 문구로 보여 준다.
 
+2026-12-17, 병렬 계획 검사 코드의 화면 문구(KAN-43, [PR #85](https://github.com/Agent-orchestration-team/agent-orchestration/pull/85)): 계획 생성이 검증에 실패했을 때 나오는 확인 항목에 새 코드 `UNREACHABLE_NODE`·`NOT_REVIEWED`의 문구를 넣고, 뜻이 바뀐 `BOUNDARY_ORDER`·`REVIEW_NOT_LAST`·`REVIEW_RESULT_MISSING`의 문구를 맞췄다. 이제 이 코드들은 일반 문구가 아니라 코드별 확인 항목으로 나온다. 프런트엔드 205개 통과(KAN-42 병합 커밋 CI). 실제 창에서 문구는 확인하지 않았다.
+
+2026-12-17, 사용자 취소와 시간 초과 구분(KAN-42, [PR #86](https://github.com/Agent-orchestration-team/agent-orchestration/pull/86)): 앱 계획 실행이 멈추면 Runtime이 사용자 취소(`CANCELLED`)와 전체 300초 제한 시간(`RUN_TIMEOUT`)을 나눠 보내고, 화면은 취소일 때 「취소됨」 문구를 보인다. 예전 기록의 `CANCELLED_OR_TIMEOUT`은 계속 읽힌다. 단계 이벤트는 둘을 가르지 않고(둘 다 `Cancelled`, 뒤 단계 `Skipped` + `reason: "cancelled"`) 실행 결과의 오류 코드만 나뉜다. [UI 설계 명세](../design/ui-spec.md) 5.1의 해당 문장을 이 기준으로 고쳤다. Runtime 347개, 프런트엔드 205개 통과. Live 미실행.
+
+2026-12-17, 이어하기·재시도 설계 문서(KAN-44, [PR #87](https://github.com/Agent-orchestration-team/agent-orchestration/pull/87)): [이어하기·재시도 설계](../architecture/resume-retry-design.md)에 병렬 기록 기준(노드 ID) 이어하기, 이 단계부터 다시, 확보된 결과로 계속, 자동 재시도의 설계 기준을 적었다. 총괄 결정 10개(2026-12-17)를 반영했고, 구현은 KAN-45~50으로 나눴다. 코드는 바꾸지 않았다.
+
+2026-12-17, 계획 단계의 일부 입력 허용 표시(KAN-48, [PR #94](https://github.com/Agent-orchestration-team/agent-orchestration/pull/94)): 계획 형식의 작업 단계에 `task.partial_input`(기본 `false`)을 더했다. 선행 작업 단계가 둘 이상인 단계(최종 검토 포함)에만 켤 수 있고, 아니면 계획 검사가 `PARTIAL_INPUT_NOT_FAN_IN`으로 막는다. 생성 프롬프트 0.3.0, 미리보기는 "일부 입력 허용"을 표시하고, 화면은 새 검사 코드의 문구를 보인다. 실행에서 이 표시를 쓰는 것은 KAN-49다. 앱 화면의 단계 상세에는 아직 나오지 않는다(Rust `workspace_query`가 이 값을 넘기지 않음). Runtime 359개, 데스크톱 205개 통과(KAN-45 병합 커밋 CI). Demo로만 확인했고 Live 미실행.
+
+2026-12-17, 노드 ID 기준 이어하기(KAN-45, [PR #95](https://github.com/Agent-orchestration-team/agent-orchestration/pull/95)): 이어하기가 저장된 단계를 순서가 아니라 노드 ID로 찾아 재사용해 병렬 실행 기록도 이어지고, 위치 재생이 어긋나 거짓 실패로 끝나던 경우가 없어졌다. 어긋난 기록은 모델을 부르기 전에 `ResumeError`로 멈춘다. 새 기록에 재사용 출처(`reused_from`)·`cause: reused`·이어 세는 시도 번호를 남기고, [Runtime Sidecar 계약](../architecture/runtime-sidecar-contract.md) 3.10에 이 필드를 적었다. 순차 계획 결과는 예전과 같다. 앱 연결은 KAN-46. Runtime 359개, 프런트엔드 205개 통과. Live 미실행.
+
 ## 다음 순서
 
 1. macOS에서 창 버튼 배치 확인(Demo 계획→승인→실행 흐름은 KAN-7에서 확인). 이어서 Windows 확인.
