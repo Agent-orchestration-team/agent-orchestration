@@ -1,51 +1,117 @@
 import { z } from 'zod';
 import { executeDraft, ExecutionInput, type ExecutionRecord, type StepCall } from './run.js';
+import { nodeRunsOf } from './node-runs.js';
+const stepSchema = z.object({ attempt: z.number().int().positive(), node_id: z.string(), outputs: z.record(z.string(), z.string()), verdict: z.string().nullable(), issues: z.array(z.string()) }).strict();
 const checkpointSchema = z.object({
   id: z.string().uuid(), status: z.enum(['running', 'failed', 'cancelled']),
   snapshot: z.object({ version: z.literal(1), generation: z.unknown(), inputs: ExecutionInput, max_revisions: z.number().int().min(0).max(3) }).strict(),
-  steps: z.array(z.object({ attempt: z.number().int().positive(), node_id: z.string(), outputs: z.record(z.string(), z.string()), verdict: z.string().nullable(), issues: z.array(z.string()) }).strict()).max(200),
+  steps: z.array(stepSchema).max(200),
+  // Only what resuming reads: attempt numbers and where completed attempts sit in steps (KAN-45). Other fields are not checked here.
+  node_runs: z.array(z.object({ node_id: z.string(), attempts: z.array(z.object({ sequence: z.number().int().positive(), step_index: z.number().int().min(0).optional() })) })).optional(),
 });
 export class ResumeError extends Error {
   constructor() { super('재개할 수 없는 기록입니다. v0.21.0 이후의 running/failed/cancelled 기록과 원본 스냅샷이 필요합니다. 기록의 단계 순서·출력 형식도 확인하세요.'); }
 }
+type SavedStep = z.infer<typeof stepSchema>;
+/** Work-step predecessors per node, from the snapshot plan; null when the plan cannot be read (the probe run rejects it then). */
+function workDeps(generation: unknown): Map<string, string[]> | null {
+  const workflow = (generation as { response?: { workflow?: { nodes?: unknown; edges?: unknown } } } | undefined)?.response?.workflow;
+  if (!workflow || !Array.isArray(workflow.nodes) || !Array.isArray(workflow.edges)) return null;
+  const nodes = workflow.nodes as { id: string; type: string }[], edges = workflow.edges as { source_node: string; target_node: string }[];
+  const work = new Set(nodes.filter(n => n.type === 'work_step').map(n => n.id));
+  return new Map([...work].map(id => [id, edges.filter(e => e.target_node === id && work.has(e.source_node)).map(e => e.source_node)]));
+}
+/**
+ * Saved steps must read as a completion order: each node's completed attempts are numbered 1, 2, … in order, and a step
+ * comes after at least one completed step of every work step it reads. Any other order was edited or is damaged.
+ */
+function consistent(steps: SavedStep[], deps: Map<string, string[]> | null): boolean {
+  const count = new Map<string, number>();
+  for (const s of steps) {
+    const n = (count.get(s.node_id) ?? 0) + 1;
+    if (s.attempt !== n) return false;
+    if (deps && (!deps.has(s.node_id) || deps.get(s.node_id)!.some(d => !count.has(d)))) return false;
+    count.set(s.node_id, n);
+  }
+  return true;
+}
+/**
+ * Resumes a stopped run as a new run (KAN-45, design Q1·Q2). Saved steps are reused by node ID: the n-th call of a node
+ * gets that node's n-th completed result, whatever order the run finished in, so parallel records resume too.
+ * A probe run without model calls first checks that every saved result is used and accepted; otherwise ResumeError,
+ * before any new model request. The new record points at the original (`resumed_from`, `node_runs[].reused_from`),
+ * reused attempts have cause `reused`, and attempts run again are numbered after the original record's attempts.
+ */
 export async function resumeExecution(value: unknown, call: StepCall, signal: AbortSignal, hooks: { checkpoint?: (record: ExecutionRecord) => Promise<void> } = {}): Promise<ExecutionRecord> {
   const parsed = checkpointSchema.safeParse(value);
   if (!parsed.success) throw new ResumeError();
   const old = structuredClone(parsed.data), snapshot = old.snapshot;
+  if (!consistent(old.steps, workDeps(snapshot.generation))) throw new ResumeError();
+  // The original attempts per node: the sequence of the attempt behind each saved step, and the highest sequence used.
+  const priorRuns = old.node_runs ?? nodeRunsOf({ status: old.status, steps: old.steps, snapshot: old.snapshot });
+  const seqAt = new Map<number, number>(), lastSeq = new Map<string, number>();
+  for (const r of priorRuns) {
+    lastSeq.set(r.node_id, Math.max(0, ...r.attempts.map(a => a.sequence)));
+    for (const a of r.attempts) if (a.step_index !== undefined) seqAt.set(a.step_index, a.sequence);
+  }
+  // Saved results per node, in completion order, with their position in the original steps.
+  const queues = () => {
+    const byNode = new Map<string, { step: SavedStep; index: number }[]>();
+    old.steps.forEach((step, index) => byNode.set(step.node_id, [...(byNode.get(step.node_id) ?? []), { step, index }]));
+    return byNode;
+  };
   function replay(live: boolean) {
-    let position = 0, exhausted = false;
-    const attempts = new Map<string, number>();
+    const byNode = queues();
+    let used = 0, exhausted = false;
     const invoke: StepCall = async (prompt, sig, schema) => {
       const id = JSON.parse(prompt).node.id as string;
-      const attempt = (attempts.get(id) ?? 0) + 1; attempts.set(id, attempt);
-      if (position < old.steps.length) {
-        const step = old.steps[position]!;
-        if (step.node_id !== id || step.attempt !== attempt) throw new ResumeError();
-        position++;
-        return JSON.stringify({ outputs: step.outputs, verdict: step.verdict, issues: step.issues });
+      const next = byNode.get(id)?.shift();
+      if (next) {
+        used++;
+        return JSON.stringify({ outputs: next.step.outputs, verdict: next.step.verdict, issues: next.step.issues });
       }
       exhausted = true;
       if (!live) throw new Error('REPLAY_COMPLETE');
       return call(prompt, sig, schema);
     };
-    return { invoke, exhausted: () => exhausted, position: () => position };
+    return { invoke, exhausted: () => exhausted, used: () => used };
   }
+  // Marks reused attempts and continues attempt numbers from the original record (on each checkpoint copy and the result).
+  const annotate = (record: ExecutionRecord) => {
+    record.resumed_from = old.id;
+    let reused = 0;
+    const byNode = queues();
+    for (const run of record.node_runs ?? []) {
+      const saved = byNode.get(run.node_id) ?? [];
+      let k = 0, next = lastSeq.get(run.node_id) ?? 0;
+      for (const attempt of run.attempts) {
+        // A replayed call always succeeds, so a node's first attempts take its saved results in order; one still running
+        // at this checkpoint is already the reused attempt (it completes with the saved result).
+        const source = (attempt.status === 'completed' || attempt.status === 'running') && k < saved.length ? saved[k++]! : null;
+        if (source) {
+          attempt.cause = 'reused';
+          attempt.sequence = seqAt.get(source.index) ?? source.step.attempt;
+          run.reused_from = { run_id: old.id, step_index: source.index };
+          if (attempt.status === 'completed') reused++;
+        } else attempt.sequence = ++next;
+      }
+    }
+    record.reused_steps = record.node_runs ? reused : Math.min(old.steps.length, record.steps.length);
+  };
   // Reconstruct and validate all saved outputs with the same runner before any new model request.
   const probe = replay(false);
   const checked = await executeDraft(snapshot.generation, snapshot.inputs, probe.invoke, signal, { maxRevisions: snapshot.max_revisions });
   if (signal.aborted) {
-    checked.resumed_from = old.id; checked.reused_steps = checked.steps.length;
+    annotate(checked);
     await hooks.checkpoint?.(structuredClone(checked)); return checked;
   }
-  if (checked.steps.length !== old.steps.length || probe.position() !== old.steps.length || (!probe.exhausted() && checked.status !== 'completed' && checked.status !== 'needs_review')) throw new ResumeError();
+  // Every saved result must be asked for and accepted (a rejected one is missing from the probe's steps).
+  if (probe.used() !== old.steps.length || checked.steps.length !== old.steps.length || (!probe.exhausted() && checked.status !== 'completed' && checked.status !== 'needs_review')) throw new ResumeError();
   if (checked.status === 'cancelled') return checked;
   const real = replay(true);
   const result = await executeDraft(snapshot.generation, snapshot.inputs, real.invoke, signal, { maxRevisions: snapshot.max_revisions }, {
-    checkpoint: async state => {
-      state.resumed_from = old.id; state.reused_steps = Math.min(old.steps.length, state.steps.length);
-      await hooks.checkpoint?.(state);
-    },
+    checkpoint: async state => { annotate(state); await hooks.checkpoint?.(state); },
   });
-  result.resumed_from = old.id; result.reused_steps = Math.min(old.steps.length, result.steps.length);
+  annotate(result);
   return result;
 }
