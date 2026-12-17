@@ -374,6 +374,9 @@
                               "minLength": 1,
                               "maxLength": 4000
                             }
+                          },
+                          "partial_input": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -385,7 +388,8 @@
                           "prerequisites",
                           "required_tools",
                           "missing_capabilities",
-                          "requirement_refs"
+                          "requirement_refs",
+                          "partial_input"
                         ],
                         "additionalProperties": false
                       },

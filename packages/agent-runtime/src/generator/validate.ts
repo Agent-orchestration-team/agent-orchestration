@@ -145,6 +145,13 @@ export function validateDraft(value: unknown, request: GeneratorRequest): { resp
     if (edges.some(e => e.target_node === outputs[0]?.id && e.source_node !== review.id)) issue('REVIEW_BYPASS', '최종 산출물은 검토 단계의 출력만 전달해야 합니다.');
     for (const req of r.intent.requirements) if (!review.task!.requirement_refs.includes(req)) issue('REVIEW_REQUIREMENT_GAP', `최종 검토 조건 누락: ${req}`, review.id);
   }
+  // Partial input only means something where several work-step branches meet. The final review follows the same rule:
+  // in a sequential plan it has one work-step predecessor and cannot take the mark.
+  const kinds = new Map(nodes.map(n => [n.id, n.type]));
+  for (const n of workSteps) if (n.task?.partial_input) {
+    const branches = new Set(edges.filter(e => e.target_node === n.id && kinds.get(e.source_node) === 'work_step').map(e => e.source_node));
+    if (branches.size < 2) issue('PARTIAL_INPUT_NOT_FAN_IN', `일부 입력 허용(partial_input)은 앞 작업 단계가 둘 이상인 단계에만 둘 수 있습니다. 이 단계의 앞 작업 단계: ${branches.size}개. partial_input을 false로 두세요.`, n.id);
+  }
   for (const req of r.intent.requirements) if (!nodes.some(n => n.task?.kind === 'work' && n.task.requirement_refs.includes(req))) issue('REQUIREMENT_NOT_MAPPED', `작업에 연결되지 않은 조건: ${req}`);
   warn('SEMANTIC_REVIEW_REQUIRED', '구조·명시 정책 검사만 통과한 초안입니다. 자연어 조건의 추출 완전성, 실제 절차 적절성, 출처 적용의 타당성은 사용자 검토가 필요합니다.');
   return done(r);
