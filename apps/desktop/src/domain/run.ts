@@ -39,6 +39,8 @@ export function inputProblem(fields: InputField[], blockers: string[], values: R
   return "";
 }
 export function runErrorMessage(code: string) {
+  // KAN-42: the person's cancellation. RUN_TIMEOUT and records before KAN-42 (CANCELLED_OR_TIMEOUT) keep the time-limit message.
+  if (code === "CANCELLED") return "취소됨: 실행을 멈췄습니다. 실행 기록을 확인하세요.";
   if (code.includes("TIMEOUT")) return "실행 제한 시간이 지났습니다. 실행 기록을 확인하세요.";
   if (/^API_HTTP_[45]\d\d$/.test(code)) return `모델 요청에 실패했습니다. 계정 권한과 한도를 확인하세요. (${code})`;
   if (code === "CONTEXT_LIMIT") return "단계 입력과 작업 지시가 전체 문맥 한도(40,000자)를 초과했습니다.";

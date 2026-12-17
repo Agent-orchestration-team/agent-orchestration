@@ -240,7 +240,11 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 - `data.status`: `completed` · `needs_review` · `failed` · `cancelled`(`src/execution/run.ts` `ExecutionRecord`). `ok: true`여도 실행 결과는 `data.status`와 `data.error`로 판단합니다.
 - 저장 위치: sidecar 프로세스 환경의 `AGENT_DESKTOP_TASKS_DIR`, 없으면 cwd 기준 `.local/desktop-tasks`(`src/ipc/sidecar.ts:14-16`, `src/task/desktop.ts:42`). Rust는 `desktop-cli`와 같은 값을 넘깁니다. `workspace_query`가 같은 파일을 읽습니다.
 - 실행 메서드입니다. 실행 중 다른 실행 메서드는 `BUSY`, 취소는 `run.cancel`의 `targetRequestId`에 이 요청 ID를 넣습니다.
-- 제한 시간: 전체 300초(`src/task/desktop.ts:44`). 시간 초과도 취소와 같이 `status: cancelled`, `error: CANCELLED_OR_TIMEOUT`입니다.
+- 제한 시간: 전체 300초(`src/task/desktop.ts:44`). 사용자 취소와 시간 초과는 둘 다 `status: cancelled`이고, `data.error`로 구분합니다(KAN-42, `src/execution/errors.ts` `stopFailure`).
+  - `CANCELLED`: `run.cancel`(또는 호스트가 넘긴 취소 신호)로 멈춤.
+  - `RUN_TIMEOUT`: 전체 300초 제한 시간이 지나 멈춤. 제한 시간 신호의 중단 사유가 `TimeoutError`인 것으로 가릅니다.
+  - `CANCELLED_OR_TIMEOUT`: KAN-42 전에 저장된 기록의 값(둘을 구분하지 않음). 새 실행은 이 값을 쓰지 않지만, 이 값이 든 기록도 그대로 읽고 이어서 실행할 수 있습니다.
+  - 단계 이벤트(`Cancelled`, `Skipped` + `reason: "cancelled"`)와 실행 상태 `cancelled`는 두 경우가 같습니다.
 - Live: 실행 전에 `WORKFLOW_PROVIDER`를 검사하고, 틀리면 실행 기록을 만들지 않고 `OPERATION_FAILED`입니다(`src/task/desktop.ts:67`).
 
 오류(`ok: false`):
@@ -350,7 +354,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | 검토가 수정 요청, 자동 수정이 이어짐 | 검토 노드 `Completed`, 이어서 작성 노드 `Running`→`Completed`, 검토 노드 `Running`→… | `running` |
 | 검토가 수정 요청, 수정 한도를 넘었거나 작성 노드를 찾지 못함 | 검토 노드 `Attention`(사람이 봐야 함) | `needs_review` |
 | 실패 | 멈춘 단계 `Failed`, 그 후손 각각 `Skipped`(KAN-40부터 `reason: "upstream_failed"`, 독립 갈래는 계속) | `failed` |
-| 취소·시간 초과 | 멈춘 단계 `Cancelled`(실행 중이 아니었으면 다음 단계), 뒤 단계 각각 `Skipped`(KAN-40부터 `reason: "cancelled"`) | `cancelled` |
+| 취소·시간 초과 | 멈춘 단계 `Cancelled`(실행 중이 아니었으면 다음 단계), 뒤 단계 각각 `Skipped`(KAN-40부터 `reason: "cancelled"`) | `cancelled`(`error`는 취소 `CANCELLED`, 시간 초과 `RUN_TIMEOUT`, KAN-42부터) |
 | 준비 검사에서 막힘 | 없음 | `failed`(error는 사유 코드) |
 
 자동 수정 예시(작성 `write`, 검토 `review`, 수정 1회. `sequence`는 KAN-40부터이고, 앞의 네 단계 이벤트 8개 뒤라 9부터):
@@ -371,7 +375,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 {"protocolVersion":1,"type":"response","requestId":"cancel-1","ok":true,"data":{"targetRequestId":"task-1","accepted":true}}
 {"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"summarize","status":"Cancelled","runId":"<runId>","sequence":2}
 {"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"compare","status":"Skipped","runId":"<runId>","sequence":3,"reason":"cancelled"}
-{"protocolVersion":1,"type":"response","requestId":"task-1","ok":true,"data":{"status":"cancelled","error":"CANCELLED_OR_TIMEOUT","markdown":"","...":"..."}}
+{"protocolVersion":1,"type":"response","requestId":"task-1","ok":true,"data":{"status":"cancelled","error":"CANCELLED","markdown":"","...":"..."}}
 ```
 
 수정 한도를 넘는 경우 예시(마지막 줄): `{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Attention","runId":"<runId>","sequence":<n>}` 뒤에 `data.status: needs_review` 응답이 옵니다.
@@ -433,6 +437,8 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `SAVE_ERROR` | `task.run` 전용. 실행 기록 저장 실패(디스크 공간·쓰기 권한) | 요청 ID | `src/ipc/service.ts:13,17` |
 | `OPERATION_FAILED` | Runtime이 거부한 명령: Live 설정 누락, mode 불일치, 상태가 맞지 않음, 기록 저장 실패, 저장된 기록 손상 등 | 요청 ID | `src/ipc/service.ts:91`, `src/workflow/runner.ts:11-12,20-25,44-49,67-72,100`, `src/workflow/sqlite-store.ts:42` |
 | `INTERNAL_ERROR` | 그 밖의 예외 | 요청 ID | `src/ipc/service.ts:91-92` |
+
+이 표는 요청을 거부할 때(`ok: false`)의 코드입니다. 실행이 끝난 결과의 오류는 `ok: true` 응답의 `data.error`(`task.run`) 또는 `data.run.steps[].errorCode`(`run.start` 계열)에 옵니다. `task.run`의 멈춤 코드는 `CANCELLED`(사용자 취소)·`RUN_TIMEOUT`(전체 제한 시간)이고, KAN-42 전 기록에는 `CANCELLED_OR_TIMEOUT`이 있을 수 있습니다([3.9](#39-taskrun-kan-28)).
 
 `requestId` 소비 규칙(`src/ipc/service.ts:33-39`): `INVALID_JSON`·`INVALID_REQUEST`로 거부된 ID는 기록되지 않아 다시 쓸 수 있습니다. 검사를 통과한 ID는 그 뒤 `BUSY`·`NOT_RUNNING`·`RUN_NOT_FOUND` 등으로 실패해도 다시 쓸 수 없습니다. 재시도할 때는 새 ID를 씁니다.
 

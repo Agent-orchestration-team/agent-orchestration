@@ -75,6 +75,18 @@ describe("run replies", () => {
     expect(JSON.stringify(error)).not.toContain("private value");
     expect(validateRun({ status: "failed", error: "RUNTIME_TIMEOUT" }, taskId, "demo").message).toContain("제한 시간");
   });
+  it("tells the person's cancellation from the run time limit (KAN-42)", () => {
+    const stopped = { ...completed, status: "cancelled", markdown: "", artifacts: [] };
+    const cancelled = validateRun({ ...stopped, error: "CANCELLED" }, taskId, "demo");
+    expect(cancelled).toMatchObject({ kind: "failed" });
+    expect(cancelled.message).toContain("취소됨");
+    expect(cancelled.message).not.toContain("제한 시간");
+    const timedOut = validateRun({ ...stopped, error: "RUN_TIMEOUT" }, taskId, "demo");
+    expect(timedOut.message).toBe("실행 제한 시간이 지났습니다. 실행 기록을 확인하세요.");
+    // Records saved before KAN-42 keep the time-limit message they always had.
+    expect(validateRun({ ...stopped, error: "CANCELLED_OR_TIMEOUT" }, taskId, "demo").message).toBe(timedOut.message);
+    expect(runErrorMessage("CANCELLED")).toBe("취소됨: 실행을 멈췄습니다. 실행 기록을 확인하세요.");
+  });
   it("accepts legacy replies without artifact metadata", () => {
     const { artifacts, ...legacy } = completed;
     expect(artifacts).toHaveLength(1);

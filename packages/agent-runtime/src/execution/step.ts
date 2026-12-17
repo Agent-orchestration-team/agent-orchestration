@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { stepResponseSchema } from './schema.js';
-import { modelFailure, parseModelJson } from './errors.js';
+import { modelFailure, parseModelJson, stopFailure } from './errors.js';
 import type { WorkflowNode } from '../generator/schema.js';
 
 /** Calls the model with one prompt. */
@@ -100,7 +100,7 @@ export async function runStep(request: StepRequest, call: StepCall): Promise<Ste
   } catch (e) {
     if (e instanceof HookError) throw e.cause;
     // A stopped step reports the cancellation itself, never a connection error, and is never retried (KAN-32 review).
-    if (signal.aborted) return { ok: false, code: 'CANCELLED_OR_TIMEOUT', message: '취소 또는 전체 실행 제한 시간 초과로 중단했습니다.', phase, fields: [], cause: e, retryable: false };
+    if (signal.aborted) return { ok: false, ...stopFailure(signal), phase, fields: [], cause: e, retryable: false };
     const failure = failureOf(e, phase);
     return { ok: false, ...failure, phase, cause: e, retryable: phase === 'model_call' && isRetryable(failure.code) };
   }

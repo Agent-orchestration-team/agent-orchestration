@@ -261,9 +261,9 @@
 - `Failed`와 `Attention`은 지금 둘 다 경고 삼각형이다(`components/ui.tsx:44`). `Failed`는 × 아이콘으로 바꿔 구분한다(새 색은 만들지 않음).
 - `Skipped` 카드의 요약 자리에 원인 한 줄을 적어 직접 실패와 구분한다(FR-ERR-01, D2 확정). 원인은 두 가지다:
   - 앞 단계 실패: 「앞 단계 ‘○○’이(가) 실패해서 실행하지 않았습니다.」
-  - 취소 또는 전체 제한 시간 초과: 「실행이 멈춰서 실행하지 않았습니다.」 Runtime이 사용자 취소와 제한 시간 초과를 같은 값으로 보내므로 둘을 가르지 않는다.
+  - 취소 또는 전체 제한 시간 초과: 「실행이 멈춰서 실행하지 않았습니다.」 단계 이벤트는 사용자 취소와 제한 시간 초과를 가르지 않으므로(둘 다 멈춘 단계 `Cancelled`, 뒤 단계 `Skipped` + `reason: "cancelled"`, `src/execution/run.ts:103,122-126`) 둘을 가르지 않는다.
   - 구분 근거: `Skipped` 이벤트에는 원인 값이 없다(`stepId`·`status`·`runId`만, `src/execution/run.ts:14`). Runtime은 실행이 멈추면 멈춘 단계 하나에 `Failed` 또는 `Cancelled`를 보낸 뒤 그 뒤 단계들에 `Skipped`를 보낸다(`src/execution/run.ts:177-183`). 그래서 화면은 같은 실행(`runId`)에서 멈춘 단계가 `Failed`면 첫 문구(‘○○’은 그 단계 이름), `Cancelled`면 둘째 문구를 쓴다.
-- `Cancelled`는 기획 화면 상태 6개에 없지만 따로 「취소됨」 배지로 보이며 실패·건너뜀과 묶지 않는다(계약 열린 문제 1, D3 확정). Runtime은 사용자 취소와 전체 제한 시간 초과를 같은 값으로 보낸다(`src/execution/run.ts:158-163`의 `CANCELLED_OR_TIMEOUT`). 그래서 문구는 「취소됨」 하나로 하고, 원인은 실행 결과의 오류 줄(지금 `runErrorMessage`, `domain/run.ts:41-49`)이 보인다.
+- `Cancelled`는 기획 화면 상태 6개에 없지만 따로 「취소됨」 배지로 보이며 실패·건너뜀과 묶지 않는다(계약 열린 문제 1, D3 확정). 단계 이벤트는 사용자 취소와 전체 제한 시간 초과를 같은 `Cancelled`로 보낸다(시간 초과도 실행 상태가 `cancelled`라 멈춘 단계에 `Cancelled`가 간다, `src/execution/run.ts:103,122-125`). 그래서 문구는 「취소됨」 하나로 하고, 원인은 실행 결과의 오류 줄(`runErrorMessage`, `domain/run.ts:41-51`)이 보인다. 실행 결과의 오류 코드는 KAN-42부터 사용자 취소 `CANCELLED`, 시간 초과 `RUN_TIMEOUT`으로 나뉘어(`src/execution/run.ts:106`, `src/execution/errors.ts:22`) 오류 줄이 다른 문구를 보인다(KAN-42 전 기록의 `CANCELLED_OR_TIMEOUT`은 시간 초과 문구).
 - Input·Output 카드는 이벤트가 없다(`src/execution/run.ts:11`). Input은 「완료」, Output은 실행이 완료로 끝나면 「완료」, 그 전에는 「대기」. 지금 기록 계산(`features/Run.tsx:31-32`)과 같다.
 - 지금 배지 문구와 달라지는 것: 단계 상태로 쓸 때 `pending` 「미실행」 → 「대기」, `needs_review` 「검토 필요」 → 「확인 필요」. 실행 단위 상태 문구(Runs 목록의 「검토 필요」 등)는 그대로 둔다.
 

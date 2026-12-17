@@ -15,6 +15,15 @@ export function modelFailure(error: unknown): { code: string; message: string } 
   if (error.message.includes('.env') || error.message.includes('FACTCHAT_BASE_URL') || error.message.includes('AI_BACKEND')) return { code: 'MODEL_CONFIG_ERROR', message: '.env의 공급자·키·모델·Gateway 주소 설정을 확인하세요.' };
   return { code: 'MODEL_CONNECTION_ERROR', message: '네트워크 또는 공급자 응답 형식을 확인하세요.' };
 }
+/**
+ * Why a run stopped (KAN-42). The run's time limit aborts with a TimeoutError reason (AbortSignal.timeout, also through
+ * AbortSignal.any); anything else is the person's cancellation. Records before KAN-42 hold CANCELLED_OR_TIMEOUT for both.
+ */
+export function stopFailure(signal: AbortSignal): { code: 'CANCELLED' | 'RUN_TIMEOUT'; message: string } {
+  return (signal.reason as { name?: unknown } | undefined)?.name === 'TimeoutError'
+    ? { code: 'RUN_TIMEOUT', message: '전체 실행 제한 시간이 지나 중단했습니다.' }
+    : { code: 'CANCELLED', message: '사용자가 실행을 취소했습니다.' };
+}
 export function parseModelJson(raw: string): unknown {
   const trimmed = raw.trim();
   // Accept exactly one wrapping JSON fence; never extract arbitrary braces from prose.
