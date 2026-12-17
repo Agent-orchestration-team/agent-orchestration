@@ -15,7 +15,7 @@ node --env-file-if-exists=.env --import tsx src/ipc/sidecar.ts
 준비 완료 메시지:
 
 ```json
-{"protocolVersion":1,"type":"ready","methods":["run.start","run.get","run.list","run.resume","run.rerun","run.approve","run.cancel"]}
+{"protocolVersion":1,"type":"ready","methods":["run.start","run.get","run.list","run.resume","run.rerun","run.approve","run.cancel","task.run"]}
 ```
 
 ## 요청
@@ -112,6 +112,16 @@ run.start의 workflow.steps 항목에 선택 필드 timeoutMs를 지정할 수 �
 
 run.resume은 동일 Snapshot과 제한 시간으로 미완료 단계부터 새 실행을 만듭니다. 정의 파일 변경으로 기존 실행의 timeoutMs를 바꾸지 않습니다. 설정을 바꾸려면 새 run.start를 보내세요. 이미 완료된 단계는 보존하며 재개 시 실패 단계의 errorCode/trace는 초기화합니다. 자동 재시도는 없습니다. 기존 기록은 계속 읽지만 0.13.0 기록을 이전 런타임으로 읽는 것은 지원하지 않습니다.
 
+## 앱 계획 실행 task.run (KAN-28 추가)
+
+앱(데스크톱)에서 만든 계획을 이 통로로 실행합니다. params는 앱의 `agent_task` 실행 요청과 같은 `{taskId, inputs}`이고, 실행 모드는 저장된 계획의 `session.json`을 따릅니다. 실행 엔진은 앱 경로의 `executeDraft`, 저장은 `AGENT_DESKTOP_TASKS_DIR`(없으면 `.local/desktop-tasks`) 아래 `desktop-tasks` 구조 그대로이며, 응답 data는 `agent_task` 실행 응답과 같은 필드입니다. 실행 메서드이므로 BUSY·run.cancel 규칙을 그대로 따릅니다.
+
+```json
+{"protocolVersion":1,"requestId":"task-1","method":"task.run","params":{"taskId":"실제 UUID로 교체","inputs":{}}}
+```
+
+이벤트의 stepId는 계획의 work_step 노드 ID입니다. 요청·응답·이벤트 순서와 오류 처리의 전체 규격은 `docs/architecture/runtime-sidecar-contract.md`(Runtime Sidecar 계약)에 있습니다.
+
 ## 이벤트와 응답
 
 진행 이벤트는 실행 요청 ID로 연결합니다. runId는 최종 응답에서 받습니다.
@@ -132,7 +142,7 @@ run.resume은 동일 Snapshot과 제한 시간으로 미완료 단계부터 새 
 
 ## 프레이밍·중복·종료
 
-- 입력 한 행은 LF 제외 최대 65,536바이트입니다. CRLF도 허용하며 CR은 크기에 포함됩니다. 빈 행은 무시합니다. EOF 직전 개행 없는 마지막 행도 처리합니다.
+- 입력 한 행은 LF 제외 최대 1,000,000바이트입니다(KAN-28 전에는 65,536바이트). CRLF도 허용하며 CR은 크기에 포함됩니다. 빈 행은 무시합니다. EOF 직전 개행 없는 마지막 행도 처리합니다.
 - 초과 행이나 잘못된 UTF-8은 거부한 뒤 다음 행을 처리합니다. 한글·이모지가 청크 사이에서 나뉘어도 복원합니다.
 - 검증을 통과한 requestId는 명령 실패 여부와 무관하게 해당 프로세스 안에서 재사용할 수 없습니다. 재시도하려면 새 ID를 사용합니다. 최대 1,000개의 유효 요청 후 SESSION_LIMIT을 반환합니다.
 - 중복 방지는 프로세스 메모리 범위입니다. 재시작 후 중복 방지, 정확히 한 번 실행, 자동 재전송은 구현하지 않았습니다. 연결이 끊겼다면 먼저 실행 기록을 조회하고 새 실행 여부를 판단해야 합니다.

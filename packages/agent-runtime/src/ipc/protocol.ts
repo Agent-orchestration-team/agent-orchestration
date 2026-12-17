@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { WorkflowSchema } from '../workflow/schema.js';
 export const RequestId = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 const Base = { protocolVersion: z.literal(1), requestId: RequestId };
-export const METHODS = ['run.start', 'run.get', 'run.list', 'run.resume', 'run.rerun', 'run.approve', 'run.cancel'];
+export const METHODS = ['run.start', 'run.get', 'run.list', 'run.resume', 'run.rerun', 'run.approve', 'run.cancel', 'task.run'];
 export const RequestSchema = z.discriminatedUnion('method', [
   z.object({ ...Base, method: z.literal('run.cancel'), params: z.object({ targetRequestId: RequestId }).strict() }).strict(),
   z.object({ ...Base, method: z.literal('run.approve'), params: z.object({
@@ -19,6 +19,10 @@ export const RequestSchema = z.discriminatedUnion('method', [
   }).strict() }).strict(),
   z.object({ ...Base, method: z.literal('run.rerun'), params: z.object({
     runId: z.uuid(), mode: z.enum(['demo', 'live']), stepId: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
+  }).strict() }).strict(),
+  // App plan run (KAN-28): the same params as the desktop `agent_task` run request; mode comes from the saved plan.
+  z.object({ ...Base, method: z.literal('task.run'), params: z.object({
+    taskId: z.uuid(), inputs: z.record(z.string().max(100), z.string().max(20000)),
   }).strict() }).strict(),
 ]);
 export type Request = z.infer<typeof RequestSchema>;
