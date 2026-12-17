@@ -3,7 +3,9 @@ import { WorkflowSchema } from '../workflow/schema.js';
 export const RequestId = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 const Base = { protocolVersion: z.literal(1), requestId: RequestId };
 export const METHODS = ['run.start', 'run.get', 'run.list', 'run.resume', 'run.rerun', 'run.approve', 'run.cancel', 'task.run', 'task.resume', 'task.resumePlan'];
-const TaskResumeParams = { taskId: z.uuid(), runId: z.uuid(), recoverInterrupted: z.boolean().default(false) };
+const TaskResumeParams = { taskId: z.uuid(), runId: z.uuid(), recoverInterrupted: z.boolean().default(false),
+  // KAN-47: plan node IDs to run again with everything after them.
+  from: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/)).min(1).max(200).optional() };
 export const RequestSchema = z.discriminatedUnion('method', [
   z.object({ ...Base, method: z.literal('run.cancel'), params: z.object({ targetRequestId: RequestId }).strict() }).strict(),
   z.object({ ...Base, method: z.literal('run.approve'), params: z.object({
@@ -25,8 +27,8 @@ export const RequestSchema = z.discriminatedUnion('method', [
   z.object({ ...Base, method: z.literal('task.run'), params: z.object({
     taskId: z.uuid(), inputs: z.record(z.string().max(100), z.string().max(20000)),
   }).strict() }).strict(),
-  // Resume a stopped app run as a new run (KAN-46), and preview it without a model call. from and exclude
-  // (KAN-47·49) are not accepted yet: unknown params are INVALID_REQUEST.
+  // Resume a stopped app run as a new run (KAN-46), or run it again from chosen steps (from, KAN-47), and preview it
+  // without a model call. exclude (KAN-49) is not accepted yet: unknown params are INVALID_REQUEST.
   z.object({ ...Base, method: z.literal('task.resume'), params: z.object(TaskResumeParams).strict() }).strict(),
   z.object({ ...Base, method: z.literal('task.resumePlan'), params: z.object(TaskResumeParams).strict() }).strict(),
 ]);

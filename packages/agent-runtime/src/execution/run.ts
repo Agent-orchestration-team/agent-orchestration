@@ -28,8 +28,8 @@ export interface ExecutionRecord {
   revised_from?: string;
   user_feedback?: string;
   resumed_from?: string;
-  /** How a resumed run was made (KAN-46): a plain resume; recovered_interrupted when the original was left running. */
-  resume?: { kind: 'resume'; recovered_interrupted?: true };
+  /** How a resumed run was made: a plain resume (KAN-46) or from_step with the chosen nodes (KAN-47); recovered_interrupted when the original was left running. */
+  resume?: { kind: 'resume' | 'from_step'; from?: string[]; recovered_interrupted?: true };
   reused_steps?: number;
   snapshot?: { version: 1; generation: unknown; inputs: Record<string, string>; max_revisions: number };
   revisions: number;
