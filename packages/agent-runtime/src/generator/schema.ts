@@ -21,6 +21,9 @@ const task = z.object({
   }).strict()).max(40).default([]),
   required_tools: z.array(id).max(20), missing_capabilities: strings,
   requirement_refs: strings,
+  // KAN-48: the step may run with only the branch results that were obtained (a fan-in step, after the user chooses).
+  // Legacy records omit it and read as false. Only a mark: execution does not use it yet (KAN-49).
+  partial_input: z.boolean().default(false),
 }).strict();
 export const DraftResponseSchema = z.object({
   schema_version: z.literal('0.1'), status: z.enum(['needs_clarification', 'draft']),
@@ -62,7 +65,7 @@ export type GeneratorRequest = z.infer<typeof GeneratorRequestSchema>;
 export function responseJsonSchema(): Record<string, unknown> {
   const schema = z.toJSONSchema(DraftResponseSchema) as Record<string, unknown>;
   delete schema.$schema;
-  // Legacy records may omit prerequisites; wire responses must explicitly include it.
+  // Legacy records may omit prerequisites and partial_input; wire responses must explicitly include them.
   function stripDefaults(value: unknown): void {
     if (!value || typeof value !== 'object') return;
     if (!Array.isArray(value)) delete (value as Record<string, unknown>).default;

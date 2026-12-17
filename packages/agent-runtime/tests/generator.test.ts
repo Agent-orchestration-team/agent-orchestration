@@ -48,6 +48,8 @@ test('실패 기록의 마지막 edge로 유일한 Output 입력 선언을 복�
   assert.deepEqual(record.attempts[0]!.normalization?.original_errors, first.validation.errors);
   const expected = structuredClone(raw);
   node(expected,'output').input_ports = [structuredClone(node(expected,'final_review').output_ports[0]!)];
+  // The recorded response predates task.partial_input (KAN-48): it reads as false.
+  for (const n of expected.workflow!.nodes) if (n.task) n.task.partial_input = false;
   assert.deepEqual(record.response, expected);
   assert.ok(validateDraft(record.response, fixtureRequest).validation.passed);
   const valid = await generateWorkflow(fixtureRequest, sequence([expected]), {maxRepairs:0});
@@ -223,6 +225,35 @@ test('순차 계획은 그대로 통과하고 끝 작업은 검토 직전 작업
   assert.deepEqual(codes(draft()), []);
   // 직전 작업(write) 결과를 선택 입력으로만 받으면 지금처럼 REVIEW_RESULT_MISSING
   blocked(d => { node(d, 'review').input_ports.find(p => p.name === 'data')!.required = false; }, 'REVIEW_RESULT_MISSING');
+});
+test('일부 입력 허용(partial_input)은 앞 작업 단계가 둘 이상인 단계에만 둔다: 합류 작성·끝 갈래 둘을 받는 검토는 허용', () => {
+  const fanIn = parallelDraft(); node(fanIn, 'write').task!.partial_input = true;
+  assert.deepEqual(codes(fanIn), []);
+  const review = twoEndBranches(); node(review, 'review').task!.partial_input = true;
+  assert.deepEqual(codes(review), []);
+  // The review's direct link to the Input is not a work step: with one writer before it, it cannot take the mark.
+  const single = parallelDraft(); node(single, 'review').task!.partial_input = true;
+  assert.deepEqual(codes(single), ['PARTIAL_INPUT_NOT_FAN_IN']);
+  assert.equal(validateDraft(single, input()).validation.errors[0]!.node_id, 'review');
+});
+test('순차 계획의 최종 검토와 앞 작업이 하나인 작업에는 일부 입력 허용을 둘 수 없다', () => {
+  blocked(d => { node(d, 'review').task!.partial_input = true; }, 'PARTIAL_INPUT_NOT_FAN_IN');
+  blocked(d => { node(d, 'summarize').task!.partial_input = true; }, 'PARTIAL_INPUT_NOT_FAN_IN');
+  blocked(d => { node(d, 'compare').task!.partial_input = true; }, 'PARTIAL_INPUT_NOT_FAN_IN');
+});
+test('일부 입력 허용 표시가 없는 옛 계획은 그대로 통과하고 false로 읽힌다', () => {
+  for (const make of [draft, parallelDraft, twoEndBranches]) {
+    const old = JSON.parse(JSON.stringify(make()));
+    for (const n of old.workflow.nodes) if (n.task) delete n.task.partial_input;
+    assert.ok(!JSON.stringify(old).includes('partial_input'));
+    const checked = validateDraft(old, input());
+    assert.equal(checked.validation.passed, true);
+    assert.ok(checked.response!.workflow!.nodes.filter(n => n.task).every(n => n.task!.partial_input === false));
+  }
+  // The demo plan states it explicitly, and a non-boolean value is a schema error.
+  assert.ok(draft().workflow!.nodes.filter(n => n.task).every(n => n.task!.partial_input === false));
+  const wrong = parallelDraft(); (node(wrong, 'write').task as Record<string, unknown>).partial_input = 'yes';
+  assert.deepEqual(codes(wrong), ['SCHEMA_INVALID']);
 });
 test('검토에 닿지 않는 갈래·고립 작업 차단', () => {
   // recommend 갈래의 결과를 아무도 받지 않음: compare만 write로 간다.

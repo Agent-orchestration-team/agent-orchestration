@@ -34,7 +34,7 @@ export async function reviseExecution(value: unknown, feedbackValue: unknown, ca
   const sources = [port('original_inputs','이전 실행의 원본 입력 묶음'), port('previous_draft','이전 작성 결과'), port('review_feedback','이전 검토의 미해결 사항')];
   const task = (kind: 'work' | 'final_review', instructions: string) => ({ kind, purpose: kind === 'work' ? '사용자 지시와 검토 의견에 따라 산출물 수정' : '수정본의 요구사항과 원본 근거 검토', instructions,
     completion_criteria: ['기존 요구사항과 사용자 수정 지시를 검토하고 미해결 사항을 명시한다.'],
-    rationale: { kind: 'model_proposal' as const, reference_id: null, location: null, reason: '사용자가 요청한 수정과 재검토를 위한 절차' }, prerequisites: [], required_tools: [], missing_capabilities: [], requirement_refs: requirements });
+    rationale: { kind: 'model_proposal' as const, reference_id: null, location: null, reason: '사용자가 요청한 수정과 재검토를 위한 절차' }, prerequisites: [], required_tools: [], missing_capabilities: [], requirement_refs: requirements, partial_input: false });
   const nodes: WorkflowNode[] = [
     { id: 'input', type: 'input', name: '이전 자료와 초안', input_ports: [], output_ports: sources, task: null },
     { id: 'rewrite', type: 'work_step', name: '사용자 지시에 따른 수정', input_ports: sources, output_ports: [port('draft','수정된 전체 산출물')], task: task('work', `원본 입력과 이전 초안, 검토 의견을 대조해 전체 수정본을 작성한다. 원본에 없는 사실은 만들지 않는다. ${requirement}. 기존 요구사항과 충돌하거나 자료 부족으로 해결할 수 없는 사항은 숨기지 말고 명시한다. 수정 계획만 반환하지 않는다.`) },
