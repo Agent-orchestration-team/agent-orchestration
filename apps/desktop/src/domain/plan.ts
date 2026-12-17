@@ -34,6 +34,7 @@ export function validationFailureMessage(codes: unknown) {
     NOT_REVIEWED: "최종 검토로 이어지지 않는 단계",
     REVIEW_NOT_LAST: "최종 검토 뒤의 연결(출력으로만 이어져야 함)",
     REVIEW_RESULT_MISSING: "최종 검토가 받지 않은 작업 결과",
+    PARTIAL_INPUT_NOT_FAN_IN: "일부 입력 허용 표시(앞 작업이 둘 이상인 단계에만 가능)",
     SCHEMA_INVALID: "응답 자료 구조",
     INTENT_CHANGED_DURING_REPAIR: "보정 중 요청 조건 변경",
   };

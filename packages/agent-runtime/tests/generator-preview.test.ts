@@ -24,6 +24,18 @@ test('순차 계획은 묶음마다 한 단계이고 차례 실행으로 안내'
  const p=previewGeneration(saved());
  assert.match(p.markdown,/차례로 실행됩니다/);assert.doesNotMatch(p.markdown,/동시에 실행될/);
 });
+test('일부 입력 허용 단계는 표의 역할과 단계 설명에 표시하고, 표시가 없는 옛 계획은 전과 같다',()=>{
+ const a=saved();a.response.workflow!.edges.find(e=>e.target_node==='recommend'&&e.target_port==='data')!.source_node='summarize';
+ a.response.workflow!.nodes.find(n=>n.id==='write')!.task!.partial_input=true;
+ const p=previewGeneration(a);
+ assert.match(p.markdown,/\| 5 \| 4 \| 보고서 작성 \| 작업 · 일부 입력 허용 \| 1번, 3번, 4번 \|/);
+ assert.equal(p.markdown.match(/일부 입력 허용:/g)?.length,1);
+ assert.match(p.markdown,/지금은 앞 단계가 모두 끝나야 실행됩니다/);
+ const old=JSON.parse(JSON.stringify(saved()));
+ for(const n of old.response.workflow.nodes)if(n.task)delete n.task.partial_input;
+ assert.equal(previewGeneration(old).markdown,previewGeneration(saved()).markdown);
+ assert.doesNotMatch(previewGeneration(old).markdown,/일부 입력 허용/);
+});
 test('질문 상태는 작업 순서를 만들지 않고 질문을 전달',()=>{
  const a=saved();a.outcome='needs_clarification';a.response.status='needs_clarification';a.response.workflow=null;a.response.questions=['어떤 보고서가 필요한가요?'];
  const p=previewGeneration(a);assert.deepEqual(p.node_order,[]);assert.equal(p.readiness,null);assert.match(p.markdown,/어떤 보고서/);

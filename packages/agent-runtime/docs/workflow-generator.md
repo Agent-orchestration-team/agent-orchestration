@@ -85,7 +85,8 @@ npm.cmd run generate -- --resume ".local/generations/앞서_출력된_ID/record.
 | Port | `name`, `type`, `description`, `required`, `fields` |
 | 내부 필드 | object는 평탄한 객체, table은 행 구조. 필드는 `name`, `type(text/number/boolean)`, `required` |
 | 출력 required | 해당 출력이 항상 제공됨을 선언. 필수 입력에 선택적 출력을 연결할 수 없음 |
-| task | `kind`, `purpose`, `instructions`, `completion_criteria`, `rationale`, `required_tools`, `missing_capabilities`, `requirement_refs` |
+| task | `kind`, `purpose`, `instructions`, `completion_criteria`, `rationale`, `prerequisites`, `required_tools`, `missing_capabilities`, `requirement_refs`, `partial_input` |
+| task.partial_input | 일부 입력 허용 표시(KAN-48). 앞 갈래 일부가 실패해도 확보된 결과만으로 의미 있는 단계면 `true`, 기본 `false`. 앞 작업 단계가 둘 이상인 단계(최종 검토 포함)에만 둘 수 있고, 어긋나면 `PARTIAL_INPUT_NOT_FAN_IN`. 표시가 없는 옛 계획은 `false`로 읽는다. 실행은 아직 이 표시를 쓰지 않는다(KAN-49) |
 | task.kind | `work` 또는 `final_review`. Input/Output의 task는 null |
 | 설계 근거 | `kind`, `reference_id`, `location`, `reason`. 모델 제안은 ID·위치 null |
 | 조건 추적 | `requirement_refs`에서 intent.requirements 원문 참조. 실제 작업과 최종 검토에 모든 조건 연결 |

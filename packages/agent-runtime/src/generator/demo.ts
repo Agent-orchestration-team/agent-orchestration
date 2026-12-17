@@ -15,7 +15,7 @@ export function sampleDraft(request: GeneratorRequest = DEMO_REQUEST): DraftResp
     output_ports: [port('result', `${name}의 예상 결과`)],
     task: { kind, purpose, instructions, completion_criteria: [completion],
       rationale: { kind: 'model_proposal', reference_id: null, location: null, reason: `${purpose}에 필요한 절차로 제안한다.` },
-      prerequisites: [], required_tools: [], missing_capabilities: [], requirement_refs: [...request.confirmed_requirements] },
+      prerequisites: [], required_tools: [], missing_capabilities: [], requirement_refs: [...request.confirmed_requirements], partial_input: false },
   });
   const nodes: WorkflowNode[] = [
     { id: 'input', type: 'input', name: '기획안과 조건 입력', input_ports: [], output_ports: [port('proposals', '실행 전 기획안 3개에서 확보할 텍스트. 자료 확보 전에는 실행 불가.'), port('requirements', '사용자 확정 조건')], task: null },
