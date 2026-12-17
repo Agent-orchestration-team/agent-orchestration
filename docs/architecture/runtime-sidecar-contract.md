@@ -274,7 +274,8 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `node_runs[].node_id` · `status` | 노드 ID와 상태: `pending` · `queued` · `running` · `completed` · `attention` · `failed` · `blocked` · `cancelled` · `skipped` |
 | `node_runs[].blocked_by` | `blocked`일 때 원인이 된 실패 노드 ID들(직접 선행이 아니라 실제로 실패한 조상, 실패한 순서). KAN-40부터 |
 | `node_runs[].started_at` · `completed_at` | 첫 시도 시작, 마지막 끝 시각 |
-| `node_runs[].attempts[]` | 시도마다 하나: `sequence`(1부터, 실패한 시도까지 셈), `cause`(`initial` · `revision`(자동 수정으로 다시) · `retry`(429·5xx 뒤 다시, KAN-40부터)), `status`(`running` · `completed` · `failed` · `cancelled`), `started_at` · `completed_at`, 실패 시 `error: {code, phase}`, 완료 시 `step_index`(`steps`에서의 위치) |
+| `node_runs[].reused_from` | 이어한 실행에서 그 노드가 원래 기록의 결과를 재사용했을 때 출처 `{run_id, step_index}`: 원래 실행 ID와, 원래 기록 `steps`에서 마지막으로 재사용한 결과의 위치. 재사용하지 않은 노드에는 없음. KAN-45부터 |
+| `node_runs[].attempts[]` | 시도마다 하나: `sequence`(1부터, 실패한 시도까지 셈), `cause`(`initial` · `revision`(자동 수정으로 다시) · `retry`(429·5xx 뒤 다시, KAN-40부터) · `reused`(이어한 실행이 원래 기록의 완료 결과를 모델 호출 없이 씀, KAN-45부터)), `status`(`running` · `completed` · `failed` · `cancelled`), `started_at` · `completed_at`, 실패 시 `error: {code, phase}`, 완료 시 `step_index`(`steps`에서의 위치) |
 
 - 기존 필드는 뜻이 그대로입니다.
   - `steps`는 **완료된 시도만** 완료 순서대로 담고, 단계 출력은 여기에만 있습니다. 실패한 시도는 `steps`에 없고 `attempts`에만 남습니다.
@@ -287,7 +288,12 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 - 준비 검사에서 막혔거나 `checkOnly`로 검사만 한 기록에는 새 필드가 없습니다.
 - 옛 기록(새 필드 없음)은 Runtime이 읽을 때 `steps`·`status`·`diagnostic`에서 `node_runs`를 만들어 냅니다(`nodeRunsOf`). 파일은 다시 쓰지 않습니다.
 - Rust `workspace_query`는 모르는 필드를 무시하므로 지금처럼 읽습니다(`apps/desktop/src-tauri/src/workspace/mod.rs`의 `Run`·`Step` 구조체). 화면에 `node_runs`를 내리려면 Rust 쪽 작업이 필요합니다(dev-desktop, KAN-25).
-- 병렬 기록의 이어하기와 확보된 결과로 계속하기는 아직 없습니다(2027-01).
+- 이어한 실행(KAN-45부터, 지금은 실행 CLI `--resume`):
+  - 원래 기록을 고치지 않고 새 실행 기록을 만듭니다. `resumed_from`은 원래 실행 ID, `reused_steps`는 재사용한 완료 시도 수입니다(뜻 그대로).
+  - 저장된 결과는 노드 ID로 찾아 재사용합니다(그 노드의 n번째 호출에 n번째 완료 결과). 그래서 완료 순서가 계획 순서와 다른 병렬 기록도 이어집니다. 재사용한 결과도 새 기록의 `steps`에 들어가고, 재사용 시도(`cause: reused`)의 `step_index`와 이어집니다.
+  - `attempts[].sequence`는 원래 기록에 이어서 셉니다. 재사용 시도는 원래 시도의 번호를 그대로 쓰고, 다시 돈 시도는 원래 기록에서 그 노드의 마지막 번호 다음부터 셉니다. 원래 기록에 `node_runs`가 없으면 `nodeRunsOf`로 만든 번호를 씁니다.
+  - 이어하기를 거부하는 경우(`ResumeError`, 새 모델 호출 전): 저장된 `steps`가 완료 순서로 읽히지 않을 때(노드별 `attempt`가 1, 2, …가 아니거나, 어떤 단계가 자기가 읽는 작업 단계의 완료보다 앞에 있음), 저장된 결과가 계획에서 쓰이지 않거나 출력 검사를 통과하지 못할 때.
+- 확보된 결과로 계속하기와 앱(`task.run`)에서의 이어하기는 아직 없습니다(KAN-46 뒤, KAN-44 이어하기·재시도 설계).
 
 ## 4. 단계 상태 이벤트 (`step.status`)
 

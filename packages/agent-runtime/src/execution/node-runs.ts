@@ -4,10 +4,17 @@
  */
 export type NodeRunStatus = 'pending' | 'queued' | 'running' | 'completed' | 'attention' | 'failed' | 'blocked' | 'cancelled' | 'skipped';
 export interface Attempt {
-  /** 1-based, counting every attempt of the node including failed ones. `step_index` links completed attempts to `steps`. */
+  /**
+   * 1-based, counting every attempt of the node including failed ones. `step_index` links completed attempts to `steps`.
+   * In a resumed run (KAN-45) the count continues from the original record: a reused attempt keeps its original number
+   * and attempts run again are numbered after the original record's last attempt of the node.
+   */
   sequence: number;
-  /** initial: first run; revision: re-run by an automatic revision; retry: again after a retryable API failure. */
-  cause: 'initial' | 'revision' | 'retry';
+  /**
+   * initial: first run; revision: re-run by an automatic revision; retry: again after a retryable API failure;
+   * reused: a resumed run took this completed result from the original record without a model call (KAN-45).
+   */
+  cause: 'initial' | 'revision' | 'retry' | 'reused';
   status: 'running' | 'completed' | 'failed' | 'cancelled';
   started_at: string;
   completed_at: string | null;
@@ -21,6 +28,8 @@ export interface NodeRun {
   status: NodeRunStatus;
   /** For blocked nodes: the failed ancestors that blocked them, in the order they failed. */
   blocked_by?: string[];
+  /** In a resumed run: where the node's latest reused result came from (the original run and its `steps` position, KAN-45). */
+  reused_from?: { run_id: string; step_index: number };
   started_at: string | null;
   completed_at: string | null;
   attempts: Attempt[];
