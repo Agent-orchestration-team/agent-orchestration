@@ -98,4 +98,10 @@ prompt 방식의 응답 처리: 계획 생성은 원래 응답을 실패로 끝�
 
 `tests/structured-output.test.ts`(16개): 방식별 요청 형식(strict·relaxed·prompt), 연결별 지원 표와 미지원 차단, `relaxedSchema`(키워드 제거, `minItems` 1, 포트 이름 유지, 원본 불변), relaxed 실행·계획 스키마의 Anthropic 거절 키워드 부재와 명시 한도, 이름 검사, JSON 구문 오류·형식 위반 구분과 원문 미노출, prompt 응답 해석(코드 블록·설명 문장·닫힌 뒤 반복 키·문자열 안 코드 예시·실패 시 원문), 실행 단계 정의(선택 포트·verdict·뺀 제약의 로컬 검사), 계획 생성 정의, 모의 HTTP 요청 본문(Gateway OpenAI·Gemini strict, Gateway Claude 실행 relaxed·계획 prompt, OpenAI 본사 strict), 본사 Gemini 호출 전 차단과 일반 요청 유지, 실행 기록의 오류 코드와 phase, `runStep`이 `stepOutput` 정의로 요청. 기존 `tests/execution-schema.test.ts`와 `tests/factchat.test.ts`의 Claude 기대값은 relaxed·prompt로 고쳤다.
 
-변경 전후 비교: 같은 모의 요청에서 Gateway OpenAI·Gemini와 OpenAI 본사의 계획 생성·실행 단계 요청 본문은 변경 전과 바이트 단위로 같고, Gateway Claude의 두 요청만 바뀐다. Demo·수정·한도 초과 실행의 프롬프트와 요청 스키마 31건도 같다(한도 초과 진단의 입력 출처 표시만 다름, KAN-15).
+develop(f65a704)과의 비교(모의 실행, Live 호출 없음): 무작위 계획 200개(병렬 115·순차 85, 작성 단계 1~5개, 합류 단계 일부에 `partial_input` 표시)를 다섯 연결에 나눠 계획 생성부터 실행까지 두 코드에서 같은 가짜 응답으로 돌렸다. 가짜 응답에는 형식 위반·거절·빈 응답·HTTP 429/500(재시도)·출력 토큰 초과가 섞였다. 검사 12,664개에서 문제는 0건이다.
+
+- 요청 본문: Gateway OpenAI·Gemini와 OpenAI 본사의 실행 단계 요청은 develop과 같고, Gateway Claude는 develop 스키마에서 거절 키워드만 뺀 것과 같다. 본사 Gemini는 두 코드 모두 요청 전에 `STRUCTURED_OUTPUT_UNSUPPORTED`로 멈춘다. 계획 생성 요청(보정 1회 포함)도 Gateway OpenAI·Gemini와 OpenAI 본사는 develop과 같고, Gateway Claude만 스키마 필드 없이 시스템 지시에 스키마를 붙이는 prompt 방식으로 바뀐다.
+- 실행 기록: 200개 모두 프롬프트와 기록(재시도·수정 회차·`node_runs` 포함)이 develop과 같았다. 프롬프트는 이 변경이 건드리지 않는다. 별도로 계획 300개(동시 실행 1·2·4, 87개는 작업 단계 하나를 빼고 실행, KAN-49)도 프롬프트와 기록이 모두 같았다.
+- 독립 재현: 모든 호출의 입력·수정 문맥·검토 회차·목표 글자 수·요청 스키마·저장 결과와, 시도 기록(최초·재시도·수정)을 계획만 보고 따로 계산한 값과 맞췄다.
+- 검사가 실제로 잡는지: Claude 요청에 `maxLength` 남김, 최종 검토를 일반 단계 형식으로 요청하는 버그를 각각 넣으면 346·985건이 문제로 잡혔다.
+- 10개 실행은 목표 글자 수가 20,000자를 넘는 단계에서 모델이 목표를 따르다 형식 위반(`MODEL_OUTPUT_SCHEMA_INVALID`)으로 끝났다. develop도 같고, 목표 상한은 KAN-15가 고친다.
