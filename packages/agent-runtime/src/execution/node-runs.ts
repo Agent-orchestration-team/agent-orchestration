@@ -1,0 +1,72 @@
+/**
+ * Run · NodeRun · Attempt fields added to execution.json (KAN-29, design D7). The existing fields keep their meaning:
+ * `steps` still lists completed attempts only, in completion order, and stays the source of step outputs.
+ */
+export type NodeRunStatus = 'pending' | 'queued' | 'running' | 'completed' | 'attention' | 'failed' | 'blocked' | 'cancelled' | 'skipped';
+export interface Attempt {
+  /** 1-based; equals `steps[].attempt` of the same node. */
+  sequence: number;
+  cause: 'initial' | 'revision';
+  status: 'running' | 'completed' | 'failed' | 'cancelled';
+  started_at: string;
+  completed_at: string | null;
+  /** Stored error code and phase only; never provider messages or raw responses. */
+  error?: { code: string; phase: string };
+  /** Index in `steps` when completed. Outputs are kept there only. */
+  step_index?: number;
+}
+export interface NodeRun {
+  node_id: string;
+  status: NodeRunStatus;
+  /** For blocked nodes: the failed nodes that blocked them (KAN-40). */
+  blocked_by?: string[];
+  started_at: string | null;
+  completed_at: string | null;
+  attempts: Attempt[];
+}
+/** Work-step node runs of a record. Older records (without node_runs) are derived from steps; nothing is rewritten. */
+export function nodeRunsOf(record: {
+  status: string; node_runs?: NodeRun[]; steps: { node_id: string; attempt: number }[];
+  diagnostic?: { node_id: string | null } | undefined;
+  snapshot?: { generation?: unknown } | undefined;
+}): NodeRun[] {
+  if (record.node_runs) return record.node_runs;
+  const ids = workStepIds(record.snapshot?.generation) ?? [...new Set(record.steps.map(s => s.node_id))];
+  return ids.map(id => {
+    const attempts: Attempt[] = record.steps.map((s, i) => ({ s, i })).filter(({ s }) => s.node_id === id).map(({ s, i }, k) => ({
+      sequence: s.attempt, cause: k === 0 ? 'initial' : 'revision', status: 'completed', started_at: '', completed_at: null, step_index: i }));
+    let status: NodeRunStatus = attempts.length ? 'completed' : 'pending';
+    const last = record.steps.at(-1);
+    if (record.status === 'needs_review' && last?.node_id === id) status = 'attention';
+    if ((record.status === 'failed' || record.status === 'cancelled') && record.diagnostic?.node_id === id) status = record.status;
+    return { node_id: id, status, started_at: null, completed_at: null, attempts };
+  });
+}
+function workStepIds(generation: unknown): string[] | null {
+  const nodes = (generation as { response?: { workflow?: { nodes?: { id: string; type: string }[] } } } | undefined)?.response?.workflow?.nodes;
+  return Array.isArray(nodes) ? nodes.filter(n => n.type === 'work_step').map(n => n.id) : null;
+}
+
+type Graph = { nodes: { id: string; type: string; task?: { kind: string } | null }[]; edges: { source_node: string; target_node: string }[] };
+/**
+ * The writers of the final review: work steps that feed the review and no other work step.
+ * In a sequential plan this is the one work step just before the review (design 2.3).
+ */
+export function writerIds(workflow: Graph): string[] {
+  const review = workflow.nodes.find(n => n.type === 'work_step' && n.task?.kind === 'final_review');
+  if (!review) return [];
+  const work = new Set(workflow.nodes.filter(n => n.type === 'work_step' && n.id !== review.id).map(n => n.id));
+  return [...work].filter(id => workflow.edges.some(e => e.source_node === id && e.target_node === review.id)
+    && !workflow.edges.some(e => e.source_node === id && work.has(e.target_node)));
+}
+/** Writers from a saved record's snapshot, or null when the snapshot has no readable plan. */
+export function snapshotWriters(snapshot: { generation?: unknown } | undefined): string[] | null {
+  const workflow = (snapshot?.generation as { response?: { workflow?: Graph } } | undefined)?.response?.workflow;
+  return workflow && Array.isArray(workflow.nodes) && Array.isArray(workflow.edges) ? writerIds(workflow) : null;
+}
+/** The last completed step of each writer, or null when the rule does not apply (then callers keep the older rule). */
+export function writerSteps<S extends { node_id: string }>(steps: S[], writers: string[] | null): S[] | null {
+  if (!writers?.length) return null;
+  const found = writers.map(id => [...steps].reverse().find(s => s.node_id === id)).filter((s): s is S => !!s);
+  return found.length ? found : null;
+}
