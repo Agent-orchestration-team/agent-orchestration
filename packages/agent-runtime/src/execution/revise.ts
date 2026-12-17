@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { resumeExecution } from './resume.js';
 import { executeDraft, type ExecutionRecord, type StepCall } from './run.js';
 import { DraftResponseSchema, GeneratorRequestSchema, type WorkflowNode } from '../generator/schema.js';
+import { writerIds, writerSteps } from './node-runs.js';
 export class ReviewEditError extends Error {
   constructor() { super('수정하려면 스냅샷이 있는 needs_review 기록과 1~2,000자의 수정 지시가 필요합니다. 기록 형식과 입력 크기를 확인하세요.'); }
 }
@@ -22,9 +23,11 @@ export async function reviseExecution(value: unknown, feedbackValue: unknown, ca
   const snapshot = prior.snapshot!;
   const envelope = z.object({ request: GeneratorRequestSchema, response: DraftResponseSchema }).parse(snapshot.generation);
   const original = envelope.response;
-  const work = [...prior.steps].reverse().find(s => s.verdict === null);
+  // The previous draft is the last result of the review's writers (KAN-29); one writer keeps the older shape.
+  const writers = original.workflow ? writerSteps(prior.steps, writerIds(original.workflow)) : null;
+  const work = writers ?? [[...prior.steps].reverse().find(s => s.verdict === null)].filter(s => s !== undefined);
   const review = prior.steps.at(-1);
-  if (!work || !review || !original.workflow) throw new ReviewEditError();
+  if (!work.length || !review || !original.workflow) throw new ReviewEditError();
   const requirement = `사용자 수정 지시: ${feedback.data}`;
   const requirements = [...original.intent.requirements, requirement];
   const port = (name: string, description: string) => ({ name, description, type: 'text' as const, required: true, fields: [] });
@@ -42,7 +45,7 @@ export async function reviseExecution(value: unknown, feedbackValue: unknown, ca
   edges.push({source_node:'rewrite',source_port:'draft',target_node:'review',target_port:'draft'}, {source_node:'review',source_port:'result',target_node:'output',target_port:'report'});
   const response = { ...original, intent: { ...original.intent, requirements }, workflow: { name: '사용자 피드백 반영 및 재검토', nodes, edges } };
   const generation = { outcome: 'draft', request: { ...envelope.request, confirmed_requirements: [...envelope.request.confirmed_requirements, requirement] }, response };
-  const inputs = { original_inputs: JSON.stringify(snapshot.inputs), previous_draft: JSON.stringify(work.outputs), review_feedback: JSON.stringify(review.issues.length ? review.issues : review.outputs) };
+  const inputs = { original_inputs: JSON.stringify(snapshot.inputs), previous_draft: JSON.stringify(work.length === 1 ? work[0]!.outputs : Object.fromEntries(work.map(s => [s.node_id, s.outputs]))), review_feedback: JSON.stringify(review.issues.length ? review.issues : review.outputs) };
   const decorate = (r: ExecutionRecord) => { r.revised_from = parsed.data.id; r.user_feedback = feedback.data; };
   const result = await executeDraft(generation, inputs, call, signal, options, { checkpoint: async r => { decorate(r); await hooks.checkpoint?.(r); } });
   decorate(result); return result;

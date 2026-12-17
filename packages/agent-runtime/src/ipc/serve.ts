@@ -9,7 +9,7 @@ export async function serve(input: AsyncIterable<Buffer | string>, handle: (line
   let failed = false;
   try {
     for await (const frame of readFrames(input)) {
-      if ('error' in frame) send(errorResponse(null, frame.error, '요청은 UTF-8 JSON 한 줄, 최대 65,536바이트여야 합니다.'));
+      if ('error' in frame) send(errorResponse(null, frame.error, '요청은 UTF-8 JSON 한 줄, 최대 1,000,000바이트여야 합니다.'));
       else if (frame.line.trim()) {
         const task = handle(frame.line).catch(() => { failed = true; }).finally(() => pending.delete(task));
         pending.add(task);

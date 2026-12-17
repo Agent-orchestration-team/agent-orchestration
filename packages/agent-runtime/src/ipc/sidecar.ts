@@ -11,7 +11,9 @@ let store: SqliteWorkflowStore | undefined;
 try {
   store = new SqliteWorkflowStore(resolve(process.env.AGENT_RUNTIME_DB?.trim() || fileURLToPath(new URL('../../.local/agent-runtime.sqlite', import.meta.url))));
   const send = (message: Message) => { process.stdout.write(JSON.stringify(message) + '\n'); };
-  const handle = createService(store, send);
+  // The desktop app passes its OS app data folder, as for desktop-cli; alone it keeps the package-local default.
+  const tasksRoot = process.env.AGENT_DESKTOP_TASKS_DIR?.trim();
+  const handle = createService(store, send, {}, tasksRoot ? { root: tasksRoot } : {});
   send({ protocolVersion: 1, type: 'ready', methods: METHODS });
   await serve(process.stdin, handle, send, async () => {
     if (process.stdout.writableNeedDrain) await new Promise<void>(resolve => process.stdout.once('drain', resolve));

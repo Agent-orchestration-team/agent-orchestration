@@ -15,7 +15,7 @@ node --env-file-if-exists=.env --import tsx src/ipc/sidecar.ts
 준비 완료 메시지:
 
 ```json
-{"protocolVersion":1,"type":"ready","methods":["run.start","run.get","run.list","run.resume","run.rerun","run.approve","run.cancel"]}
+{"protocolVersion":1,"type":"ready","methods":["run.start","run.get","run.list","run.resume","run.rerun","run.approve","run.cancel","task.run"]}
 ```
 
 ## 요청
@@ -112,12 +112,32 @@ run.start의 workflow.steps 항목에 선택 필드 timeoutMs를 지정할 수 �
 
 run.resume은 동일 Snapshot과 제한 시간으로 미완료 단계부터 새 실행을 만듭니다. 정의 파일 변경으로 기존 실행의 timeoutMs를 바꾸지 않습니다. 설정을 바꾸려면 새 run.start를 보내세요. 이미 완료된 단계는 보존하며 재개 시 실패 단계의 errorCode/trace는 초기화합니다. 자동 재시도는 없습니다. 기존 기록은 계속 읽지만 0.13.0 기록을 이전 런타임으로 읽는 것은 지원하지 않습니다.
 
-## 이벤트와 응답
+## 앱 계획 실행 task.run (KAN-28 추가)
 
-진행 이벤트는 실행 요청 ID로 연결합니다. runId는 최종 응답에서 받습니다.
+앱(데스크톱)에서 만든 계획을 이 통로로 실행합니다. params는 앱의 `agent_task` 실행 요청과 같은 `{taskId, inputs}`이고, 실행 모드는 저장된 계획의 `session.json`을 따릅니다. 실행 엔진은 앱 경로의 `executeDraft`, 저장은 `AGENT_DESKTOP_TASKS_DIR`(없으면 `.local/desktop-tasks`) 아래 `desktop-tasks` 구조 그대로이며, 응답 data는 `agent_task` 실행 응답과 같은 필드입니다. 실행 메서드이므로 BUSY·run.cancel 규칙을 그대로 따릅니다.
 
 ```json
-{"protocolVersion":1,"type":"event","requestId":"req-1","event":"step.status","stepId":"review","status":"Running"}
+{"protocolVersion":1,"requestId":"task-1","method":"task.run","params":{"taskId":"실제 UUID로 교체","inputs":{}}}
+```
+
+이벤트의 stepId는 계획의 work_step 노드 ID이고, `task.run` 이벤트에는 실행 ID `runId`가 더 붙습니다(기존 필드는 그대로).
+
+- KAN-29 ②부터: 모든 실행 메서드의 이벤트에 `runId`가 붙습니다(`run.start` 계열 포함). `task.run` 실행 기록 `execution.json`에 `record_version: 2`, `started_at`·`completed_at`·`concurrency`, 작업 단계별 `node_runs[]`(시도 기록 `attempts[]` 포함)가 붙습니다. 기존 필드는 그대로입니다.
+- KAN-40부터: `task.run`은 작업 단계를 동시에 여러 개 돌리고(기본 4, sidecar 환경 변수 `AGENT_RUN_CONCURRENCY` 1~8), 이벤트에 `sequence`와 `Skipped`의 `reason`(`upstream_failed`·`cancelled`)을 붙입니다. 한 갈래의 실패는 그 후손만 막고, 429·5xx는 한 번 다시 시도합니다.
+- 전체 규격은 `docs/architecture/runtime-sidecar-contract.md`의 2.4·3.10·4.4에 있습니다.
+
+```json
+{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Completed","runId":"실행 UUID","sequence":10}
+```
+
+최종 검토가 수정을 요청해 자동 수정이 이어지는 동안 검토 단계는 `Completed`이고, 작성·검토 단계에 `Running`이 다시 옵니다. 수정 한도를 넘거나 작성 단계를 찾지 못해 `needs_review`로 끝날 때만 검토 단계가 `Attention`입니다(사람이 봐야 함). `task.run` 전용 오류 코드: 계획을 찾지 못하면 `TASK_NOT_FOUND`, 실행 기록 저장 실패는 `SAVE_ERROR`입니다. 요청·응답·이벤트 순서와 오류 처리의 전체 규격은 `docs/architecture/runtime-sidecar-contract.md`(Runtime Sidecar 계약)에 있습니다.
+
+## 이벤트와 응답
+
+진행 이벤트는 실행 요청 ID로 연결합니다. 이벤트에도 같은 runId가 붙습니다(KAN-29부터).
+
+```json
+{"protocolVersion":1,"type":"event","requestId":"req-1","event":"step.status","stepId":"review","status":"Running","runId":"실행 UUID"}
 ```
 
 상태는 기존 단계 계약의 Running/Completed/Failed/Skipped/Attention/Cancelled입니다. 지금은 단계 경계 이벤트이며 토큰 스트리밍·도구별 실시간 이벤트는 아닙니다. 성공 응답의 data는 run.start/run.get/run.resume/run.rerun/run.approve에서 `{run: WorkflowRun}`, run.list에서 `{runs: RunSummary[]}`입니다. 전체 계약은 src/workflow/records.ts를 참조하세요.
@@ -128,11 +148,11 @@ run.resume은 동일 Snapshot과 제한 시간으로 미완료 단계부터 새 
 {"protocolVersion":1,"type":"response","requestId":"req-2","ok":false,"error":{"code":"RUN_NOT_FOUND","message":"실행 ID를 찾을 수 없습니다."}}
 ```
 
-오류 코드는 INVALID_JSON, INVALID_REQUEST, INVALID_UTF8, FRAME_TOO_LARGE, DUPLICATE_REQUEST, SESSION_LIMIT, RUN_NOT_FOUND, BUSY, NOT_RUNNING, OPERATION_FAILED, INTERNAL_ERROR입니다. JSON/프레이밍 실패처럼 요청 ID를 신뢰할 수 없으면 requestId=null입니다. 입력 원문·Zod 전체 오류·내부 예외는 반환하지 않습니다. 요청의 텍스트와 결과는 성공 실행 데이터에 포함되므로 응답 전체를 무조건 로그에 남기지 마세요.
+오류 코드는 INVALID_JSON, INVALID_REQUEST, INVALID_UTF8, FRAME_TOO_LARGE, DUPLICATE_REQUEST, SESSION_LIMIT, RUN_NOT_FOUND, BUSY, NOT_RUNNING, OPERATION_FAILED, INTERNAL_ERROR, 그리고 `task.run` 전용 TASK_NOT_FOUND, SAVE_ERROR입니다. JSON/프레이밍 실패처럼 요청 ID를 신뢰할 수 없으면 requestId=null입니다. 입력 원문·Zod 전체 오류·내부 예외는 반환하지 않습니다. 요청의 텍스트와 결과는 성공 실행 데이터에 포함되므로 응답 전체를 무조건 로그에 남기지 마세요.
 
 ## 프레이밍·중복·종료
 
-- 입력 한 행은 LF 제외 최대 65,536바이트입니다. CRLF도 허용하며 CR은 크기에 포함됩니다. 빈 행은 무시합니다. EOF 직전 개행 없는 마지막 행도 처리합니다.
+- 입력 한 행은 LF 제외 최대 1,000,000바이트입니다(KAN-28 전에는 65,536바이트). CRLF도 허용하며 CR은 크기에 포함됩니다. 빈 행은 무시합니다. EOF 직전 개행 없는 마지막 행도 처리합니다.
 - 초과 행이나 잘못된 UTF-8은 거부한 뒤 다음 행을 처리합니다. 한글·이모지가 청크 사이에서 나뉘어도 복원합니다.
 - 검증을 통과한 requestId는 명령 실패 여부와 무관하게 해당 프로세스 안에서 재사용할 수 없습니다. 재시도하려면 새 ID를 사용합니다. 최대 1,000개의 유효 요청 후 SESSION_LIMIT을 반환합니다.
 - 중복 방지는 프로세스 메모리 범위입니다. 재시작 후 중복 방지, 정확히 한 번 실행, 자동 재전송은 구현하지 않았습니다. 연결이 끊겼다면 먼저 실행 기록을 조회하고 새 실행 여부를 판단해야 합니다.
