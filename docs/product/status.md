@@ -89,7 +89,7 @@
 
 2026-12-17, 사용자 취소와 시간 초과 구분(KAN-42, [PR #86](https://github.com/Agent-orchestration-team/agent-orchestration/pull/86)): 앱 계획 실행이 멈추면 Runtime이 사용자 취소(`CANCELLED`)와 전체 300초 제한 시간(`RUN_TIMEOUT`)을 나눠 보내고, 화면은 취소일 때 「취소됨」 문구를 보인다. 예전 기록의 `CANCELLED_OR_TIMEOUT`은 계속 읽힌다. 단계 이벤트는 둘을 가르지 않고(둘 다 `Cancelled`, 뒤 단계 `Skipped` + `reason: "cancelled"`) 실행 결과의 오류 코드만 나뉜다. [UI 설계 명세](../design/ui-spec.md) 5.1의 해당 문장을 이 기준으로 고쳤다. Runtime 347개, 프런트엔드 205개 통과. Live 미실행.
 
-2026-12-17, 이어하기·재시도 설계 문서(KAN-44, [PR #87](https://github.com/Agent-orchestration-team/agent-orchestration/pull/87)): [이어하기·재시도 설계](../architecture/resume-retry-design.md)에 병렬 기록 기준(노드 ID) 이어하기, 이 단계부터 다시, 확보된 결과로 계속, 자동 재시도의 설계 기준을 적었다. 총괄 결정 10개(2026-12-17)를 반영했고, 구현은 KAN-45~50으로 나눴다. 코드는 바꾸지 않았다.
+2026-12-17, 이어하기·재시도 설계 문서(KAN-44, [PR #87](https://github.com/Agent-orchestration-team/agent-orchestration/pull/87)): [이어하기·재시도 설계](../architecture/resume-retry-design.md)에 병렬 기록 기준(노드 ID) 이어하기, 이 단계부터 다시, 확보된 결과로 계속, 자동 재시도의 설계 기준을 적었다. 총괄 결정 10개(2026-12-17)를 반영했고, 구현 작업 9개 가운데 총괄 쪽 6개를 KAN-45~50으로 등록했고, 팀원 영역 3개(중단된 실행 식별, 재사용·부분 결과 표시, 자동 재시도 2회)는 등록 전이다. 코드는 바꾸지 않았다.
 
 2026-12-17, 계획 단계의 일부 입력 허용 표시(KAN-48, [PR #94](https://github.com/Agent-orchestration-team/agent-orchestration/pull/94)): 계획 형식의 작업 단계에 `task.partial_input`(기본 `false`)을 더했다. 선행 작업 단계가 둘 이상인 단계(최종 검토 포함)에만 켤 수 있고, 아니면 계획 검사가 `PARTIAL_INPUT_NOT_FAN_IN`으로 막는다. 생성 프롬프트 0.3.0, 미리보기는 "일부 입력 허용"을 표시하고, 화면은 새 검사 코드의 문구를 보인다. 실행에서 이 표시를 쓰는 것은 KAN-49다. 앱 화면의 단계 상세에는 아직 나오지 않는다(Rust `workspace_query`가 이 값을 넘기지 않음). Runtime 359개, 데스크톱 205개 통과(KAN-45 병합 커밋 CI). Demo로만 확인했고 Live 미실행.
 
