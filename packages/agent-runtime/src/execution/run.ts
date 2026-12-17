@@ -2,7 +2,7 @@ import { assessReadiness, type ReadinessReport } from './readiness.js';
 import { ExecutionSaveError } from './store.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { GeneratorRequestSchema } from '../generator/schema.js';
+import { DraftResponseSchema, GeneratorRequestSchema, type DraftResponse, type GeneratorRequest } from '../generator/schema.js';
 import { validateDraft } from '../generator/validate.js';
 import { runStep, failureOf, STEP_CONTEXT_CHARS, type StepCall, type StepRevision } from './step.js';
 import { ReadyQueue, runSlots, saveQueue } from './scheduler.js';
@@ -13,7 +13,8 @@ export { nodeRunsOf, type NodeRun, type Attempt } from './node-runs.js';
 /** Work-step lifecycle, using the sidecar `step.status` values. Input and output nodes have no events.
  * Attention means only "a person has to look": the run ended as needs_review at this review step. */
 export type StepStatus = 'Running' | 'Completed' | 'Attention' | 'Failed' | 'Cancelled' | 'Skipped';
-export type StepObserver = (event: { stepId: string; status: StepStatus; runId: string }) => void;
+/** sequence counts events of one run from 1 (KAN-40); reason explains a Skipped step. */
+export type StepObserver = (event: { stepId: string; status: StepStatus; runId: string; sequence: number; reason?: 'upstream_failed' | 'cancelled' }) => void;
 // Reserve the remaining space for original inputs, task instructions and JSON framing.
 const INTERMEDIATE_OUTPUT_CHARS = STEP_CONTEXT_CHARS * 0.6;
 
@@ -41,10 +42,35 @@ export interface ExecutionRecord {
   concurrency?: number;
   node_runs?: NodeRun[];
 }
-/** Work steps run at once. Fixed at 1 until KAN-40 opens parallel runs. */
-const CONCURRENCY = 1;
+/** Default work steps run at once (GitBook: 4 per run). Options and AGENT_RUN_CONCURRENCY choose 1–8. */
+export const DEFAULT_CONCURRENCY = 4;
+export const ConcurrencyOption = z.number().int().min(1).max(8);
+/** The concurrency from the environment, or the default when unset or not an integer 1–8. */
+export function envConcurrency(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.AGENT_RUN_CONCURRENCY?.trim();
+  const parsed = raw && /^\d+$/.test(raw) ? ConcurrencyOption.safeParse(Number(raw)) : null;
+  return parsed?.success ? parsed.data : DEFAULT_CONCURRENCY;
+}
+/** Retryable API failures (KAN-32): rate limit and server errors, retried once. Output contract failures are not. */
+const RETRIES = 1;
+export interface ExecuteOptions { maxRevisions?: number; concurrency?: number; retryDelayMs?: number }
 // Only text ports and LLM steps are supported; reject unsupported graphs before any call.
-export async function executeDraft(saved: unknown, rawInputs: unknown, call: StepCall, signal: AbortSignal, options: { maxRevisions?: number } = {}, hooks: { checkpoint?: (record: ExecutionRecord) => Promise<void>; checkOnly?: boolean; onStep?: StepObserver } = {}): Promise<ExecutionRecord> {
+export function executeDraft(saved: unknown, rawInputs: unknown, call: StepCall, signal: AbortSignal, options: ExecuteOptions = {}, hooks: ExecuteHooks = {}): Promise<ExecutionRecord> {
+  return execute(saved, rawInputs, call, signal, options, hooks, validateDraft);
+}
+/**
+ * Runs a hand-written plan without plan validation. Tests only: parallel plans cannot pass validation until KAN-39
+ * adds the DAG rules, and the executor itself has no DAG check (design D1). The app never calls this.
+ */
+export function executeUncheckedPlanForTests(saved: unknown, rawInputs: unknown, call: StepCall, signal: AbortSignal, options: ExecuteOptions = {}, hooks: ExecuteHooks = {}): Promise<ExecutionRecord> {
+  return execute(saved, rawInputs, call, signal, options, hooks, value => {
+    const response = DraftResponseSchema.parse(value);
+    return { response, validation: { passed: true } };
+  });
+}
+type ExecuteHooks = { checkpoint?: (record: ExecutionRecord) => Promise<void>; checkOnly?: boolean; onStep?: StepObserver };
+async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signal: AbortSignal, options: ExecuteOptions, hooks: ExecuteHooks,
+  check: (value: unknown, request: GeneratorRequest) => { response: DraftResponse | null; validation: { passed: boolean } }): Promise<ExecutionRecord> {
   const record: ExecutionRecord = { id: randomUUID(), status: 'failed', current_node: null, updated_at: new Date().toISOString(), revisions: 0, steps: [], output: {}, error: null };
   // Checkpoints are written one after another, in call order, each with the record as it was at the call.
   const save = saveQueue(async (copy: ExecutionRecord) => { await hooks.checkpoint?.(copy); });
@@ -55,19 +81,71 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
   let phase = 'input_validation';
   let activeNode: string | null = null;
   // Events are sent after the matching checkpoint is saved; an observer never affects execution.
-  const emit = (stepId: string, status: StepStatus) => { try { hooks.onStep?.({ stepId, status, runId: record.id }); } catch { /* ignore */ } };
+  let sequence = 0;
+  const emit = (stepId: string, status: StepStatus, reason?: SkipReason) => {
+    const event = { stepId, status, runId: record.id, sequence: ++sequence, ...(reason ? { reason } : {}) };
+    try { hooks.onStep?.(event); } catch { /* ignore */ }
+  };
   let order: string[] = [];
-  const done = new Set<string>();
-  let running: string | null = null, routing: string | null = null;
-  // The attempt in progress, closed when it completes or when the run stops.
-  let open: { run: NodeRun; attempt: Attempt } | null = null;
+  // Work steps finished for good (done), running now, and stopped by cancellation, in the order they were seen.
+  const done = new Set<string>(), running = new Set<string>(), stopped: string[] = [];
+  // The attempt in progress per work step.
+  const open = new Map<string, { run: NodeRun; attempt: Attempt }>();
+  // The first failure decides the run's error; independent branches still run to the end.
+  // Events of the failure that ends the run go out after the final save, as before KAN-40.
+  const deferred: Array<[string, StepStatus, SkipReason?]> = [];
+  let firstFailure: { node: string | null; phase: string; code: string; message: string; fields: string[] } | null = null;
   const now = () => new Date().toISOString();
   try {
-    const { maxRevisions } = RevisionOptions.parse(options);
+    const { maxRevisions } = RevisionOptions.parse({ ...(options.maxRevisions !== undefined ? { maxRevisions: options.maxRevisions } : {}) });
+    const concurrency = options.concurrency === undefined ? envConcurrency() : ConcurrencyOption.parse(options.concurrency);
+    const retryDelay = z.number().int().min(0).max(60_000).parse(options.retryDelayMs ?? 1000);
     const envelope = z.object({ outcome: z.literal('draft'), request: GeneratorRequestSchema, response: z.unknown() }).parse(saved);
-    const checked = validateDraft(envelope.response, envelope.request);
+    const checked = check(envelope.response, envelope.request);
     if (!checked.validation.passed || !checked.response?.workflow) throw new Error('INVALID_WORKFLOW');
     const workflow = checked.response.workflow;
+    return await runGraph(workflow, checked.response.intent, envelope, maxRevisions, concurrency, retryDelay);
+  } catch (e) {
+    if (e instanceof ExecutionSaveError) throw e;
+    // needs_review was saved and reported where it happened.
+    if (e instanceof HandOver) return record;
+    record.status = signal.aborted ? 'cancelled' : 'failed';
+    const failure = failureOf(e, phase);
+    record.error = signal.aborted ? 'CANCELLED_OR_TIMEOUT' : failure.code;
+    const message = signal.aborted ? '취소 또는 전체 실행 제한 시간 초과로 중단했습니다.' : failure.message;
+    record.diagnostic = { node_id: activeNode, phase, message, fields: failure.fields };
+    return finish();
+  }
+
+  // Ends a run that reached the running state or failed before it: final save, then the stop events.
+  async function finish(): Promise<ExecutionRecord> {
+    if (record.node_runs) {
+      record.completed_at ??= now();
+      if (record.status === 'cancelled') for (const id of stopped) closeAttempt(id, 'cancelled', null);
+      for (const r of record.node_runs) if (r.status === 'pending' || r.status === 'queued') r.status = 'skipped';
+    }
+    await persist();
+    for (const [id, status, reason] of deferred.splice(0)) emit(id, status, reason);
+    if (record.status === 'cancelled') {
+      // As before: each step the cancellation stopped (or, between steps, the next one) is Cancelled; the rest that never ran are Skipped.
+      const targets = stopped.length ? order.filter(id => stopped.includes(id)) : order.filter(id => !done.has(id) && !blockedIds().has(id) && !failedIds().has(id)).slice(0, 1);
+      for (const id of targets) emit(id, 'Cancelled');
+      for (const id of order) if (!done.has(id) && !targets.includes(id) && !blockedIds().has(id) && !failedIds().has(id)) emit(id, 'Skipped', 'cancelled');
+    }
+    return record;
+  }
+  function blockedIds() { return new Set(record.node_runs?.filter(r => r.status === 'blocked').map(r => r.node_id)); }
+  function failedIds() { return new Set(record.node_runs?.filter(r => r.status === 'failed').map(r => r.node_id)); }
+  function closeAttempt(id: string, status: 'failed' | 'cancelled', error: { code: string; phase: string } | null) {
+    const item = open.get(id);
+    if (!item) return;
+    const at = now();
+    Object.assign(item.attempt, { status, completed_at: at, ...(error ? { error } : {}) });
+    Object.assign(item.run, { status, completed_at: at });
+    open.delete(id);
+  }
+
+  async function runGraph(workflow: Workflow, intent: unknown, envelope: unknown, maxRevisions: number, concurrency: number, retryDelay: number): Promise<ExecutionRecord> {
     const inputNode = workflow.nodes.find(n => n.type === 'input')!;
     const values = ExecutionInput.parse(rawInputs);
     if (Object.keys(values).some(k => !inputNode.output_ports.some(p => p.name === k))) throw new Error('UNKNOWN_INPUT');
@@ -81,9 +159,8 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
     if (hooks.checkOnly) { record.status = 'checked'; await persist(); return record; }
     record.snapshot = structuredClone({ version: 1 as const, generation: envelope, inputs: values, max_revisions: maxRevisions });
     record.status = 'running';
-    Object.assign(record, { record_version: 2 as const, started_at: record.updated_at, completed_at: null, concurrency: CONCURRENCY,
+    Object.assign(record, { record_version: 2 as const, started_at: record.updated_at, completed_at: null, concurrency,
       node_runs: workflow.nodes.filter(n => n.type === 'work_step').map((n): NodeRun => ({ node_id: n.id, status: 'pending', started_at: null, completed_at: null, attempts: [] })) });
-    await persist();
     order = workOrder(workflow);
     const nodeRun = (id: string) => record.node_runs!.find(r => r.node_id === id);
     const byId = new Map(workflow.nodes.map(n => [n.id, n]));
@@ -91,120 +168,160 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
     const deps = new Map(workflow.nodes.map(n => [n.id, workflow.edges.filter(e => e.target_node === n.id).map(e => e.source_node)]));
     const queue = new ReadyQueue(deps, workflow.nodes.filter(n => n.type !== 'input').map(n => n.id), [inputNode.id]);
     const writers = writerIds(workflow);
+    const descendants = (id: string) => {
+      const seen = new Set<string>(), stack = [id];
+      for (let at = stack.pop(); at !== undefined; at = stack.pop())
+        for (const e of workflow.edges) if (e.source_node === at && !seen.has(e.target_node)) { seen.add(e.target_node); stack.push(e.target_node); }
+      return seen;
+    };
+    // Ready work steps waiting for a slot are queued. `finishing` is a node about to be marked done:
+    // the scheduler marks it only after its Completed event, so no successor starts before that event.
+    const markQueued = (finishing?: string) => {
+      for (const r of record.node_runs!) if (r.status === 'pending' && queue.isPending(r.node_id) && deps.get(r.node_id)!.every(d => d === finishing || queue.isDone(d))) r.status = 'queued';
+    };
+    // The running record: ready work steps are queued from the start.
+    markQueued();
+    await persist();
     // Writers re-run for the current automatic revision, by node ID.
     let revisions = new Map<string, StepRevision>();
-    await runSlots(queue, CONCURRENCY, signal, async id => {
-      const n = byId.get(id)!;
-      activeNode = n.id; record.current_node = n.id; phase = 'input_routing';
-      routing = n.type === 'work_step' ? n.id : null;
-      const tracked = n.type === 'work_step' ? nodeRun(n.id) : undefined;
-      if (tracked) {
-        const attempt: Attempt = { sequence: tracked.attempts.length + 1, cause: tracked.attempts.length ? 'revision' : 'initial', status: 'running', started_at: now(), completed_at: null };
-        tracked.attempts.push(attempt); tracked.status = 'running'; tracked.started_at ??= attempt.started_at; tracked.completed_at = null;
-        open = { run: tracked, attempt };
+    // A failed node: its descendants that have not run are blocked by it and never start (design 2.2).
+    const isolate = async (id: string, nodePhase: string, failure: { code: string; message: string; fields: string[] }) => {
+      firstFailure ??= { node: id, phase: nodePhase, ...failure };
+      const work = byId.get(id)!.type === 'work_step';
+      if (work) closeAttempt(id, 'failed', { code: failure.code, phase: nodePhase });
+      const blocked: string[] = [];
+      const below = descendants(id);
+      queue.drop([...below]);
+      for (const d of below) {
+        const r = nodeRun(d);
+        if (!r) continue;
+        if (r.status === 'blocked') { if (!r.blocked_by!.includes(id)) r.blocked_by!.push(id); continue; }
+        if (r.status === 'pending' || r.status === 'queued') { r.status = 'blocked'; r.blocked_by = [id]; blocked.push(d); }
       }
-      const inputs: Record<string, string> = {};
-      for (const e of workflow.edges.filter(e => e.target_node === n.id)) {
-        const v = results.get(e.source_node)![e.source_port];
-        if (v !== undefined) inputs[e.target_port] = v;
-      }
-      for (const p of n.input_ports) if (p.required && !inputs[p.name]?.trim()) throw new Error('MISSING_STEP_INPUT');
-      if (n.type === 'output') { record.output = inputs; return true; }
-      const isReview = n.task!.kind === 'final_review';
-      // A work product may feed several consumers. Budget for the tightest downstream
-      // fan-in; leave room for JSON, task instructions and the original request.
-      const outputLengthTargets: Record<string, number> = {};
-      for (const port of n.output_ports) {
-        const consumers = workflow.edges.filter(edge => edge.source_node === n.id && edge.source_port === port.name
-          && workflow.nodes.some(target => target.id === edge.target_node && target.type === 'work_step'));
-        if (consumers.length) {
-          const fanIn = Math.max(...consumers.map(edge => workflow.edges.filter(input => input.target_node === edge.target_node).length));
-          outputLengthTargets[port.name] = Math.floor(INTERMEDIATE_OUTPUT_CHARS / fanIn);
-        }
-      }
-      const result = await runStep({
-        node: n, intent: checked.response!.intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions,
-        limits: { contextChars: STEP_CONTEXT_CHARS, outputChars: outputLengthTargets }, signal,
-        beforeCall: async () => {
-          await persist();
-          running = n.id; done.delete(n.id); emit(n.id, 'Running');
-        },
-      }, call);
-      if (!result.ok) { phase = result.phase; throw new StepFailed(result.cause, result); }
-      phase = 'output_validation';
-      const outputs = result.outputs;
-      record.steps.push({ attempt: record.steps.filter(s => s.node_id === n.id).length + 1, node_id: n.id, outputs, verdict: result.verdict, issues: result.issues });
-      results.set(n.id, outputs);
-      if (open) {
-        const at = now();
-        Object.assign(open.attempt, { status: 'completed', completed_at: at, step_index: record.steps.length - 1 });
-        Object.assign(open.run, { status: 'completed', completed_at: at });
-        open = null;
-      }
+      const events: Array<[string, StepStatus, SkipReason?]> = [...(work ? [[id, 'Failed'] as [string, StepStatus]] : []), ...order.filter(d => blocked.includes(d)).map(d => [d, 'Skipped', 'upstream_failed'] as [string, StepStatus, SkipReason])];
+      // Nothing else runs or can start: the final save records this failure, then its events go out.
+      if (running.size === 0 && queue.size === 0) { deferred.push(...events); return; }
       await persist();
-      const revisionRequested = isReview && (result.verdict !== 'pass' || result.issues.length > 0);
-      running = null; routing = null; done.add(n.id);
-      if (revisionRequested) {
-        // Only a run that stops for a person (needs_review) shows the review as Attention.
-        const handOver = async () => { record.status = 'needs_review'; nodeRun(n.id)!.status = 'attention'; record.completed_at = now(); await persist(); emit(n.id, 'Attention'); throw new HandOver(); };
-        if (record.revisions >= maxRevisions) return handOver();
-        // Every writer of the review re-runs (design D5); a sequential plan has exactly one.
-        const previous = writers.map(w => ({ node: byId.get(w)!, step: [...record.steps].reverse().find(step => step.node_id === w) }));
-        if (!previous.length || previous.some(p => !p.step)) return handOver();
-        // An automatic revision follows: the review step itself finished, then the writers and the review run again.
+      for (const [d, status, reason] of events) emit(d, status, reason);
+    };
+    await runSlots(queue, concurrency, signal, async id => {
+      const n = byId.get(id)!;
+      activeNode = n.id; record.current_node = n.id;
+      let nodePhase = 'input_routing'; phase = nodePhase;
+      const tracked = n.type === 'work_step' ? nodeRun(n.id) : undefined;
+      const begin = (cause: Attempt['cause']) => {
+        if (!tracked) return;
+        const attempt: Attempt = { sequence: tracked.attempts.length + 1, cause, status: 'running', started_at: now(), completed_at: null };
+        tracked.attempts.push(attempt); tracked.status = 'running'; tracked.started_at ??= attempt.started_at; tracked.completed_at = null;
+        open.set(n.id, { run: tracked, attempt });
+      };
+      begin(tracked?.attempts.length ? 'revision' : 'initial');
+      try {
+        const inputs: Record<string, string> = {};
+        for (const e of workflow.edges.filter(e => e.target_node === n.id)) {
+          const v = results.get(e.source_node)![e.source_port];
+          if (v !== undefined) inputs[e.target_port] = v;
+        }
+        for (const p of n.input_ports) if (p.required && !inputs[p.name]?.trim()) throw new Error('MISSING_STEP_INPUT');
+        if (n.type === 'output') { record.output = inputs; return true; }
+        const isReview = n.task!.kind === 'final_review';
+        // A work product may feed several consumers. Budget for the tightest downstream
+        // fan-in; leave room for JSON, task instructions and the original request.
+        const outputLengthTargets: Record<string, number> = {};
+        for (const port of n.output_ports) {
+          const consumers = workflow.edges.filter(edge => edge.source_node === n.id && edge.source_port === port.name
+            && workflow.nodes.some(target => target.id === edge.target_node && target.type === 'work_step'));
+          if (consumers.length) {
+            const fanIn = Math.max(...consumers.map(edge => workflow.edges.filter(input => input.target_node === edge.target_node).length));
+            outputLengthTargets[port.name] = Math.floor(INTERMEDIATE_OUTPUT_CHARS / fanIn);
+          }
+        }
+        let result: Awaited<ReturnType<typeof runStep>>;
+        for (let retry = 0; ; retry++) {
+          result = await runStep({
+            node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions,
+            limits: { contextChars: STEP_CONTEXT_CHARS, outputChars: outputLengthTargets }, signal,
+            beforeCall: async () => {
+              await persist();
+              // A retry keeps the step Running; only the first call of an attempt chain reports it.
+              if (retry === 0) { running.add(n.id); done.delete(n.id); emit(n.id, 'Running'); }
+            },
+          }, call);
+          if (result.ok || !result.retryable || retry >= RETRIES || signal.aborted) break;
+          // Retryable API failure: this attempt failed, a new one starts after a short wait.
+          closeAttempt(n.id, 'failed', { code: result.code, phase: result.phase });
+          begin('retry');
+          await persist();
+          await delay(retryDelay, signal);
+        }
+        nodePhase = result.ok ? 'output_validation' : result.phase; phase = nodePhase;
+        if (!result.ok) throw new StepFailed(result.cause, result);
+        const outputs = result.outputs;
+        record.steps.push({ attempt: record.steps.filter(s => s.node_id === n.id).length + 1, node_id: n.id, outputs, verdict: result.verdict, issues: result.issues });
+        results.set(n.id, outputs);
+        const item = open.get(n.id);
+        if (item) {
+          const at = now();
+          Object.assign(item.attempt, { status: 'completed', completed_at: at, step_index: record.steps.length - 1 });
+          Object.assign(item.run, { status: 'completed', completed_at: at });
+          open.delete(n.id);
+        }
+        const revisionRequested = isReview && (result.verdict !== 'pass' || result.issues.length > 0);
+        // This step is done for good unless a revision re-queues it; successors that become ready are queued.
+        if (!revisionRequested) markQueued(n.id);
+        await persist();
+        running.delete(n.id); done.add(n.id);
+        if (revisionRequested) {
+          // Only a run that stops for a person (needs_review) shows the review as Attention.
+          const handOver = async () => { record.status = 'needs_review'; nodeRun(n.id)!.status = 'attention'; record.completed_at = now(); await persist(); emit(n.id, 'Attention'); throw new HandOver(); };
+          if (record.revisions >= maxRevisions) return handOver();
+          // Every writer of the review re-runs (design D5); a sequential plan has exactly one.
+          const previous = writers.map(w => ({ node: byId.get(w)!, step: [...record.steps].reverse().find(step => step.node_id === w) }));
+          if (!previous.length || previous.some(p => !p.step)) return handOver();
+          // An automatic revision follows: the review step itself finished, then the writers and the review run again.
+          emit(n.id, 'Completed');
+          const issues = result.issues.length ? result.issues : ['최종 검토가 수정 필요로 판정했습니다. 원본과 사용자 요구사항을 다시 대조하여 전체 산출물을 수정하세요.'];
+          revisions = new Map(previous.map(p => [p.node.id, { node_id: p.node.id, previous_outputs: p.step!.outputs, issues, original_inputs: values }]));
+          record.revisions++;
+          for (const p of previous) { results.delete(p.node.id); done.delete(p.node.id); nodeRun(p.node.id)!.status = 'pending'; }
+          results.delete(n.id); done.delete(n.id); nodeRun(n.id)!.status = 'pending';
+          queue.requeue([...previous.map(p => p.node.id), n.id]);
+          markQueued();
+          return false;
+        }
         emit(n.id, 'Completed');
-        const issues = result.issues.length ? result.issues : ['최종 검토가 수정 필요로 판정했습니다. 원본과 사용자 요구사항을 다시 대조하여 전체 산출물을 수정하세요.'];
-        revisions = new Map(previous.map(p => [p.node.id, { node_id: p.node.id, previous_outputs: p.step!.outputs, issues, original_inputs: values }]));
-        record.revisions++;
-        for (const p of previous) { results.delete(p.node.id); done.delete(p.node.id); nodeRun(p.node.id)!.status = 'pending'; }
-        results.delete(n.id); done.delete(n.id); nodeRun(n.id)!.status = 'pending';
-        queue.requeue([...previous.map(p => p.node.id), n.id]);
+        return true;
+      } catch (e) {
+        if (e instanceof ExecutionSaveError || e instanceof HandOver) throw e;
+        running.delete(n.id);
+        // A cancelled run stops every step it reaches; the run ends after running steps settle.
+        if (signal.aborted) { if (tracked) stopped.push(n.id); throw e; }
+        const failure = e instanceof StepFailed ? e.result : failureOf(e, nodePhase);
+        await isolate(n.id, nodePhase, failure);
         return false;
       }
-      emit(n.id, 'Completed');
-      return true;
     });
+    if (firstFailure) {
+      const f = firstFailure as NonNullable<typeof firstFailure>;
+      record.status = 'failed'; record.error = f.code; phase = f.phase; activeNode = f.node;
+      record.diagnostic = { node_id: f.node, phase: f.phase, message: f.message, fields: f.fields };
+      return finish();
+    }
     record.status = 'completed'; record.current_node = null;
-  } catch (e) {
-    if (e instanceof ExecutionSaveError) throw e;
-    // needs_review was saved and reported where it happened, as before.
-    if (e instanceof HandOver) return record;
-    {
-      const cause = e instanceof StepFailed ? e.cause : e;
-      record.status = signal.aborted ? 'cancelled' : 'failed';
-      // Never persist arbitrary provider error messages or raw malformed responses.
-      const failure = e instanceof StepFailed ? e.result : failureOf(cause, phase);
-      record.error = signal.aborted ? 'CANCELLED_OR_TIMEOUT' : failure.code;
-      const message = signal.aborted ? '취소 또는 전체 실행 제한 시간 초과로 중단했습니다.' : failure.message;
-      record.diagnostic = { node_id: activeNode, phase, message, fields: failure.fields };
-      closeNodeRuns(record, open, record.status, signal.aborted ? null : { code: failure.code, phase }, now());
-    }
+    return finish();
   }
-  if (record.node_runs) record.completed_at ??= now();
-  await persist();
-  if (record.status === 'failed' || record.status === 'cancelled') {
-    // Same shape as the sidecar workflow path: the stopped step, then Skipped for the steps that did not run.
-    const target = running ?? routing ?? (record.status === 'cancelled' ? order.find(id => !done.has(id)) ?? null : null);
-    if (target) {
-      emit(target, record.status === 'cancelled' ? 'Cancelled' : 'Failed');
-      for (const id of order.slice(order.indexOf(target) + 1)) if (!done.has(id)) emit(id, 'Skipped');
-    }
-  }
-  return record;
 }
+type Workflow = NonNullable<DraftResponse['workflow']>;
+export type SkipReason = 'upstream_failed' | 'cancelled';
+const delay = (ms: number, signal: AbortSignal) => ms <= 0 ? Promise.resolve() : new Promise<void>(resolve => {
+  const timer = setTimeout(done, ms);
+  function done() { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); }
+  signal.addEventListener('abort', done, { once: true });
+});
 /** A step attempt failed; carries the step's stored error. */
 class StepFailed extends Error { constructor(override readonly cause: unknown, readonly result: { code: string; message: string; fields: string[] }) { super(result.code); } }
 /** The run stopped for a person (needs_review); already saved and reported. */
 class HandOver extends Error {}
-/** When a run stops: the open attempt fails or is cancelled, and work steps that never started are skipped. */
-function closeNodeRuns(record: ExecutionRecord, open: { run: NodeRun; attempt: Attempt } | null, status: 'failed' | 'cancelled', error: { code: string; phase: string } | null, at: string) {
-  if (!record.node_runs) return;
-  if (open) {
-    Object.assign(open.attempt, { status, completed_at: at, ...(error ? { error } : {}) });
-    Object.assign(open.run, { status, completed_at: at });
-  }
-  for (const r of record.node_runs) if (r.status === 'pending' || r.status === 'queued') r.status = 'skipped';
-}
 /** The unique execution order of work steps; validation only admits sequential graphs. */
 function workOrder(workflow: { nodes: { id: string; type: string }[]; edges: { source_node: string; target_node: string }[] }): string[] {
   const seen = new Set(workflow.nodes.filter(n => n.type === 'input').map(n => n.id));

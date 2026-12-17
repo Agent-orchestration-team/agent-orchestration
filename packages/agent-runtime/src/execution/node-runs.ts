@@ -4,9 +4,10 @@
  */
 export type NodeRunStatus = 'pending' | 'queued' | 'running' | 'completed' | 'attention' | 'failed' | 'blocked' | 'cancelled' | 'skipped';
 export interface Attempt {
-  /** 1-based; equals `steps[].attempt` of the same node. */
+  /** 1-based, counting every attempt of the node including failed ones. `step_index` links completed attempts to `steps`. */
   sequence: number;
-  cause: 'initial' | 'revision';
+  /** initial: first run; revision: re-run by an automatic revision; retry: again after a retryable API failure. */
+  cause: 'initial' | 'revision' | 'retry';
   status: 'running' | 'completed' | 'failed' | 'cancelled';
   started_at: string;
   completed_at: string | null;
@@ -18,7 +19,7 @@ export interface Attempt {
 export interface NodeRun {
   node_id: string;
   status: NodeRunStatus;
-  /** For blocked nodes: the failed nodes that blocked them (KAN-40). */
+  /** For blocked nodes: the failed ancestors that blocked them, in the order they failed. */
   blocked_by?: string[];
   started_at: string | null;
   completed_at: string | null;

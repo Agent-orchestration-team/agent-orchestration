@@ -17,7 +17,7 @@ const WORK = ['summarize', 'compare', 'recommend', 'write', 'review'];
 const answer = (p: any, verdict = 'pass', issues: string[] = []) => JSON.stringify({
   outputs: Object.fromEntries(p.output_ports.map((x: any) => [x.name, `${p.node.id} 결과`])),
   verdict: p.task.kind === 'final_review' ? verdict : null, issues: p.task.kind === 'final_review' ? issues : [] });
-async function run(call: StepCall, options: { maxRevisions?: number } = {}, abortOn?: string) {
+async function run(call: StepCall, options: { maxRevisions?: number; concurrency?: number } = {}, abortOn?: string) {
   const saves: ExecutionRecord[] = [], ac = new AbortController();
   const record = await executeDraft(saved, inputs, call, ac.signal, options, {
     checkpoint: async r => { saves.push(r); },
@@ -27,7 +27,8 @@ async function run(call: StepCall, options: { maxRevisions?: number } = {}, abor
 const shape = (r: ExecutionRecord) => r.node_runs!.map(n => `${n.node_id}:${n.status}:${n.attempts.map(a => `${a.sequence}${a.cause[0]}${a.status[0]}`).join(',')}`);
 
 test('기록 모델: 완료된 실행은 record_version 2, 동시 1개, 작업 단계마다 NodeRun과 Attempt가 steps와 맞는다', async () => {
-  const { record, saves } = await run(async p => answer(JSON.parse(p)));
+  // KAN-40: pinned to concurrency 1 (the default became 4); behavior at 1 stays the KAN-29 one.
+  const { record, saves } = await run(async p => answer(JSON.parse(p)), { concurrency: 1 });
   assert.equal(record.status, 'completed');
   assert.equal(record.record_version, 2); assert.equal(record.concurrency, 1);
   assert.ok(record.started_at && record.completed_at && record.started_at <= record.completed_at);
@@ -58,13 +59,15 @@ test('기록 모델: 자동 수정은 작성·검토에 revision Attempt를 더�
   assert.deepEqual(stuck.saves.at(-1), stuck.record);
 });
 
-test('기록 모델: 실패한 시도는 steps에 없고 Attempt에 오류 코드·단계가 남으며, 시작 안 한 단계는 skipped', async () => {
-  const { record } = await run(async p => (JSON.parse(p).node.id === 'compare' ? 'not json' : answer(JSON.parse(p))));
+test('기록 모델: 실패한 시도는 steps에 없고 Attempt에 오류 코드·단계가 남으며, 실패의 후손은 blocked(취소로 시작 못 한 단계는 skipped)', async () => {
+  // KAN-40: descendants of a failure are blocked by it (was skipped while a failure stopped the whole run).
+  const { record } = await run(async p => (JSON.parse(p).node.id === 'compare' ? 'not json' : answer(JSON.parse(p))), { concurrency: 1 });
   assert.equal(record.status, 'failed');
-  assert.deepEqual(shape(record), ['summarize:completed:1ic', 'compare:failed:1if', 'recommend:skipped:', 'write:skipped:', 'review:skipped:']);
+  assert.deepEqual(shape(record), ['summarize:completed:1ic', 'compare:failed:1if', 'recommend:blocked:', 'write:blocked:', 'review:blocked:']);
+  assert.deepEqual(record.node_runs!.filter(n => n.status === 'blocked').map(n => n.blocked_by), [['compare'], ['compare'], ['compare']]);
   assert.deepEqual(record.node_runs![1]!.attempts[0]!.error, { code: 'MODEL_INVALID_JSON', phase: 'json_parse' });
   assert.ok(!record.steps.some(s => s.node_id === 'compare'));
-  const cancelled = await run(async p => answer(JSON.parse(p)), {}, 'recommend:Running');
+  const cancelled = await run(async p => answer(JSON.parse(p)), { concurrency: 1 }, 'recommend:Running');
   assert.deepEqual(shape(cancelled.record), ['summarize:completed:1ic', 'compare:completed:1ic', 'recommend:cancelled:1ic', 'write:skipped:', 'review:skipped:']);
   assert.equal(cancelled.record.node_runs![2]!.attempts[0]!.error, undefined);
 });

@@ -28,8 +28,8 @@ export const RequestSchema = z.discriminatedUnion('method', [
 export type Request = z.infer<typeof RequestSchema>;
 export type Message =
   | { protocolVersion: 1; type: 'ready'; methods: string[] }
-  // runId: task.run events (KAN-28) and run.start-family events (KAN-29).
-  | { protocolVersion: 1; type: 'event'; requestId: string; event: 'step.status'; stepId: string; status: string; runId?: string }
+  // runId: task.run events (KAN-28) and run.start-family events (KAN-29). sequence and reason: task.run events (KAN-40).
+  | { protocolVersion: 1; type: 'event'; requestId: string; event: 'step.status'; stepId: string; status: string; runId?: string; sequence?: number; reason?: 'upstream_failed' | 'cancelled' }
   | { protocolVersion: 1; type: 'response'; requestId: string | null; ok: true; data: unknown }
   | { protocolVersion: 1; type: 'response'; requestId: string | null; ok: false; error: { code: string; message: string } };
 export const errorResponse = (requestId: string | null, code: string, message: string): Message =>
