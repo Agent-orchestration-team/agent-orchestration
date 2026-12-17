@@ -55,7 +55,7 @@ defineStructuredOutput(이름, 검증 스키마(zod), 요청 스키마(JSON Sche
 4. relaxed로 보내는 계획 스키마는 Anthropic의 명시 한도 안이다(선택 항목 0개/24, 유니온 항목 5개/16). 그래도 거절된 원인은 문서에 수치가 없는 내부 문법 크기 한도라 로컬에서 판단할 수 없다. 그래서 계획 생성은 prompt로 둔다. 실행 단계 스키마는 작아서(선택 0, 유니온 0, 수백 자) relaxed로 공급자 강제를 유지한다.
 5. 앱 설정 화면이 "FactChat Gateway(OpenAI·Gemini·Claude)" 지원을 안내하므로, 이 연결이 기존 동작대로 400으로 실패하면 안내한 설정이 동작하지 않는다.
 
-prompt 방식의 응답 처리: 계획 생성은 원래 응답을 실패로 끝내지 않고 보정 루프로 넘긴다. `parseLooseModelJson`은 그대로 JSON이면 그대로, 코드 블록이나 설명 문장이 붙으면 첫 완결 객체를 꺼내고, 끝내 객체가 없으면 원문을 넘겨 `validate.ts`가 `SCHEMA_INVALID`로 보정을 요청하게 한다. 출력 형식 안내 문장은 v0.58의 것을 그대로 썼다.
+prompt 방식의 응답 처리: 계획 생성은 원래 응답을 실패로 끝내지 않고 보정 루프로 넘긴다. `parseLooseModelJson`은 그대로 JSON이면 그대로, 코드 블록이나 설명 문장이 붙으면 첫 완결 객체를 꺼내고, 끝내 객체가 없으면 원문을 넘겨 `validate.ts`가 `SCHEMA_INVALID`로 보정을 요청하게 한다. 출력 형식 안내 문장은 v0.58의 것을 그대로 썼다. 해석은 v0.58과 한 가지가 다르다: 작업 지시 문자열 안의 코드 예시(```)가 코드 블록을 일찍 닫으면 v0.58은 원문을 넘겨 보정을 한 번 더 요청하지만, 여기서는 응답 전체에서 객체를 다시 찾는다.
 
 ### 본사 Gemini: 지금처럼 명시적으로 실패
 
@@ -96,6 +96,6 @@ prompt 방식의 응답 처리: 계획 생성은 원래 응답을 실패로 끝�
 
 ## 검증
 
-`tests/structured-output.test.ts`(16개): 방식별 요청 형식(strict·relaxed·prompt), 연결별 지원 표와 미지원 차단, `relaxedSchema`(키워드 제거, `minItems` 1, 포트 이름 유지, 원본 불변), relaxed 실행·계획 스키마의 Anthropic 거절 키워드 부재와 명시 한도, 이름 검사, JSON 구문 오류·형식 위반 구분과 원문 미노출, prompt 응답 해석(코드 블록·설명 문장·닫힌 뒤 반복 키·실패 시 원문), 실행 단계 정의(선택 포트·verdict·뺀 제약의 로컬 검사), 계획 생성 정의, 모의 HTTP 요청 본문(Gateway OpenAI·Gemini strict, Gateway Claude 실행 relaxed·계획 prompt, OpenAI 본사 strict), 본사 Gemini 호출 전 차단과 일반 요청 유지, 실행 기록의 오류 코드와 phase, `runStep`이 `stepOutput` 정의로 요청. 기존 `tests/execution-schema.test.ts`와 `tests/factchat.test.ts`의 Claude 기대값은 relaxed·prompt로 고쳤다.
+`tests/structured-output.test.ts`(16개): 방식별 요청 형식(strict·relaxed·prompt), 연결별 지원 표와 미지원 차단, `relaxedSchema`(키워드 제거, `minItems` 1, 포트 이름 유지, 원본 불변), relaxed 실행·계획 스키마의 Anthropic 거절 키워드 부재와 명시 한도, 이름 검사, JSON 구문 오류·형식 위반 구분과 원문 미노출, prompt 응답 해석(코드 블록·설명 문장·닫힌 뒤 반복 키·문자열 안 코드 예시·실패 시 원문), 실행 단계 정의(선택 포트·verdict·뺀 제약의 로컬 검사), 계획 생성 정의, 모의 HTTP 요청 본문(Gateway OpenAI·Gemini strict, Gateway Claude 실행 relaxed·계획 prompt, OpenAI 본사 strict), 본사 Gemini 호출 전 차단과 일반 요청 유지, 실행 기록의 오류 코드와 phase, `runStep`이 `stepOutput` 정의로 요청. 기존 `tests/execution-schema.test.ts`와 `tests/factchat.test.ts`의 Claude 기대값은 relaxed·prompt로 고쳤다.
 
 변경 전후 비교: 같은 모의 요청에서 Gateway OpenAI·Gemini와 OpenAI 본사의 계획 생성·실행 단계 요청 본문은 변경 전과 바이트 단위로 같고, Gateway Claude의 두 요청만 바뀐다. Demo·수정·한도 초과 실행의 프롬프트와 요청 스키마 31건도 같다(한도 초과 진단의 입력 출처 표시만 다름, KAN-15).
