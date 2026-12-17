@@ -39,7 +39,9 @@ export function nodeRunsOf(record: {
     let status: NodeRunStatus = attempts.length ? 'completed' : 'pending';
     const last = record.steps.at(-1);
     if (record.status === 'needs_review' && last?.node_id === id) status = 'attention';
-    if ((record.status === 'failed' || record.status === 'cancelled') && record.diagnostic?.node_id === id) status = record.status;
+    // The stopped node. A stop between steps leaves diagnostic.node_id on the step that had just completed
+    // (the last entry of steps): that step stays completed.
+    if ((record.status === 'failed' || record.status === 'cancelled') && record.diagnostic?.node_id === id && last?.node_id !== id) status = record.status;
     return { node_id: id, status, started_at: null, completed_at: null, attempts };
   });
 }

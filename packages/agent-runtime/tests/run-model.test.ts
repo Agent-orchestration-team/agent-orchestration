@@ -128,3 +128,15 @@ test('run.start 계열 이벤트에도 runId가 붙고, 응답의 실행 ID와 �
   assert.equal(events.length, 6);
   assert.ok(events.every(e => e.type === 'event' && e.runId === runId && e.event === 'step.status'));
 });
+
+test('옛 기록 읽기: 단계 사이에서 취소·실패한 기록은 직전에 끝난 단계를 completed로 둔다', () => {
+  const steps = [{ node_id: 'summarize', attempt: 1 }, { node_id: 'compare', attempt: 1 }];
+  const between = nodeRunsOf({ status: 'cancelled', steps, diagnostic: { node_id: 'compare' } });
+  assert.deepEqual(between.map(r => `${r.node_id}:${r.status}`), ['summarize:completed', 'compare:completed']);
+  // A node stopped while running has no step of its own at the end: it is the stopped one.
+  const running = nodeRunsOf({ status: 'cancelled', steps: [...steps, { node_id: 'summarize', attempt: 2 }], diagnostic: { node_id: 'compare' } });
+  assert.deepEqual(running.map(r => `${r.node_id}:${r.status}`), ['summarize:completed', 'compare:cancelled']);
+  // A writer re-run after the review is stopped: the last step is the review, so the writer is the stopped node.
+  const revising = nodeRunsOf({ status: 'failed', steps: [...steps, { node_id: 'review', attempt: 1 }], diagnostic: { node_id: 'compare' } });
+  assert.equal(revising.find(r => r.node_id === 'compare')!.status, 'failed');
+});
