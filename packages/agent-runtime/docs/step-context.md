@@ -15,11 +15,12 @@
 | `reviewRound` | 지금까지의 검토 수정 횟수 |
 | `missing` | 일부 입력 없이 실행할 때만 전달(KAN-49). 앞 단계가 빠지거나(`excluded`) 그 때문에 실행되지 않아(`blocked`) 비어 있는 입력 포트 목록이다. 일부 입력을 허용한(`partial_input`) 합류 단계에만 생긴다 |
 | `outputChars` | 포트별 출력 목표 글자 수. `run.ts`가 `outputLengthTargets`로 구해 `limits.outputChars`로 넘긴다 |
+| `sources` | 입력값마다 그 값을 만든 노드 출력(`노드.포트`)과 Input 노드 id. `run.ts`가 연결을 따라 값을 모을 때 함께 넘긴다(`StepRequest.sources`). 한도 초과 진단에만 쓰고 프롬프트에는 넣지 않는다 |
 
 출력은 둘 중 하나다.
 
 - `{ ok: true, prompt, chars }`: 모델에 보낼 JSON 문자열. 형식은 이전 `runStep`이 만들던 것과 한 글자도 다르지 않다. 확인 방법은 아래 "검증"에 적었다.
-- `{ ok: false, code: 'CONTEXT_LIMIT', chars, limit }`: 한도 초과. 잘린 프롬프트는 만들지 않는다.
+- `{ ok: false, code: 'CONTEXT_LIMIT', chars, limit, parts }`: 한도 초과. 잘린 프롬프트는 만들지 않는다. `parts`는 입력 포트별 길이(수정 단계는 검토 의견 `revision.issues` 포함)와 나머지 지시문(`instructions`) 길이를 긴 순서로 담고, 합계는 `chars`와 같다. 입력에는 그 값을 만든 노드 출력(`source`, `노드.포트`)을 붙인다. Input 노드면 사람이 직접 줄일 수 있는 입력이고, 다른 작업 노드면 앞 단계의 출력이다.
 
 프롬프트의 키 순서는 `node`, `intent`, `task`, `inputs`, `revision`, `review_round`, (`missing_inputs`, `missing_rules`), `revision_rules`, `output_ports`, (`target_output_chars`, `length_guidance`), `example`, `contract`, `rules`다. Demo 응답(`task/desktop.ts`), 이어하기(`execution/resume.ts`), CLI 진행 출력(`execution/cli.ts`)이 프롬프트를 다시 읽으므로 키를 빼거나 이름을 바꾸지 않는다.
 
@@ -27,7 +28,9 @@
 
 - 한도는 `STEP_CONTEXT_CHARS`(40,000 UTF-16 단위, JSON 이스케이프 후 길이)다. `runStep`은 `limits.contextChars`로 받은 값을 쓰고, `src/run.ts`의 `runModel`도 이 모듈의 상수를 쓴다.
 - 한도를 넘으면 **자르거나 요약하거나 입력을 빼지 않는다.** 모델을 호출하기 전에 `CONTEXT_LIMIT`(phase `input_routing`)로 실패한다. 근거 자료를 몰래 줄이면 최종 검토가 원본과 대조한다는 계약이 깨지기 때문이다.
-- 오류 코드(`CONTEXT_LIMIT`)와 화면 안내, `desktop.ts`·`desktop-cli.ts`의 응답 형식, 실행 기록 형식은 그대로다.
+- 실행 기록의 `diagnostic`에 현재 길이와 입력별 길이를 남긴다. 예: `message`는 "…전체 문맥 한도(40,000자)를 초과했습니다. 현재 41,782자입니다. 긴 입력부터 줄이세요.", `fields`는 `["inputs.data ← input.proposals: 20002자", "inputs.requirements ← input.requirements: 20002자", "instructions: 1778자"]`(최대 10개). 수정 단계에서는 `revision.original_inputs.<포트> ← <Input 노드>.<포트>`, `revision.previous_outputs.<포트> ← <이 노드>.<포트>`로 나눠 적고, 최종 검토가 쓴 검토 의견은 `revision.issues`로 따로 적는다(지시문 길이에 섞지 않음).
+- 입력별 크기 진단은 설계 문서 2.2의 제안이다(D3 결정은 "지금처럼 실패"까지). 기존 `diagnostic.fields` 자리에 넣으므로 실행 기록 형식은 바뀌지 않는다.
+- 오류 코드(`CONTEXT_LIMIT`)와 화면 안내, `desktop.ts`·`desktop-cli.ts`의 응답 형식, 실행 기록 형식은 그대로다. `diagnostic`은 화면이 읽지 않는다(실행 기록 `execution.json`과 CLI 출력에서 보인다). `CONTEXT_LIMIT`는 재시도하지 않는다.
 
 ## 출력 길이 목표
 
@@ -39,6 +42,7 @@
 
 | 참고 구현 | 판단 | 이유 |
 | --- | --- | --- |
+| 입력별 출처(`ContextInputEntry.source`) | 가져옴 | 한도 초과 진단에서 사람이 줄일 수 있는 입력과 앞 단계 출력을 구분한다 |
 | 토큰 예산(`estimateTokens`·문맥 창·출력 예약·여유분, `CONTEXT_BUDGET`) | 가져오지 않음 | 아래 계산처럼 40,000자 상한에서는 걸리지 않는다. 걸리게 하려면 문맥 창 설정(`<PREFIX>_CONTEXT_TOKENS`), 실행 호출부 연결, 화면 안내(지금 "40,000자"로 고정) 변경이 함께 필요하다 |
 | 문맥 창 기준 입력 한도(`inputLimit`, 128k 창에서 Gateway 97,216자) | 가져오지 않음 | 40,000자 상한을 올리는 제품 결정이다. 화면 안내와 계획 생성 지시(`generator/prompt.ts`)도 40,000자를 전제한다 |
 | 자동 발췌·재정렬(`auto-excerpt`·`excerpt-rerank`) | 가져오지 않음 | 한도를 넘으면 자르지 않고 실패한다는 결정(D3)과 맞지 않고, 재정렬은 외부 Hub로 자료를 보낸다 |
@@ -52,5 +56,5 @@
 
 ## 검증
 
-- `tests/execution-context.test.ts`: 출력 길이 목표, 문맥 구성, 키 순서(빠진 입력 포함), 최종 검토, 수정 단계, 한도 경계(정확히 한도면 통과, 1자 넘으면 실패), Input·Output 노드 거부, 실행 기록의 `CONTEXT_LIMIT`.
-- develop(e9eab7f)과의 비교: 무작위 계획 300개(병렬 187·순차 113, 동시 실행 1·2·4, 수정·한도 초과·형식 위반 포함)를 같은 고정 응답으로 두 코드에서 실행했다. 모든 프롬프트와 실행 기록이 같았다. 모의 실행이며 Live 호출은 하지 않았다.
+- `tests/execution-context.test.ts`: 출력 길이 목표, 문맥 구성, 키 순서(빠진 입력 포함), 최종 검토, 수정 단계, 한도 경계(정확히 한도면 통과, 1자 넘으면 실패), 초과 시 입력별 길이·출처와 합계, 출처가 없을 때, 수정 단계 초과 보고(원본·이전 산출물의 출처), 긴 검토 의견을 지시문과 따로 보고, Input·Output 노드 거부, 실행 기록 진단(재시도 없음).
+- develop(e9eab7f)과의 비교: 무작위 계획 300개(병렬 187·순차 113, 동시 실행 1·2·4, 수정·한도 초과·형식 위반 포함)를 같은 고정 응답으로 두 코드에서 실행했다. 모든 프롬프트가 같았고, 실행 기록은 `CONTEXT_LIMIT` 진단의 문구 뒷부분과 `fields`만 달랐다(41건). 모의 실행이며 Live 호출은 하지 않았다.

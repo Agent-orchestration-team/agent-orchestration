@@ -248,11 +248,11 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
       };
       begin(tracked?.attempts.length ? 'revision' : 'initial');
       try {
-        const inputs: Record<string, string> = {};
+        const inputs: Record<string, string> = {}, sources: Record<string, string> = {};
         // A left-out or blocked source has no result (KAN-49): its ports stay empty.
         for (const e of workflow.edges.filter(e => e.target_node === n.id)) {
           const v = results.get(e.source_node)?.[e.source_port];
-          if (v !== undefined) inputs[e.target_port] = v;
+          if (v !== undefined) { inputs[e.target_port] = v; sources[e.target_port] = `${e.source_node}.${e.source_port}`; }
         }
         // Only a step that accepts partial input may leave out the ports of a missing source; any other empty port fails.
         const missing = left.partial.get(n.id) ?? [];
@@ -265,7 +265,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
         for (let retry = 0; ; retry++) {
           result = await runStep({
             node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, ...(missing.length ? { missing } : {}),
-            limits: { contextChars: STEP_CONTEXT_CHARS, outputChars }, signal,
+            limits: { contextChars: STEP_CONTEXT_CHARS, outputChars }, sources: { inputs: sources, inputNode: inputNode.id }, signal,
             beforeCall: async () => {
               await persist();
               // A retry keeps the step Running; only the first call of an attempt chain reports it.
