@@ -128,11 +128,14 @@ function objectEnd(body: string, start: number): number {
  */
 export function parseLooseModelJson(answer: string): unknown {
   try { return JSON.parse(answer); } catch { /* fall through */ }
-  const body = /```(?:json)?\s*([\s\S]*?)```/.exec(answer)?.[1] ?? answer;
-  const start = body.indexOf('{'), end = body.lastIndexOf('}');
-  if (start >= 0 && end > start) { try { return JSON.parse(body.slice(start, end + 1)); } catch { /* fall through */ } }
-  const close = start >= 0 ? objectEnd(body, start) : -1;
-  if (close > 0) { try { return JSON.parse(body.slice(start, close)); } catch { /* fall through */ } }
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(answer)?.[1];
+  // A fence closes early when a string in the JSON holds ``` (a code sample in a task): then the whole answer is searched.
+  for (const body of fenced === undefined ? [answer] : [fenced, answer]) {
+    const start = body.indexOf('{'), end = body.lastIndexOf('}');
+    if (start >= 0 && end > start) { try { return JSON.parse(body.slice(start, end + 1)); } catch { /* fall through */ } }
+    const close = start >= 0 ? objectEnd(body, start) : -1;
+    if (close > 0) { try { return JSON.parse(body.slice(start, close)); } catch { /* fall through */ } }
+  }
   return answer;
 }
 

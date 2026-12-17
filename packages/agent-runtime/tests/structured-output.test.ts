@@ -123,6 +123,9 @@ test('prompt 방식 응답은 코드 블록·설명 문장·닫힌 뒤 반복된
   assert.deepEqual(parseLooseModelJson('{"a":1}'), { a: 1 });
   assert.deepEqual(parseLooseModelJson('결과입니다.\n```json\n{"a":"}"}\n```\n끝'), { a: '}' });
   assert.deepEqual(parseLooseModelJson('{"a":{"b":"{"}},"questions":[],"workflow":null}'), { a: { b: '{' } });
+  // A code sample inside a string closes the fence early; the whole answer is searched instead.
+  assert.deepEqual(parseLooseModelJson('계획입니다.\n```json\n{"task":"예시 ```bash\\nls\\n``` 실행"}\n```'), { task: '예시 ```bash\nls\n``` 실행' });
+  assert.equal(parseLooseModelJson('형식은 {이렇게} 씁니다.\n```json\n{"a":\n```'), '형식은 {이렇게} 씁니다.\n```json\n{"a":\n```');
   assert.equal(parseLooseModelJson('JSON 없음'), 'JSON 없음'); // left to validation and the repair loop
   assert.equal(parseLooseModelJson('{"a":'), '{"a":');
 });
