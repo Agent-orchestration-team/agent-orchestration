@@ -217,6 +217,7 @@
   - Input: 2만 수정 모양. 3·4 대신 지금 문구 「업무 요청과 실행 전에 입력한 자료가 이 단계에서 Workflow로 들어갑니다.」, 6.
   - Output: 2만 수정 모양. 지금 문구 「마지막 검토를 통과한 결과가 이 단계에서 전달됩니다.」, 5.
   - 최종 검토: 라벨 `REVIEW 0n`. 7 아래에 `.subtle` 「검토가 수정을 요청하면 최대 2번 자동으로 고칩니다.」(Runtime 기본 `maxRevisions` 2: `src/execution/run.ts:23`).
+  - 일부 입력 허용 단계(`task.partial_input`이 `true`, KAN-48. 작업·최종 검토 모두): 7 아래에 `.subtle` 「일부 입력 허용 · 앞 갈래 일부가 실패해도 확보된 결과만으로 의미 있는 단계입니다.」 조작은 더하지 않는다. 지금 `workspace_query`의 단계 요약에는 이 값이 없다(`src-tauri/src/workspace/mod.rs` `Task`).
 
 ### 4.2 맨 아래 줄
 

@@ -27,13 +27,15 @@ export function previewGeneration(saved:unknown,availableInputs:Record<string,st
  const input=ordered.find(n=>n.type==='input')!;
  const readiness=assessReadiness(workflow,availableInputs);
  markdown+=`\n## 필요한 입력 자료\n\n| 이름 | 필수 | 유형 | 설명 |\n|---|---|---|---|\n`+input.output_ports.map(p=>`| ${md(p.name)} | ${p.required?'예':'아니오'} | ${p.type} | ${md(p.description)} |`).join('\n');
- markdown+=`\n\n## 작업 순서\n\n${parallel?'같은 묶음의 작업은 서로의 결과가 필요 없어 동시에 실행될 수 있습니다. 실제 실행 순서는 실행기가 정합니다.':'모든 작업이 앞 작업의 결과를 받아 차례로 실행됩니다.'}\n\n| 순서 | 묶음 | 단계 | 역할 | 앞 단계 |\n|---:|---:|---|---|---|\n`+ordered.map((n,i)=>`| ${i+1} | ${group.get(n.id)} | ${md(n.name)} | ${n.type==='input'?'입력':n.type==='output'?'최종 전달':n.task?.kind==='final_review'?'최종 검토':'작업'} | ${[...new Set(workflow.edges.filter(e=>e.target_node===n.id).map(e=>index.get(e.source_node)))].sort((a,b)=>a!-b!).map(x=>`${x}번`).join(', ')||'없음'} |`).join('\n');
+ markdown+=`\n\n## 작업 순서\n\n${parallel?'같은 묶음의 작업은 서로의 결과가 필요 없어 동시에 실행될 수 있습니다. 실제 실행 순서는 실행기가 정합니다.':'모든 작업이 앞 작업의 결과를 받아 차례로 실행됩니다.'}\n\n| 순서 | 묶음 | 단계 | 역할 | 앞 단계 |\n|---:|---:|---|---|---|\n`+ordered.map((n,i)=>`| ${i+1} | ${group.get(n.id)} | ${md(n.name)} | ${n.type==='input'?'입력':n.type==='output'?'최종 전달':n.task?.kind==='final_review'?'최종 검토':'작업'}${n.task?.partial_input?' · 일부 입력 허용':''} | ${[...new Set(workflow.edges.filter(e=>e.target_node===n.id).map(e=>index.get(e.source_node)))].sort((a,b)=>a!-b!).map(x=>`${x}번`).join(', ')||'없음'} |`).join('\n');
  for(const n of ordered){
   markdown+=`\n\n## ${index.get(n.id)}. ${md(n.name)}\n\n단계 ID: ${md(n.id)}\n\n`;
   const connections=workflow.edges.filter(e=>e.target_node===n.id).map(e=>`${index.get(e.source_node)}번 단계의 ${e.source_port} → ${e.target_port}`);
   markdown+=`받는 자료:\n\n${list(connections)}\n\n내보내는 자료:\n\n${list(n.output_ports.map(p=>`${p.name} (${p.type}, ${p.required?'필수':'선택'}): ${p.description}`))}\n`;
   if(!n.task)continue;
   const t=n.task;
+  // KAN-48: only a mark for now. The run still needs every branch; continuing with part of them comes with KAN-49.
+  if(t.partial_input)markdown+=`\n일부 입력 허용: 앞 갈래 중 일부가 실패해도 확보된 결과만으로 의미 있는 단계로 표시되어 있습니다. 확보된 결과로 이어서 실행하는 기능은 아직 없어, 지금은 앞 단계가 모두 끝나야 실행됩니다.\n`;
   markdown+=`\n목적: ${md(t.purpose)}\n\n작업 지시:\n\n${md(t.instructions)}\n\n완료 기준:\n\n${list(t.completion_criteria)}\n\n연결된 요구사항:\n\n${list(t.requirement_refs)}\n`;
   const origin=t.rationale.kind==='model_proposal'?'모델 제안 (외부 참고 근거 없음)':`${t.rationale.kind}: ${t.rationale.reference_id} / ${t.rationale.location}`;
   markdown+=`\n설계 근거: ${md(origin)}\n\n${md(t.rationale.reason)}\n\n선행 조건:\n\n${list(t.prerequisites.map(p=>`${p.kind}${p.input_port?` (${p.input_port})`:''}: ${p.description}`))}\n\n필요 도구:\n\n${list(t.required_tools)}\n\n미해결 기능:\n\n${list(t.missing_capabilities)}\n`;
