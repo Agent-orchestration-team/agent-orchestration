@@ -33,6 +33,7 @@ export function validationFailureMessage(codes: unknown) {
     MISSING_FINAL_REVIEW: "최종 검토 단계",
     NOT_REVIEWED: "최종 검토로 이어지지 않는 단계",
     REVIEW_NOT_LAST: "최종 검토 뒤의 연결(출력으로만 이어져야 함)",
+    REVIEW_RESULT_MISSING: "최종 검토가 받지 않은 작업 결과",
     SCHEMA_INVALID: "응답 자료 구조",
     INTENT_CHANGED_DURING_REPAIR: "보정 중 요청 조건 변경",
   };

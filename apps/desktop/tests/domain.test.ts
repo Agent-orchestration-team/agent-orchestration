@@ -41,6 +41,7 @@ describe("plan replies", () => {
       "확인 항목: 입력에서 이어지지 않는 단계, 최종 검토로 이어지지 않는 단계.");
     expect(message(["BOUNDARY_ORDER"])).toContain("확인 항목: 입력에서 출력까지의 연결.");
     expect(message(["REVIEW_NOT_LAST"])).toContain("확인 항목: 최종 검토 뒤의 연결(출력으로만 이어져야 함).");
+    expect(message(["REVIEW_RESULT_MISSING"])).toContain("확인 항목: 최종 검토가 받지 않은 작업 결과.");
     expect(message(["NON_SEQUENTIAL_GRAPH"])).toBe(
       "생성된 계획이 구조 또는 정책 검증을 통과하지 못했습니다. (VALIDATION_FAILED)");
   });
