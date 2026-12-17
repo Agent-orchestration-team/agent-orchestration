@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { executeDraft, ExecutionInput, type ExecutionRecord, type StepCall } from './run.js';
+import { executeDraft, ExecutionInput, type ExecuteOptions, type ExecutionRecord, type StepCall, type StepObserver } from './run.js';
 import { nodeRunsOf } from './node-runs.js';
 const stepSchema = z.object({ attempt: z.number().int().positive(), node_id: z.string(), outputs: z.record(z.string(), z.string()), verdict: z.string().nullable(), issues: z.array(z.string()) }).strict();
 const checkpointSchema = z.object({
@@ -42,7 +42,8 @@ function consistent(steps: SavedStep[], deps: Map<string, string[]> | null): boo
  * before any new model request. The new record points at the original (`resumed_from`, `node_runs[].reused_from`),
  * reused attempts have cause `reused`, and attempts run again are numbered after the original record's attempts.
  */
-export async function resumeExecution(value: unknown, call: StepCall, signal: AbortSignal, hooks: { checkpoint?: (record: ExecutionRecord) => Promise<void> } = {}): Promise<ExecutionRecord> {
+/** Parses and checks a record for resuming, then runs the probe (saved results only, no model call). */
+async function prepare(value: unknown, signal: AbortSignal, options: Pick<ExecuteOptions, 'concurrency'>) {
   const parsed = checkpointSchema.safeParse(value);
   if (!parsed.success) throw new ResumeError();
   const old = structuredClone(parsed.data), snapshot = old.snapshot;
@@ -60,7 +61,8 @@ export async function resumeExecution(value: unknown, call: StepCall, signal: Ab
     old.steps.forEach((step, index) => byNode.set(step.node_id, [...(byNode.get(step.node_id) ?? []), { step, index }]));
     return byNode;
   };
-  function replay(live: boolean) {
+  const run = { maxRevisions: snapshot.max_revisions, ...(options.concurrency !== undefined ? { concurrency: options.concurrency } : {}) };
+  function replay(live: StepCall | null) {
     const byNode = queues();
     let used = 0, exhausted = false;
     const invoke: StepCall = async (prompt, sig, schema) => {
@@ -72,26 +74,29 @@ export async function resumeExecution(value: unknown, call: StepCall, signal: Ab
       }
       exhausted = true;
       if (!live) throw new Error('REPLAY_COMPLETE');
-      return call(prompt, sig, schema);
+      return live(prompt, sig, schema);
     };
-    return { invoke, exhausted: () => exhausted, used: () => used };
+    /** Whether the node's next call takes a saved result. */
+    const replays = (id: string) => (byNode.get(id)?.length ?? 0) > 0;
+    return { invoke, replays, exhausted: () => exhausted, used: () => used };
   }
   // Marks reused attempts and continues attempt numbers from the original record (on each checkpoint copy and the result).
   const annotate = (record: ExecutionRecord) => {
     record.resumed_from = old.id;
+    record.resume = { kind: 'resume', ...(old.status === 'running' ? { recovered_interrupted: true as const } : {}) };
     let reused = 0;
     const byNode = queues();
-    for (const run of record.node_runs ?? []) {
-      const saved = byNode.get(run.node_id) ?? [];
-      let k = 0, next = lastSeq.get(run.node_id) ?? 0;
-      for (const attempt of run.attempts) {
+    for (const r of record.node_runs ?? []) {
+      const saved = byNode.get(r.node_id) ?? [];
+      let k = 0, next = lastSeq.get(r.node_id) ?? 0;
+      for (const attempt of r.attempts) {
         // A replayed call always succeeds, so a node's first attempts take its saved results in order; one still running
         // at this checkpoint is already the reused attempt (it completes with the saved result).
         const source = (attempt.status === 'completed' || attempt.status === 'running') && k < saved.length ? saved[k++]! : null;
         if (source) {
           attempt.cause = 'reused';
           attempt.sequence = seqAt.get(source.index) ?? source.step.attempt;
-          run.reused_from = { run_id: old.id, step_index: source.index };
+          r.reused_from = { run_id: old.id, step_index: source.index };
           if (attempt.status === 'completed') reused++;
         } else attempt.sequence = ++next;
       }
@@ -99,18 +104,58 @@ export async function resumeExecution(value: unknown, call: StepCall, signal: Ab
     record.reused_steps = record.node_runs ? reused : Math.min(old.steps.length, record.steps.length);
   };
   // Reconstruct and validate all saved outputs with the same runner before any new model request.
-  const probe = replay(false);
-  const checked = await executeDraft(snapshot.generation, snapshot.inputs, probe.invoke, signal, { maxRevisions: snapshot.max_revisions });
+  const probe = replay(null);
+  const checked = await executeDraft(snapshot.generation, snapshot.inputs, probe.invoke, signal, run);
+  if (!signal.aborted
+    // Every saved result must be asked for and accepted (a rejected one is missing from the probe's steps).
+    && (probe.used() !== old.steps.length || checked.steps.length !== old.steps.length || (!probe.exhausted() && checked.status !== 'completed' && checked.status !== 'needs_review'))) throw new ResumeError();
+  return { snapshot, run, replay, annotate, checked };
+}
+
+/** What resuming would do, without a model call (KAN-46 `task.resumePlan`). Throws ResumeError when the record cannot resume. */
+export async function resumePlan(value: unknown, signal: AbortSignal = new AbortController().signal): Promise<{ reuse: string[]; rerun: string[]; blocked: string[] }> {
+  const { checked } = await prepare(value, signal, {});
+  // The probe replays every saved result: a node it completed is reused as is; every other work step (not started,
+  // failed, or stopped mid-revision) makes a model call. Nothing stays blocked in a plain resume (a node left out of
+  // the run, KAN-49, will be the only reason).
+  const runs = checked.node_runs ?? [];
+  const done = (status: string) => status === 'completed' || status === 'attention';
+  return { reuse: runs.filter(r => done(r.status)).map(r => r.node_id), rerun: runs.filter(r => !done(r.status)).map(r => r.node_id), blocked: [] };
+}
+
+/**
+ * Resumes a stopped run as a new run (KAN-45, design Q1·Q2). Saved steps are reused by node ID: the n-th call of a node
+ * gets that node's n-th completed result, whatever order the run finished in, so parallel records resume too.
+ * A probe run without model calls first checks that every saved result is used and accepted; otherwise ResumeError,
+ * before any new model request. The new record points at the original (`resumed_from`, `node_runs[].reused_from`,
+ * `resume`), reused attempts have cause `reused`, and attempts run again are numbered after the original record's attempts.
+ * Events (KAN-46): a reused step sends one `Completed` with `reused: true` instead of Running/Completed; sequence counts
+ * the events sent, from 1.
+ */
+export async function resumeExecution(value: unknown, call: StepCall, signal: AbortSignal,
+  hooks: { checkpoint?: (record: ExecutionRecord) => Promise<void>; onStep?: StepObserver } = {}, options: Pick<ExecuteOptions, 'concurrency'> = {}): Promise<ExecutionRecord> {
+  const { snapshot, run, replay, annotate, checked } = await prepare(value, signal, options);
   if (signal.aborted) {
     annotate(checked);
     await hooks.checkpoint?.(structuredClone(checked)); return checked;
   }
-  // Every saved result must be asked for and accepted (a rejected one is missing from the probe's steps).
-  if (probe.used() !== old.steps.length || checked.steps.length !== old.steps.length || (!probe.exhausted() && checked.status !== 'completed' && checked.status !== 'needs_review')) throw new ResumeError();
   if (checked.status === 'cancelled') return checked;
-  const real = replay(true);
-  const result = await executeDraft(snapshot.generation, snapshot.inputs, real.invoke, signal, { maxRevisions: snapshot.max_revisions }, {
+  const real = replay(call);
+  let sequence = 0;
+  const pending = new Set<string>();
+  const onStep: StepObserver | undefined = hooks.onStep && (event => {
+    const send = (extra: { reused?: true } = {}) => hooks.onStep!({ ...event, sequence: ++sequence, ...extra });
+    if (event.status === 'Running' && real.replays(event.stepId)) { pending.add(event.stepId); return; }
+    if (pending.delete(event.stepId)) {
+      if (event.status === 'Completed') { send({ reused: true }); return; }
+      // Any other end of a held step (a run handed over or cancelled there) keeps the usual Running before it.
+      hooks.onStep!({ ...event, status: 'Running', sequence: ++sequence });
+    }
+    send();
+  });
+  const result = await executeDraft(snapshot.generation, snapshot.inputs, real.invoke, signal, run, {
     checkpoint: async state => { annotate(state); await hooks.checkpoint?.(state); },
+    ...(onStep ? { onStep } : {}),
   });
   annotate(result);
   return result;

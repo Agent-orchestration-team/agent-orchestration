@@ -15,7 +15,8 @@ export { nodeRunsOf, type NodeRun, type Attempt } from './node-runs.js';
  * Attention means only "a person has to look": the run ended as needs_review at this review step. */
 export type StepStatus = 'Running' | 'Completed' | 'Attention' | 'Failed' | 'Cancelled' | 'Skipped';
 /** sequence counts events of one run from 1 (KAN-40); reason explains a Skipped step. */
-export type StepObserver = (event: { stepId: string; status: StepStatus; runId: string; sequence: number; reason?: 'upstream_failed' | 'cancelled' }) => void;
+/** reused (KAN-46): a resumed run took this step's result from the original record without a model call. */
+export type StepObserver = (event: { stepId: string; status: StepStatus; runId: string; sequence: number; reason?: 'upstream_failed' | 'cancelled'; reused?: true }) => void;
 // Reserve the remaining space for original inputs, task instructions and JSON framing.
 const INTERMEDIATE_OUTPUT_CHARS = STEP_CONTEXT_CHARS * 0.6;
 
@@ -27,6 +28,8 @@ export interface ExecutionRecord {
   revised_from?: string;
   user_feedback?: string;
   resumed_from?: string;
+  /** How a resumed run was made (KAN-46): a plain resume; recovered_interrupted when the original was left running. */
+  resume?: { kind: 'resume'; recovered_interrupted?: true };
   reused_steps?: number;
   snapshot?: { version: 1; generation: unknown; inputs: Record<string, string>; max_revisions: number };
   revisions: number;
