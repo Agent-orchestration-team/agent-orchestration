@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { stepResponseSchema } from './schema.js';
 import { modelFailure, parseModelJson, stopFailure } from './errors.js';
 import type { WorkflowNode } from '../generator/schema.js';
-import { buildStepContext, STEP_CONTEXT_CHARS, type StepRevision } from './context.js';
+import { buildStepContext, STEP_CONTEXT_CHARS, type ContextSources, type StepContext, type StepRevision } from './context.js';
 
 /** Calls the model with one prompt. */
 export type StepCall = (prompt: string, signal: AbortSignal, responseSchema?: Record<string, unknown>) => Promise<string>;
@@ -29,6 +29,8 @@ export interface StepRequest {
     /** Target characters per output port, from the downstream fan-in. */
     outputChars: Record<string, number>;
   };
+  /** Where each input came from; used only to explain a CONTEXT_LIMIT failure. */
+  sources?: ContextSources;
   signal: AbortSignal;
   /** Runs after the prompt is checked and before the model is called (the Runtime saves and reports Running). Errors propagate. */
   beforeCall?: () => Promise<void>;
@@ -56,10 +58,16 @@ export function failureOf(e: unknown, phase: string): { code: string; message: s
     code = 'MODEL_OUTPUT_SCHEMA_INVALID'; message = 'AI 응답의 출력 포트·자료형·검토 상태가 실행 계약과 다릅니다.';
   }
   if (code === 'CONTEXT_LIMIT') message = '단계 입력과 작업 지시가 전체 문맥 한도(40,000자)를 초과했습니다.';
-  const fields = e instanceof z.ZodError ? e.issues.map(i => `${i.path.join('.')}: ${i.code}`).slice(0, 10) : [];
-  return { code, message, fields };
+  // Over the context limit: the current length, and the longest parts first so the person knows which input to shorten.
+  if (e instanceof ContextLimitError) message += ` 현재 ${e.context.chars.toLocaleString('en-US')}자입니다. 긴 입력부터 줄이세요.`;
+  const fields = e instanceof z.ZodError ? e.issues.map(i => `${i.path.join('.')}: ${i.code}`)
+    : e instanceof ContextLimitError ? e.context.parts.map(p => `${p.part}${p.source ? ` ← ${p.source}` : ''}: ${p.chars}자`) : [];
+  return { code, message, fields: fields.slice(0, 10) };
 }
 class HookError { constructor(readonly cause: unknown) {} }
+class ContextLimitError extends Error {
+  constructor(readonly context: Extract<StepContext, { ok: false }>) { super('CONTEXT_LIMIT'); }
+}
 
 /** One attempt of one work step: build the prompt, call the model, check the answer. */
 export async function runStep(request: StepRequest, call: StepCall): Promise<StepResult> {
@@ -71,8 +79,9 @@ export async function runStep(request: StepRequest, call: StepCall): Promise<Ste
     for (const p of n.output_ports) shape[p.name] = p.required ? z.string().trim().min(1).max(20000) : z.string().max(20000).optional();
     const contract = z.object({ outputs: z.object(shape).strict(), verdict: isReview ? z.enum(['pass', 'needs_revision']) : z.preprocess(() => null, z.null()), issues: z.array(z.string().min(1)).max(30) }).strict();
     const context = buildStepContext({ node: n, intent: request.intent, inputs, revision: revision?.node_id === n.id ? revision : null,
-      reviewRound: request.reviewRound, outputChars: request.limits.outputChars, ...(request.missing?.length ? { missing: request.missing } : {}) }, request.limits.contextChars);
-    if (!context.ok) throw new Error('CONTEXT_LIMIT');
+      reviewRound: request.reviewRound, outputChars: request.limits.outputChars, ...(request.missing?.length ? { missing: request.missing } : {}),
+      ...(request.sources ? { sources: request.sources } : {}) }, request.limits.contextChars);
+    if (!context.ok) throw new ContextLimitError(context);
     const prompt = context.prompt;
     try { await request.beforeCall?.(); } catch (cause) { throw new HookError(cause); }
     signal.throwIfAborted();

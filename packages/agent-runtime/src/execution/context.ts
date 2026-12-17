@@ -29,10 +29,20 @@ export interface StepContextInput {
   missing?: MissingInput[];
   /** Target characters per output port (`outputLengthTargets`). */
   outputChars: Record<string, number>;
+  /** Where the values came from, for the CONTEXT_LIMIT report only. Never part of the prompt. */
+  sources?: ContextSources;
 }
+/** `node.port` of each routed input, and the Input node (the origin of a revision's original inputs). */
+export interface ContextSources { inputs: Record<string, string>; inputNode: string }
+/**
+ * Length of one variable part of the prompt, in UTF-16 units after JSON escaping.
+ * `source` is the node output a value came from (`node.port`), so a person can tell
+ * their own input (the Input node) from an earlier step's output.
+ */
+export interface ContextPart { part: string; chars: number; source?: string }
 export type StepContext =
   | { ok: true; prompt: string; chars: number }
-  | { ok: false; code: 'CONTEXT_LIMIT'; chars: number; limit: number };
+  | { ok: false; code: 'CONTEXT_LIMIT'; chars: number; limit: number; parts: ContextPart[] };
 
 /**
  * Output length target per port of a work step. A port may feed several work steps: the target
@@ -51,10 +61,18 @@ export function outputLengthTargets(workflow: Workflow, node: Pick<WorkflowNode,
   return targets;
 }
 
+function measure(prefix: string, values: Record<string, string>, sourceOf: (port: string) => string | undefined): ContextPart[] {
+  return Object.entries(values).map(([port, value]) => {
+    const source = sourceOf(port);
+    return { part: `${prefix}.${port}`, chars: JSON.stringify(value).length, ...(source ? { source } : {}) };
+  });
+}
+
 /**
  * Builds the model context of one work step (work or final_review). The key order is part of the contract (design D4):
  * the Demo, resume and CLI read the prompt back. Over the limit it never truncates, summarizes or drops an input:
- * it reports CONTEXT_LIMIT before any model call (design D3).
+ * it reports CONTEXT_LIMIT before any model call (design D3), with the length and origin of each input
+ * so the person can see which one to shorten.
  */
 export function buildStepContext(input: StepContextInput, limit = STEP_CONTEXT_CHARS): StepContext {
   const { node, revision } = input;
@@ -76,5 +94,15 @@ export function buildStepContext(input: StepContextInput, limit = STEP_CONTEXT_C
     rules: STEP_RULES,
   });
   if (prompt.length <= limit) return { ok: true, prompt, chars: prompt.length };
-  return { ok: false, code: 'CONTEXT_LIMIT', chars: prompt.length, limit };
+  // Original inputs come from the Input node; previous outputs are this node's own; routed inputs follow their edge.
+  const sources = input.sources;
+  const data = revision
+    ? [...measure('revision.original_inputs', revision.original_inputs, port => sources && `${sources.inputNode}.${port}`),
+      ...measure('revision.previous_outputs', revision.previous_outputs, port => `${revision.node_id}.${port}`),
+      // The final review's issues are model text, not instructions: count them apart so a long list is not blamed on the plan.
+      { part: 'revision.issues', chars: JSON.stringify(revision.issues).length }]
+    : measure('inputs', input.inputs, port => sources?.inputs[port]);
+  const dataChars = data.reduce((sum, part) => sum + part.chars, 0);
+  const parts = [...data, { part: 'instructions', chars: prompt.length - dataChars }].sort((a, b) => b.chars - a.chars);
+  return { ok: false, code: 'CONTEXT_LIMIT', chars: prompt.length, limit, parts };
 }

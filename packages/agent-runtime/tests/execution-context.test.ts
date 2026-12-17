@@ -7,8 +7,11 @@ import { DEMO_REQUEST, sampleDraft } from '../src/generator/demo.js';
 const draft = sampleDraft();
 const workflow = draft.workflow!;
 const node = (id: string) => workflow.nodes.find(n => n.id === id)!;
+// What run.ts passes: the edge each routed input came from, and the Input node.
+const sourcesOf = (id: string) => ({ inputNode: 'input',
+  inputs: Object.fromEntries(workflow.edges.filter(e => e.target_node === id).map(e => [e.target_port, `${e.source_node}.${e.source_port}`])) });
 const base = (id: string, inputs: Record<string, string>): StepContextInput =>
-  ({ node: node(id), intent: draft.intent, inputs, revision: null, reviewRound: 0, outputChars: outputLengthTargets(workflow, node(id)) });
+  ({ node: node(id), intent: draft.intent, inputs, revision: null, reviewRound: 0, outputChars: outputLengthTargets(workflow, node(id)), sources: sourcesOf(id) });
 
 test('출력 목표 글자 수는 가장 많은 입력을 받는 후속 작업에 맞추고 Output만 받는 포트에는 두지 않는다', () => {
   assert.deepEqual(outputLengthTargets(workflow, node('summarize')), { result: 12000 }); // compare: data, requirements
@@ -89,12 +92,51 @@ test('한도 경계: 정확히 한도면 통과하고 1자 넘으면 자르지 �
   assert.equal(buildStepContext(input).ok && STEP_CONTEXT_CHARS, 40_000);
 });
 
+test('한도 초과 시 입력별 길이와 출처를 긴 순서로 알려 주고 합계가 전체 길이와 같다', () => {
+  const over = buildStepContext(base('summarize', { data: '가'.repeat(30000), requirements: '나'.repeat(12000) }));
+  assert.ok(!over.ok);
+  assert.equal(over.limit, STEP_CONTEXT_CHARS);
+  assert.deepEqual(over.parts.map(p => p.part), ['inputs.data', 'inputs.requirements', 'instructions']);
+  assert.equal(over.parts[0]!.chars, 30002); // JSON string quotes are counted
+  assert.deepEqual(over.parts.map(p => p.source), ['input.proposals', 'input.requirements', undefined]); // edge source; none for instructions
+  assert.equal(over.parts.reduce((sum, p) => sum + p.chars, 0), over.chars);
+});
+
+test('출처를 받지 못하면 길이만 알려 주고 출처는 비운다', () => {
+  const { sources: _omit, ...input } = base('summarize', { data: '가'.repeat(41000) });
+  const over = buildStepContext(input);
+  assert.ok(!over.ok);
+  assert.deepEqual(over.parts.map(p => [p.part, p.source]), [['inputs.data', undefined], ['instructions', undefined]]);
+});
+
+test('수정 단계의 한도 초과는 원본과 이전 산출물을 나눠 보고한다', () => {
+  const revision = { node_id: 'write', previous_outputs: { result: '가'.repeat(20000) }, issues: ['보완'], original_inputs: { proposals: '나'.repeat(21000), requirements: '조건' } };
+  const over = buildStepContext({ ...base('write', { data: '무시됨' }), revision });
+  assert.ok(!over.ok);
+  assert.deepEqual(over.parts.slice(0, 2).map(p => p.part), ['revision.original_inputs.proposals', 'revision.previous_outputs.result']);
+  assert.deepEqual(over.parts.slice(0, 2).map(p => p.source), ['input.proposals', 'write.result']); // Input node; this node's own draft
+  assert.ok(!over.parts.some(p => p.part.startsWith('inputs.')));
+  assert.equal(over.parts.reduce((sum, p) => sum + p.chars, 0), over.chars);
+});
+
+test('수정 단계의 검토 의견은 지시문이 아니라 따로 길이를 보고한다', () => {
+  const issues = Array.from({ length: 30 }, () => '이'.repeat(1200));
+  const revision = { node_id: 'write', previous_outputs: { result: '가'.repeat(5000) }, issues, original_inputs: { proposals: '나'.repeat(5000), requirements: '조건' } };
+  const over = buildStepContext({ ...base('write', {}), revision });
+  assert.ok(!over.ok);
+  assert.equal(over.parts[0]!.part, 'revision.issues'); // longest part, without a source node
+  assert.equal(over.parts[0]!.chars, JSON.stringify(issues).length);
+  assert.equal(over.parts[0]!.source, undefined);
+  assert.ok(over.parts.find(p => p.part === 'instructions')!.chars < 3000);
+  assert.equal(over.parts.reduce((sum, p) => sum + p.chars, 0), over.chars);
+});
+
 test('입력·출력 노드에는 Context Builder를 쓰지 않는다', () => {
   assert.throws(() => buildStepContext(base('input', {})), /작업 노드/);
   assert.throws(() => buildStepContext(base('output', {})), /작업 노드/);
 });
 
-test('실행 기록은 문맥 한도 초과를 CONTEXT_LIMIT로 남기고 모델을 호출하지 않는다', async () => {
+test('실행 기록의 CONTEXT_LIMIT 진단에 현재 길이와 입력별 길이·출처를 남기고 모델을 호출하지 않는다', async () => {
   let calls = 0;
   const record = await executeDraft({ outcome: 'draft', request: DEMO_REQUEST, response: sampleDraft() },
     { proposals: '가'.repeat(20000), requirements: '나'.repeat(20000) }, async () => { calls++; return ''; }, new AbortController().signal);
@@ -102,5 +144,9 @@ test('실행 기록은 문맥 한도 초과를 CONTEXT_LIMIT로 남기고 모델
   assert.equal(record.error, 'CONTEXT_LIMIT');
   assert.equal(record.diagnostic?.node_id, 'summarize');
   assert.equal(record.diagnostic?.phase, 'input_routing');
-  assert.match(record.diagnostic!.message, /40,000자/);
+  assert.match(record.diagnostic!.message, /40,000자.*현재 \d{2},\d{3}자/);
+  assert.deepEqual(record.diagnostic!.fields.slice(0, 2), ['inputs.data ← input.proposals: 20002자', 'inputs.requirements ← input.requirements: 20002자']);
+  assert.match(record.diagnostic!.fields[2]!, /^instructions: \d+자$/);
+  const run = record.node_runs!.find(r => r.node_id === 'summarize')!;
+  assert.deepEqual(run.attempts.map(a => a.error), [{ code: 'CONTEXT_LIMIT', phase: 'input_routing' }]); // never retried
 });
