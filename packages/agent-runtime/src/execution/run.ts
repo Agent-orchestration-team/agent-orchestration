@@ -9,6 +9,7 @@ import { stopFailure } from './errors.js';
 import { ReadyQueue, runSlots, saveQueue } from './scheduler.js';
 import { writerIds, type Attempt, type NodeRun } from './node-runs.js';
 import { exclusionPlan } from './partial.js';
+import { outputLengthTargets } from './context.js';
 
 export { STEP_CONTEXT_CHARS, type StepCall } from './step.js';
 export { nodeRunsOf, type NodeRun, type Attempt } from './node-runs.js';
@@ -18,8 +19,6 @@ export type StepStatus = 'Running' | 'Completed' | 'Attention' | 'Failed' | 'Can
 /** sequence counts events of one run from 1 (KAN-40); reason explains a Skipped step. */
 /** reused (KAN-46): a resumed run took this step's result from the original record without a model call. */
 export type StepObserver = (event: { stepId: string; status: StepStatus; runId: string; sequence: number; reason?: SkipReason; reused?: true }) => void;
-// Reserve the remaining space for original inputs, task instructions and JSON framing.
-const INTERMEDIATE_OUTPUT_CHARS = STEP_CONTEXT_CHARS * 0.6;
 
 export const ExecutionInput = z.record(z.string(), z.string().min(1).max(20000));
 export const RevisionOptions = z.object({ maxRevisions: z.number().int().min(0).max(3).default(2) }).strict();
@@ -260,22 +259,13 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
         for (const p of n.input_ports) if (p.required && !inputs[p.name]?.trim() && !missing.some(m => m.port === p.name)) throw new Error('MISSING_STEP_INPUT');
         if (n.type === 'output') { record.output = inputs; return true; }
         const isReview = n.task!.kind === 'final_review';
-        // A work product may feed several consumers. Budget for the tightest downstream
-        // fan-in; leave room for JSON, task instructions and the original request.
-        const outputLengthTargets: Record<string, number> = {};
-        for (const port of n.output_ports) {
-          const consumers = workflow.edges.filter(edge => edge.source_node === n.id && edge.source_port === port.name
-            && workflow.nodes.some(target => target.id === edge.target_node && target.type === 'work_step'));
-          if (consumers.length) {
-            const fanIn = Math.max(...consumers.map(edge => workflow.edges.filter(input => input.target_node === edge.target_node).length));
-            outputLengthTargets[port.name] = Math.floor(INTERMEDIATE_OUTPUT_CHARS / fanIn);
-          }
-        }
+        // A work product may feed several consumers: the Context Builder budgets for the tightest downstream fan-in.
+        const outputChars = outputLengthTargets(workflow, n);
         let result: Awaited<ReturnType<typeof runStep>>;
         for (let retry = 0; ; retry++) {
           result = await runStep({
             node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, ...(missing.length ? { missing } : {}),
-            limits: { contextChars: STEP_CONTEXT_CHARS, outputChars: outputLengthTargets }, signal,
+            limits: { contextChars: STEP_CONTEXT_CHARS, outputChars }, signal,
             beforeCall: async () => {
               await persist();
               // A retry keeps the step Running; only the first call of an attempt chain reports it.
