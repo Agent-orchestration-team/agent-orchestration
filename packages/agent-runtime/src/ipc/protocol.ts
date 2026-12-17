@@ -28,7 +28,7 @@ export const RequestSchema = z.discriminatedUnion('method', [
 export type Request = z.infer<typeof RequestSchema>;
 export type Message =
   | { protocolVersion: 1; type: 'ready'; methods: string[] }
-  // runId is added for task.run events (KAN-28); run.start-family events do not carry it yet.
+  // runId: task.run events (KAN-28) and run.start-family events (KAN-29).
   | { protocolVersion: 1; type: 'event'; requestId: string; event: 'step.status'; stepId: string; status: string; runId?: string }
   | { protocolVersion: 1; type: 'response'; requestId: string | null; ok: true; data: unknown }
   | { protocolVersion: 1; type: 'response'; requestId: string | null; ok: false; error: { code: string; message: string } };
