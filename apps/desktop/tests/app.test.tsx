@@ -150,6 +150,68 @@ it("includes attached text files in the plan request", async () => {
   expect(calls("agent_task")[0].payload.request).toBe("이 회의록을 요약해줘\n\n[첨부 자료: notes.md]\n- 결정: 금요일 배포");
 });
 
+it("reports plan failures and clarification requests with a toast only away from Home", async () => {
+  let resolve!: (value: unknown) => void;
+  routes = call => (call.command === "agent_task" ? new Promise(ok => (resolve = ok)) : backend(call));
+  render(<App />);
+  type("요청");
+  fireEvent.click(screen.getByRole("button", { name: "계획 생성" }));
+  act(() => useWorkspace.getState().navigate({ screen: "settings" }));
+  await act(async () => resolve({ status: "failed", error: "NETWORK_ERROR" }));
+  const notice = useWorkspace.getState().notice;
+  expect(notice?.kind).toBe("failed");
+  expect((await screen.findByText(notice?.kind === "failed" ? notice.message : "?")).closest(".toast")).not.toBeNull();
+
+  act(() => useWorkspace.setState({ error: "" }));
+  act(() => useWorkspace.getState().navigate({ screen: "home" }));
+  routes = call =>
+    call.command === "agent_task" ? new Promise(ok => (resolve = ok)) : backend(call);
+  fireEvent.click(screen.getByRole("button", { name: "계획 생성" }));
+  act(() => useWorkspace.getState().navigate({ screen: "runs" }));
+  await act(async () => resolve({ taskId, mode: "demo", status: "needs_clarification", markdown: "## 질문", inputs: [] }));
+  expect((await screen.findByText(/계획 전에 확인할 내용이 있습니다/)).closest(".toast")).not.toBeNull();
+});
+
+it("shows loading and failures for the result document and only enables download once loaded", async () => {
+  let resolve!: (value: unknown) => void;
+  routes = call =>
+    call.command === "workspace_query" && call.args.request.action === "get_artifact" ? new Promise(ok => (resolve = ok)) : backend(call);
+  history.replaceState(null, "", `/runs/${taskId}/${runId}`);
+  const view = render(<App />);
+  expect(await screen.findByText("결과물을 불러오고 있습니다…")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /answer\.md/ }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByRole("button", { name: /파일 다운로드/ })).toBeDisabled();
+  await act(async () => resolve(page({ ...runRow, kind: "artifact", name: "answer.md", markdown: "", files: undefined, hasWorkflow: undefined })));
+  // An empty document is a valid result and can be saved.
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: /파일 다운로드/ })).toBeEnabled());
+  view.unmount();
+
+  routes = call => {
+    if (call.command === "workspace_query" && call.args.request.action === "get_artifact") throw "MISSING";
+    if (call.command === "workspace_query" && call.args.request.action === "get_run")
+      return page({ ...runRow, mode: "unknown", steps: fixture.steps, graph, output: fixture.output, error: null });
+    return backend(call);
+  };
+  render(<App />);
+  expect(await screen.findByText(/요청한 저장 기록이 없습니다\. \(MISSING\)/)).toBeVisible();
+  expect(screen.queryByText("결과물을 불러오고 있습니다…")).not.toBeInTheDocument();
+  expect(screen.getByText(/RESULT · MODE UNKNOWN/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "실행 흐름 보기" }));
+  expect(await screen.findByText(/WORKFLOW RUN · MODE UNKNOWN/)).toBeVisible();
+  expect(screen.getAllByText("MODE UNKNOWN").length).toBeGreaterThan(0);
+  expect(screen.queryByText(/Live · 텍스트 작업만 실행/)).not.toBeInTheDocument();
+});
+
+it("lists a record with an unreadable time instead of failing the whole list", async () => {
+  routes = call =>
+    call.command === "workspace_query" && call.args.request.action === "list_runs" ? page({ ...runRow, time: "not a date" }) : backend(call);
+  history.replaceState(null, "", "/runs");
+  render(<App />);
+  expect(await screen.findByText("시각 미확인")).toBeVisible();
+  expect(document.body.textContent).not.toContain("Invalid Date");
+});
+
 it("lists saved records, opens them, and restores deep links and history", async () => {
   history.replaceState(null, "", "/workflows");
   render(<App />);
@@ -196,4 +258,96 @@ it("checks the Rust reception bridge from Settings and flags mismatched replies"
   expect(await screen.findByText("응답의 요청 ID가 보낸 요청과 다릅니다.")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Live" }));
   expect(useWorkspace.getState().mode).toBe("live");
+});
+
+it("keeps an open dialog open when its parent re-renders", async () => {
+  history.replaceState(null, "", `/workflows/${taskId}`);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Workflow 실행" }));
+  const dialog = await screen.findByRole("dialog", { name: "실행 전 확인" });
+  const showModal = vi.spyOn(HTMLDialogElement.prototype, "showModal");
+  const close = vi.spyOn(HTMLDialogElement.prototype, "close");
+  // A background job finishing re-renders the screen with a fresh inline onClose.
+  act(() => useWorkspace.getState().refresh());
+  act(() => useWorkspace.getState().notify("실행이 끝났습니다"));
+  expect(showModal).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  expect(dialog).toHaveAttribute("open");
+  // The latest handler still closes it on Escape (cancel).
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  showModal.mockRestore();
+  close.mockRestore();
+});
+
+it("keeps the clarification notice when no attached file is accepted", async () => {
+  routes = call =>
+    call.command === "agent_task" ? { taskId, mode: "demo", status: "needs_clarification", markdown: "## 질문", inputs: [] } : backend(call);
+  render(<App />);
+  type("보고서 써줘");
+  fireEvent.click(screen.getByRole("button", { name: "계획 생성" }));
+  expect(await screen.findByRole("heading", { name: "계획 전에 확인할 내용이 있습니다" })).toBeVisible();
+  const image = new File(["x"], "image.png", { type: "image/png" });
+  fireEvent.change(screen.getByLabelText("첨부 파일"), { target: { files: [image] } });
+  expect(await screen.findByText(/image\.png/)).toBeVisible();
+  expect(screen.getByRole("heading", { name: "계획 전에 확인할 내용이 있습니다" })).toBeVisible();
+});
+
+it("clears request and attachments on a new task, but not while a job runs", async () => {
+  let resolve!: (value: unknown) => void;
+  render(<App />);
+  type("첨부와 함께 정리");
+  const file = new File(["메모"], "notes.md", { type: "text/markdown" });
+  fireEvent.change(screen.getByLabelText("첨부 파일"), { target: { files: [file] } });
+  expect(await screen.findByText("notes.md")).toBeVisible();
+  const newTask = () => {
+    // The collapsed sidebar shows the Home panel, with 새 업무 시작, when the Home icon gets focus.
+    fireEvent.focus(within(screen.getByRole("navigation", { name: "주요 메뉴" })).getByRole("button", { name: "Home" }));
+    fireEvent.click(screen.getByRole("button", { name: /새 업무 시작/ }));
+  };
+  newTask();
+  expect(request().value).toBe("");
+  expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
+  expect(useWorkspace.getState().attachments).toEqual([]);
+
+  routes = call => (call.command === "agent_task" ? new Promise(ok => (resolve = ok)) : backend(call));
+  type("진행 중인 요청");
+  fireEvent.change(screen.getByLabelText("첨부 파일"), { target: { files: [file] } });
+  expect(await screen.findByText("notes.md")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "계획 생성" }));
+  expect(await screen.findByText(/계획을 만들고 있습니다/)).toBeVisible();
+  act(() => useWorkspace.getState().navigate({ screen: "library" }));
+  fireEvent.click(await screen.findByRole("button", { name: "요청 예시" }));
+  fireEvent.click(screen.getAllByRole("button", { name: /이 요청으로 시작/ })[0]);
+  expect(location.pathname).toBe("/");
+  expect(request().value).toBe("진행 중인 요청");
+  newTask();
+  expect(location.pathname).toBe("/");
+  expect(request().value).toBe("진행 중인 요청");
+  expect(screen.getByText("notes.md")).toBeVisible();
+  await act(async () => resolve({ status: "failed", error: "NETWORK_ERROR" }));
+});
+
+it("names the run table's action column and links the Settings problem to its input", async () => {
+  history.replaceState(null, "", "/runs");
+  const { unmount } = render(<App />);
+  expect(await screen.findByRole("columnheader", { name: "열기" })).toBeInTheDocument();
+  unmount();
+  history.replaceState(null, "", "/settings");
+  render(<App />);
+  const input = screen.getByRole("textbox", { name: "수신 확인 메시지" });
+  expect(input).not.toHaveAttribute("aria-describedby");
+  fireEvent.change(input, { target: { value: "!!!" } });
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  expect(input).toHaveAccessibleDescription("이모지 밖의 글자나 숫자를 하나 이상 입력해 주세요.");
+  expect(screen.getByRole("alert")).toHaveTextContent("이모지 밖의 글자나 숫자를 하나 이상 입력해 주세요.");
+});
+
+it("labels each required input by its description, separate from the file button", async () => {
+  history.replaceState(null, "", `/workflows/${taskId}`);
+  useWorkspace.setState({ plans: { [taskId]: { kind: "generated", ...plan, mode: "demo" } as never } });
+  render(<App />);
+  const field = await screen.findByRole("textbox", { name: /회의록 원문/ });
+  expect(field.closest("label")).toBeNull();
+  expect(screen.getByRole("button", { name: /텍스트 파일에서 불러오기/ }).closest("label")).toBeNull();
 });

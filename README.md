@@ -137,6 +137,7 @@ pnpm build
 npm --prefix packages/agent-runtime run check
 npm --prefix packages/agent-runtime test
 cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+cargo clippy --locked --all-targets --manifest-path apps/desktop/src-tauri/Cargo.toml -- -D warnings
 ```
 
 최근 결과는 [통합 검증 기록](docs/validation/product-integration.md)에 있습니다. 이전 Windows 데모·Live 검증 기록은 [과거 통합 검증](docs/archive/integration/integration-test-results.md)에 보존되어 있습니다.

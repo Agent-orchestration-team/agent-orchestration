@@ -73,3 +73,17 @@ test('live run trims WORKFLOW_PROVIDER before choosing the provider',async()=>{
   assert.equal(result.status,'failed');assert.equal(result.error,'MODEL_CONFIG_ERROR');assert.ok(result.runId);
  }finally{await rm(root,{recursive:true,force:true});}
 });
+test('12,001자와 20,000자 요청도 계획을 만들고 Demo 실행이 CONTEXT_LIMIT 없이 끝난다',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'desktop-task-'));
+ try{
+  const over=await desktopTask({action:'plan',request:'가'.repeat(12001),mode:'demo'},{root,env:{}});
+  assert.equal(over.status,'draft');assert.equal(over.error,null);
+  const request=('요청 문단입니다.\n'.repeat(2000)).slice(0,20000);
+  assert.equal(request.length,20000);
+  const plan=await desktopTask({action:'plan',request,mode:'demo'},{root,env:{}});
+  assert.equal(plan.status,'draft');assert.equal(plan.error,null);
+  const result=await desktopTask({action:'run',taskId:plan.taskId,inputs:{}},{root,env:{}});
+  assert.equal(result.error,null);assert.equal(result.status,'completed');
+  await assert.rejects(desktopTask({action:'plan',request:'가'.repeat(20001),mode:'demo'},{root,env:{}}));
+ }finally{await rm(root,{recursive:true,force:true});}
+});

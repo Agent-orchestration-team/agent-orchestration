@@ -1,11 +1,23 @@
 import { useLayoutEffect, useRef } from "react";
 import { ArrowRight, FileText, MessageSquareText, Paperclip, X } from "lucide-react";
 import { requestProblem, useWorkspace } from "../app/store";
+import { useShallow } from "zustand/react/shallow";
 import { attachmentTypes, readTextFiles } from "../domain/attachments";
 import { ModePicker } from "./ModePicker";
 
 export function TaskComposer() {
-  const { draft, attachments, job, setDraft, addAttachments, removeAttachment, generatePlan, notify } = useWorkspace();
+  const { draft, attachments, job, setDraft, addAttachments, removeAttachment, generatePlan, notify } = useWorkspace(
+    useShallow(state => ({
+      draft: state.draft,
+      attachments: state.attachments,
+      job: state.job,
+      setDraft: state.setDraft,
+      addAttachments: state.addAttachments,
+      removeAttachment: state.removeAttachment,
+      generatePlan: state.generatePlan,
+      notify: state.notify,
+    })),
+  );
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const busy = Boolean(job);
@@ -22,7 +34,8 @@ export function TaskComposer() {
   async function attach(files: FileList | null) {
     if (!files?.length) return;
     const { accepted, rejected } = await readTextFiles(Array.from(files));
-    addAttachments(accepted);
+    // Adding nothing must not clear a clarification notice.
+    if (accepted.length) addAttachments(accepted);
     if (rejected.length) notify(`TXT·MD·CSV·JSON 텍스트 파일(2MiB 이하)만 첨부할 수 있습니다 · ${rejected.join(", ")}`);
   }
   return (

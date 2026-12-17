@@ -4,10 +4,11 @@ import { AgentError, type ModelResult } from "./types.js";
 import { openai } from "./providers/openai.js";
 import { gemini } from "./providers/gemini.js";
 import type { Transport } from "./providers/http.js";
+import { STEP_CONTEXT_CHARS } from "./execution/run.js";
 
 export async function runModel(provider: string, prompt: string, env: NodeJS.ProcessEnv = process.env, transport: Transport = fetch, options: { system?: string; signal?: AbortSignal; responseSchema?: Record<string, unknown> } = {}): Promise<ModelResult> {
   providerId(provider);
-  if (!prompt.trim() || prompt.length > 10_000) throw new AgentError("요청은 공백을 제외한 내용이 있고 UTF-16 기준 10,000 이하여야 합니다.");
+  if (!prompt.trim() || prompt.length > STEP_CONTEXT_CHARS) throw new AgentError("요청은 공백을 제외한 내용이 있고 UTF-16 기준 40,000 이하여야 합니다.");
   const settings = resolveSettings(provider, env);
   if (options.responseSchema && settings.backend === 'direct' && settings.provider === 'gemini')
     throw new AgentError('구조화 실행은 Gemini 본사 API를 아직 지원하지 않습니다. 학교 Gateway 설정을 사용하세요.');

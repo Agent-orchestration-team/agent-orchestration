@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Play,
@@ -13,13 +13,14 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import { useWorkspace } from "../app/store";
+import { useShallow } from "zustand/react/shallow";
 import { useGraphLayout } from "../app/useGraphLayout";
 import { Graph, stepLabel } from "../components/Graph";
 import { Dialog, Empty, Status, statusLabel } from "../components/ui";
 import MarkdownContent from "../components/markdown/MarkdownContent";
 import { attachmentTypes, readTextFiles } from "../domain/attachments";
 import { inputProblem, inputLimit, type InputField } from "../domain/run";
-import { queryErrorMessage, useQuery, type Graph as Plan, type GraphNode, type Run } from "../domain/workspace";
+import { formatTime, queryErrorMessage, useQuery, type Graph as Plan, type GraphNode, type Run } from "../domain/workspace";
 import { QueryWarnings } from "./Library";
 
 /** Inputs the person must provide: the input node's ports, except the request itself. */
@@ -31,12 +32,19 @@ export function planInputs(graph: Plan | null | undefined): InputField[] {
 }
 
 export function WorkflowPage({ taskId }: { taskId: string }) {
-  const s = useWorkspace();
+  const s = useWorkspace(useShallow(state => ({ inputs: state.inputs[taskId], job: state.job, navigate: state.navigate, plans: state.plans[taskId], revision: state.revision, runErrors: state.runErrors[taskId], runPlan: state.runPlan, select: state.select, selected: state.selected })));
   const [retry, setRetry] = useState(0);
   const { page, error } = useQuery({ action: "get_workflow", taskId }, s.revision + retry);
   const workflow = page?.items.find(item => item.kind === "workflow");
   const graph = workflow?.kind === "workflow" ? workflow.graph : undefined;
   const layout = useGraphLayout(taskId, graph);
+  // useGraphLayout returns a new move function each render; pass the memoized Graph a stable one
+  // that always calls the latest, so typing in an input does not redraw the canvas.
+  const latestMove = useRef(layout.move);
+  useLayoutEffect(() => {
+    latestMove.current = layout.move;
+  });
+  const moveNodes = useCallback((positions: Parameters<typeof layout.move>[0]) => latestMove.current(positions), []);
   const [list, setList] = useState(false);
   const [inspector, setInspector] = useState(true);
   const [tab, setTab] = useState<"preview" | "plan">("preview");
@@ -62,10 +70,10 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
       </div>
     );
   const runs = page.items.filter((item): item is Run => item.kind === "run");
-  const session = s.plans[taskId];
+  const session = s.plans;
   const fields = session?.inputs ?? planInputs(graph);
   const blockers = session?.blockers ?? [];
-  const values = s.inputs[taskId] ?? {};
+  const values = s.inputs ?? {};
   const mode = workflow.mode;
   const runnable = workflow.status === "draft" && !!graph && mode !== "unknown";
   const running = s.job?.kind === "run" && s.job.taskId === taskId;
@@ -79,7 +87,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
     : inputProblem(fields, blockers, values);
   const selectedNode = graph?.nodes.find(node => node.id === s.selected);
   const selectedEdge = s.selected?.startsWith("edge:") ? s.selected.slice(5) : undefined;
-  const lastError = s.runErrors[taskId];
+  const lastError = s.runErrors;
   return (
     <div className="workflow-page">
       <header className="workflow-bar">
@@ -140,7 +148,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                 list={list}
                 selected={s.selected}
                 onSelect={s.select}
-                onMove={layout.move}
+                onMove={moveNodes}
               />
             ) : (
               <Empty title="그래프가 없는 계획입니다">
@@ -235,7 +243,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                     </p>
                     <div className="mini-metrics">
                       <span>{graph?.nodes.filter(node => node.type === "work_step").length ?? 0} Work Steps</span>
-                      <span>{mode === "live" ? "Live · 실제 AI" : "Demo · 고정 예시"}</span>
+                      <span>{mode === "live" ? "Live · 실제 AI" : mode === "demo" ? "Demo · 고정 예시" : "MODE UNKNOWN"}</span>
                     </div>
                   </div>
                   <div className="inspector-section">
@@ -248,7 +256,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                       >
                         <Play size={15} />
                         <span>
-                          <strong>{new Date(run.time).toLocaleString("ko-KR")}</strong>
+                          <strong>{formatTime(run.time)}</strong>
                           <small>{run.files.join(" · ") || "결과물 없음"}</small>
                         </span>
                         <Status value={run.status} />
@@ -336,6 +344,7 @@ function InputsSection({ taskId, fields, disabled }: { taskId: string; fields: I
   const notify = useWorkspace(s => s.notify);
   const fileInput = useRef<HTMLInputElement>(null);
   const [target, setTarget] = useState("");
+  const labelId = useId();
   if (!fields.length)
     return (
       <div className="inspector-section">
@@ -346,14 +355,16 @@ function InputsSection({ taskId, fields, disabled }: { taskId: string; fields: I
   return (
     <div className="inspector-section">
       <h3>필요한 자료</h3>
-      {fields.map(field => (
-        <label className="field-label" key={field.name}>
-          <span>
+      {fields.map((field, index) => (
+        // A div, not a label: the field also holds the file button, which a label must not contain.
+        <div className="field-label" key={field.name}>
+          <span id={`${labelId}-${index}`}>
             {field.description || field.name} <span>{field.required ? "필수" : "선택"}</span>
           </span>
           {field.type === "text" ? (
             <>
               <textarea
+                aria-labelledby={`${labelId}-${index}`}
                 rows={4}
                 maxLength={inputLimit}
                 disabled={disabled}
@@ -376,7 +387,7 @@ function InputsSection({ taskId, fields, disabled }: { taskId: string; fields: I
           ) : (
             <small className="subtle">지원하지 않는 입력 형식 · {field.type}</small>
           )}
-        </label>
+        </div>
       ))}
       <input
         ref={fileInput}

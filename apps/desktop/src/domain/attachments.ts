@@ -12,7 +12,14 @@ export async function readTextFiles(files: Iterable<File>) {
       rejected.push(file.name);
       continue;
     }
-    const text = await file.text();
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      // The file may have been moved, deleted or locked after it was chosen.
+      rejected.push(file.name);
+      continue;
+    }
     if (text.includes("\u0000")) rejected.push(file.name);
     else accepted.push({ id: crypto.randomUUID(), name: file.name, text });
   }

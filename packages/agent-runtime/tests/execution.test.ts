@@ -25,7 +25,7 @@ test('후속 단계 입력이 모이는 정도에 맞춰 중간 결과 예산을
     if (prompt.node.id === 'write') {
       checkedWriter = true;
       // review consumes the original source, requirements and the written draft.
-      assert.equal(prompt.target_output_chars.result, 2000);
+      assert.equal(prompt.target_output_chars.result, 8000);
     }
     if (prompt.task.kind === 'final_review') {
       checkedReview = true;
@@ -39,11 +39,12 @@ test('후속 단계 입력이 모이는 정도에 맞춰 중간 결과 예산을
 
 test('커진 중간 결과는 절단하지 않고 검토 호출 전에 기존 문맥 한도로 차단한다', async () => {
   let reviewed = false;
-  const result = await executeDraft(saved(), inputs, async (raw, sig) => {
+  // review gets the original source and the draft; each fits alone (port output max 20,000), the sum does not.
+  const result = await executeDraft(saved(), { ...inputs, proposals: '원'.repeat(19000) }, async (raw, sig) => {
     const prompt = JSON.parse(raw);
     if (prompt.task.kind === 'final_review') reviewed = true;
     const reply = JSON.parse(await model()(raw, sig));
-    if (prompt.node.id === 'write') reply.outputs.result = '가'.repeat(10000);
+    if (prompt.node.id === 'write') reply.outputs.result = '가'.repeat(20000);
     return JSON.stringify(reply);
   }, signal());
   assert.equal(result.status, 'failed');
@@ -88,8 +89,22 @@ test('취소 후 다음 작업 호출 없음', async () => {
 });
 test('문맥 한도 초과 시 자르거나 원본을 생략하지 않음', async () => {
   let calls = 0;
-  const r = await executeDraft(saved(), { ...inputs, proposals: '가'.repeat(11000) }, async () => { calls++; return ''; }, signal());
+  // summarize receives both inputs; each is within the 20,000 limit but their sum is not.
+  const r = await executeDraft(saved(), { proposals: '가'.repeat(20000), requirements: '나'.repeat(20000) }, async () => { calls++; return ''; }, signal());
   assert.equal(r.error, 'CONTEXT_LIMIT'); assert.equal(calls, 0);
+  assert.match(r.diagnostic!.message, /40,000자/);
+});
+test('20,000자 입력 하나를 받는 단계는 문맥 한도 안에서 실행한다', async () => {
+  // Markdown-like text: newlines and quotes grow under JSON escaping.
+  const long = ('# 제목\n"인용" 본문 '.repeat(2000)).slice(0, 20000);
+  assert.equal(long.length, 20000);
+  let longest = 0;
+  const r = await executeDraft(saved(), { ...inputs, proposals: long }, model('pass', p => {
+    longest = Math.max(longest, JSON.stringify(p).length);
+    if (p.task.kind === 'final_review') assert.equal(p.inputs.source, long);
+  }), signal());
+  assert.equal(r.status, 'completed'); assert.equal(r.error, null);
+  assert.ok(longest > 20000);
 });
 test('초안이 아닌 응답은 실행하지 않음', async () => {
   const a = saved(); a.outcome = 'needs_clarification';
@@ -192,4 +207,13 @@ test('잘못된 수정 한도는 호출 전에 거부', async () => {
     assert.equal(r.status, 'failed');
   }
   assert.equal(calls, 0);
+});
+test('모델 응답 크기 초과는 실행 기록에 MODEL_RESPONSE_TOO_LARGE와 원인 문구로 남는다', async () => {
+  const { runModel } = await import('../src/run.js');
+  const { MAX_RESPONSE_BYTES } = await import('../src/providers/http.js');
+  const env = { OPENAI_API_KEY: 'test-openai', OPENAI_MODEL: 'test-gpt' };
+  const big = () => new Response('{}', { headers: { 'content-length': String(MAX_RESPONSE_BYTES + 1) } });
+  const r = await executeDraft(saved(), inputs, async (prompt, sig) => (await runModel('openai', prompt, env, async () => big(), { signal: sig })).text, signal());
+  assert.equal(r.status, 'failed'); assert.equal(r.error, 'MODEL_RESPONSE_TOO_LARGE');
+  assert.equal(r.diagnostic?.phase, 'model_call'); assert.match(r.diagnostic!.message, /크기 한도\(1MB\)/);
 });

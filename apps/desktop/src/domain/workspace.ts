@@ -44,7 +44,7 @@ function graph(v: unknown) {
     const ids = new Set(v.nodes.map(n => object(n) ? n.id : null));
     if (ids.size !== v.nodes.length || v.edges.some(e => !object(e) || !ids.has(e.source_node) || !ids.has(e.target_node))) return false;
   }
-  return v === null || (object(v) && string(v.name) && Array.isArray(v.nodes) && v.nodes.every(n => object(n) && string(n.id) && string(n.name) && ["input", "work_step", "output"].includes(String(n.type))
+  return v === null || (object(v) && string(v.name) && Array.isArray(v.nodes) && v.nodes.every(n => object(n) && string(n.id) && string(n.name) && string(n.type) && ["input", "work_step", "output"].includes(n.type)
     && ports(n.input_ports) && ports(n.output_ports) && task(n.task))
     && Array.isArray(v.edges) && v.edges.every(e => object(e) && [e.source_node, e.target_node, e.source_port, e.target_port].every(string)));
 }
@@ -53,7 +53,7 @@ function step(v: unknown) {
     && mapping(v.outputs) && Array.isArray(v.issues) && v.issues.every(string) && (v.verdict === null || v.verdict === "pass" || v.verdict === "needs_revision");
 }
 function item(v: unknown, q: Query): v is Item {
-  if (!object(v) || !id(v.taskId) || !string(v.title) || !string(v.time) || !string(v.status) || !["demo", "live", "unknown"].includes(String(v.mode))) return false;
+  if (!object(v) || !id(v.taskId) || !string(v.title) || !string(v.time) || !string(v.status) || !string(v.mode) || !["demo", "live", "unknown"].includes(v.mode)) return false;
   if ("taskId" in q && v.taskId !== q.taskId) return false;
   if (v.kind === "workflow") return ["list_workflows", "get_workflow"].includes(q.action) && ["draft", "failed", "needs_clarification"].includes(v.status)
     && (q.action !== "get_workflow" || (string(v.request) && nullable(v.goal) && nullable(v.markdown) && graph(v.graph)));
@@ -76,6 +76,11 @@ export function queryErrorMessage(code: string) {
   if (code === "MISSING") return "요청한 저장 기록이 없습니다.";
   if (code === "INVALID_RECORD" || code === "INVALID_RESPONSE") return "저장 기록의 내용을 읽을 수 없습니다.";
   return "저장 기록을 조회하지 못했습니다.";
+}
+/** Saved times are shown as written by the Runtime; one unreadable time must not break a whole list. */
+export function formatTime(time: string) {
+  const date = new Date(time);
+  return Number.isNaN(date.getTime()) ? "시각 미확인" : date.toLocaleString("ko-KR");
 }
 export function useQuery(query: Query | null, revision: number) {
   const key = JSON.stringify(query);

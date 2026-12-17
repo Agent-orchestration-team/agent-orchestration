@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { validatePlan } from "../src/domain/plan";
-import { inputProblem, validateRun } from "../src/domain/run";
-import { decode } from "../src/domain/workspace";
+import { bridgeFailure, validatePlan } from "../src/domain/plan";
+import { inputProblem, runErrorMessage, validateRun } from "../src/domain/run";
+import { decode, formatTime } from "../src/domain/workspace";
 import { composeRequest, readTextFiles } from "../src/domain/attachments";
 import { pathOf, routeOf } from "../src/app/routes";
 import { requestProblem } from "../src/app/store";
@@ -99,6 +99,27 @@ describe("workspace query", () => {
     const badTask = { ...graph, nodes: graph.nodes.map(node => ({ ...node, task: { purpose: 3 } })) };
     expect(() => decode(page({ ...detail, graph: badTask }), { action: "get_workflow", taskId })).toThrow();
   });
+  it("compares mode and node type only as strings, and shows unreadable times as unknown", () => {
+    expect(() => decode(page({ ...plan, mode: ["demo"] }), { action: "list_workflows" })).toThrow();
+    const detail = { ...plan, goal: null, markdown: null, request: "x" };
+    const arrayType = { ...graph, nodes: graph.nodes.map(node => ({ ...node, type: [node.type] })) };
+    expect(() => decode(page({ ...detail, graph: arrayType }), { action: "get_workflow", taskId })).toThrow();
+    // A bad time is still a string: the record is listed, and only its time is shown as unknown.
+    expect(decode(page({ ...plan, time: "not a date" }), { action: "list_workflows" }).items).toHaveLength(1);
+    expect(formatTime("not a date")).toBe("시각 미확인");
+    expect(formatTime(plan.time)).toBe(new Date(plan.time).toLocaleString("ko-KR"));
+  });
+});
+
+describe("error messages", () => {
+  it("passes every Rust agent_task message through and explains a missing data folder", () => {
+    for (const message of ["앱 데이터 폴더를 만들 수 없습니다.", "Runtime 작업 처리 실패", "요청 형식 오류", "입력 자료 크기 초과",
+      "Runtime 입력 오류", "Runtime 입력 전달 실패", "Runtime 출력 오류", "Runtime 출력 읽기 실패", "이미 AI 작업이 실행 중입니다."])
+      expect(bridgeFailure(message).message).toBe(message);
+    expect(bridgeFailure("DATA_DIR_UNAVAILABLE").message).toContain("AGENT_WORKSPACE_DATA_DIR");
+    expect(bridgeFailure("secret detail").message).toContain("Workflow 통신 오류");
+    expect(runErrorMessage("STRUCTURED_OUTPUT_UNSUPPORTED")).toContain("구조화 출력");
+  });
 });
 
 describe("app helpers", () => {
@@ -117,6 +138,13 @@ describe("app helpers", () => {
     expect(rejected).toEqual(["image.png", "binary.txt"]);
     expect(composeRequest(" 정리해줘 ", accepted)).toBe("정리해줘\n\n[첨부 자료: notes.md]\n회의 내용");
     expect(requestProblem("가".repeat(19990), accepted)).toContain("첨부");
+  });
+  it("rejects a text file that can no longer be read", async () => {
+    const gone = new File(["x"], "moved.md");
+    gone.text = () => Promise.reject(new DOMException("gone", "NotFoundError"));
+    const { accepted, rejected } = await readTextFiles([gone, new File(["남은 파일"], "kept.txt")]);
+    expect(accepted.map(file => file.name)).toEqual(["kept.txt"]);
+    expect(rejected).toEqual(["moved.md"]);
   });
   it("lays out the Runtime demo graph and derives node states from saved steps", () => {
     const positions = defaultPositions(graph);
