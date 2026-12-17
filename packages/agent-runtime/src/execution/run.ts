@@ -8,6 +8,10 @@ import { modelFailure, parseModelJson } from './errors.js';
 import { validateDraft } from '../generator/validate.js';
 
 export type StepCall = (prompt: string, signal: AbortSignal, responseSchema?: Record<string, unknown>) => Promise<string>;
+/** Work-step lifecycle, using the sidecar `step.status` values. Input and output nodes have no events.
+ * Attention means only "a person has to look": the run ended as needs_review at this review step. */
+export type StepStatus = 'Running' | 'Completed' | 'Attention' | 'Failed' | 'Cancelled' | 'Skipped';
+export type StepObserver = (event: { stepId: string; status: StepStatus; runId: string }) => void;
 // Whole step prompt (UTF-16, after JSON escaping). Sized so one 20,000-character input fits
 // together with the fixed instructions (~1,300), intent, task and port text, escaping headroom,
 // and the final review's draft (INTERMEDIATE_OUTPUT_CHARS split by fan-in). Inputs are summed.
@@ -33,7 +37,7 @@ export interface ExecutionRecord {
   diagnostic?: { node_id: string | null; phase: string; message: string; fields: string[] };
 }
 // Only text ports and LLM steps are supported; reject unsupported graphs before any call.
-export async function executeDraft(saved: unknown, rawInputs: unknown, call: StepCall, signal: AbortSignal, options: { maxRevisions?: number } = {}, hooks: { checkpoint?: (record: ExecutionRecord) => Promise<void>; checkOnly?: boolean } = {}): Promise<ExecutionRecord> {
+export async function executeDraft(saved: unknown, rawInputs: unknown, call: StepCall, signal: AbortSignal, options: { maxRevisions?: number } = {}, hooks: { checkpoint?: (record: ExecutionRecord) => Promise<void>; checkOnly?: boolean; onStep?: StepObserver } = {}): Promise<ExecutionRecord> {
   const record: ExecutionRecord = { id: randomUUID(), status: 'failed', current_node: null, updated_at: new Date().toISOString(), revisions: 0, steps: [], output: {}, error: null };
   const persist = async () => {
     record.updated_at = new Date().toISOString();
@@ -41,6 +45,11 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
   };
   let phase = 'input_validation';
   let activeNode: string | null = null;
+  // Events are sent after the matching checkpoint is saved; an observer never affects execution.
+  const emit = (stepId: string, status: StepStatus) => { try { hooks.onStep?.({ stepId, status, runId: record.id }); } catch { /* ignore */ } };
+  let order: string[] = [];
+  const done = new Set<string>();
+  let running: string | null = null, routing: string | null = null;
   try {
     const { maxRevisions } = RevisionOptions.parse(options);
     const envelope = z.object({ outcome: z.literal('draft'), request: GeneratorRequestSchema, response: z.unknown() }).parse(saved);
@@ -61,6 +70,7 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
     record.snapshot = structuredClone({ version: 1 as const, generation: envelope, inputs: values, max_revisions: maxRevisions });
     record.status = 'running';
     await persist();
+    order = workOrder(workflow);
     const results = new Map<string, Record<string, string>>([[inputNode.id, values]]);
     const pending = workflow.nodes.filter(n => n.type !== 'input');
     let revision: { node_id: string; previous_outputs: Record<string, string>; issues: string[]; original_inputs: Record<string, string> } | null = null;
@@ -70,6 +80,7 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
       if (index < 0) throw new Error('DEPENDENCY_ERROR');
       const n = pending.splice(index, 1)[0]!;
       activeNode = n.id; record.current_node = n.id; phase = 'input_routing';
+      routing = n.type === 'work_step' ? n.id : null;
       const inputs: Record<string, string> = {};
       for (const e of workflow.edges.filter(e => e.target_node === n.id)) {
         const v = results.get(e.source_node)![e.source_port];
@@ -108,6 +119,7 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
       });
       if (prompt.length > STEP_CONTEXT_CHARS) throw new Error('CONTEXT_LIMIT');
       await persist();
+      running = n.id; done.delete(n.id); emit(n.id, 'Running');
       signal.throwIfAborted();
       phase = 'model_call';
       const raw = await call(prompt, signal, stepResponseSchema(n.output_ports, isReview));
@@ -120,19 +132,25 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
       record.steps.push({ attempt: record.steps.filter(s => s.node_id === n.id).length + 1, node_id: n.id, outputs, verdict: answer.verdict, issues: answer.issues });
       results.set(n.id, outputs);
       await persist();
-      if (isReview && (answer.verdict !== 'pass' || answer.issues.length)) {
-        if (record.revisions >= maxRevisions) { record.status = 'needs_review'; await persist(); return record; }
+      const revisionRequested = isReview && (answer.verdict !== 'pass' || answer.issues.length > 0);
+      running = null; routing = null; done.add(n.id);
+      if (revisionRequested) {
+        // Only a run that stops for a person (needs_review) shows the review as Attention.
+        const handOver = async () => { record.status = 'needs_review'; await persist(); emit(n.id, 'Attention'); return record; };
+        if (record.revisions >= maxRevisions) return handOver();
         const previous = [...record.steps].reverse().find(step => workflow.nodes.some(node => node.id === step.node_id && node.task?.kind === 'work'));
         const writer = workflow.nodes.find(node => node.id === previous?.node_id);
-        if (!writer || !previous) { record.status = 'needs_review'; await persist(); return record; }
+        if (!writer || !previous) return handOver();
+        // An automatic revision follows: the review step itself finished, then the writer and the review run again.
+        emit(n.id, 'Completed');
         revision = { node_id: writer.id, previous_outputs: previous.outputs,
           issues: answer.issues.length ? answer.issues : ['최종 검토가 수정 필요로 판정했습니다. 원본과 사용자 요구사항을 다시 대조하여 전체 산출물을 수정하세요.'],
           original_inputs: values };
         record.revisions++;
         results.delete(writer.id); results.delete(n.id);
+        done.delete(writer.id); done.delete(n.id);
         pending.unshift(writer, n);
-
-      }
+      } else emit(n.id, 'Completed');
     }
     record.status = 'completed'; record.current_node = null;
   } catch (e) {
@@ -156,5 +174,25 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
 
   }
   await persist();
+  if (record.status === 'failed' || record.status === 'cancelled') {
+    // Same shape as the sidecar workflow path: the stopped step, then Skipped for the steps that did not run.
+    const target = running ?? routing ?? (record.status === 'cancelled' ? order.find(id => !done.has(id)) ?? null : null);
+    if (target) {
+      emit(target, record.status === 'cancelled' ? 'Cancelled' : 'Failed');
+      for (const id of order.slice(order.indexOf(target) + 1)) if (!done.has(id)) emit(id, 'Skipped');
+    }
+  }
   return record;
+}
+/** The unique execution order of work steps; validation only admits sequential graphs. */
+function workOrder(workflow: { nodes: { id: string; type: string }[]; edges: { source_node: string; target_node: string }[] }): string[] {
+  const seen = new Set(workflow.nodes.filter(n => n.type === 'input').map(n => n.id));
+  const left = workflow.nodes.filter(n => n.type !== 'input'), result: string[] = [];
+  while (left.length) {
+    const i = left.findIndex(n => workflow.edges.filter(e => e.target_node === n.id).every(e => seen.has(e.source_node)));
+    if (i < 0) break;
+    const [n] = left.splice(i, 1);
+    seen.add(n!.id); if (n!.type === 'work_step') result.push(n!.id);
+  }
+  return result;
 }
