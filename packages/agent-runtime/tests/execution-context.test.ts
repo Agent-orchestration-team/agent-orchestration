@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildStepContext, MISSING_RULES, outputLengthTargets, STEP_CONTEXT_CHARS, type StepContextInput } from '../src/execution/context.js';
 import { executeDraft } from '../src/execution/run.js';
+import { PORT_OUTPUT_CHARS } from '../src/execution/schema.js';
+import { validateDraft } from '../src/generator/validate.js';
+import { GeneratorRequestSchema } from '../src/generator/schema.js';
 import { DEMO_REQUEST, sampleDraft } from '../src/generator/demo.js';
 
 const draft = sampleDraft();
@@ -18,6 +21,17 @@ test('출력 목표 글자 수는 가장 많은 입력을 받는 후속 작업�
   assert.deepEqual(outputLengthTargets(workflow, node('compare')), { result: 8000 }); // recommend 2, write 3
   assert.deepEqual(outputLengthTargets(workflow, node('write')), { result: 8000 }); // review: data, requirements, source
   assert.deepEqual(outputLengthTargets(workflow, node('review')), {}); // Output only
+});
+
+test('입력이 하나뿐인 후속 작업으로 가는 출력도 목표가 포트 상한(20,000자)을 넘지 않는다', () => {
+  // compare keeps only summarize's result: fan-in 1 would give 40,000 × 0.6 = 24,000.
+  const single = structuredClone(draft);
+  const plan = single.workflow!, compare = plan.nodes.find(n => n.id === 'compare')!;
+  compare.input_ports = compare.input_ports.filter(p => p.name === 'data');
+  plan.edges = plan.edges.filter(e => !(e.target_node === 'compare' && e.target_port !== 'data'));
+  assert.equal(validateDraft(single, GeneratorRequestSchema.parse(DEMO_REQUEST)).validation.passed, true);
+  assert.deepEqual(outputLengthTargets(plan, plan.nodes.find(n => n.id === 'summarize')!), { result: PORT_OUTPUT_CHARS });
+  for (const n of plan.nodes) for (const t of Object.values(outputLengthTargets(plan, n))) assert.ok(t <= PORT_OUTPUT_CHARS);
 });
 
 test('작업 문맥에 노드·의도·입력·출력 계약을 담고 입력 원문을 그대로 전달한다', () => {

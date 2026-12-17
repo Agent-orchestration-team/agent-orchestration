@@ -1,5 +1,6 @@
 import type { DraftResponse, WorkflowNode } from '../generator/schema.js';
 import type { MissingInput } from './partial.js';
+import { PORT_OUTPUT_CHARS } from './schema.js';
 
 // Whole step prompt (UTF-16, after JSON escaping). Sized so one 20,000-character input fits
 // together with the fixed instructions (~1,300), intent, task and port text, escaping headroom,
@@ -47,6 +48,8 @@ export type StepContext =
 /**
  * Output length target per port of a work step. A port may feed several work steps: the target
  * follows the consumer with the most incoming edges. Ports that only reach the Output node get none.
+ * A target never exceeds what one port may hold: a consumer with a single input would otherwise get 24,000,
+ * and a model that followed it would fail the output contract (MODEL_OUTPUT_SCHEMA_INVALID).
  */
 export function outputLengthTargets(workflow: Workflow, node: Pick<WorkflowNode, 'id' | 'output_ports'>): Record<string, number> {
   const targets: Record<string, number> = {};
@@ -55,7 +58,7 @@ export function outputLengthTargets(workflow: Workflow, node: Pick<WorkflowNode,
       && workflow.nodes.some(target => target.id === edge.target_node && target.type === 'work_step'));
     if (consumers.length) {
       const fanIn = Math.max(...consumers.map(edge => workflow.edges.filter(input => input.target_node === edge.target_node).length));
-      targets[port.name] = Math.floor(INTERMEDIATE_OUTPUT_CHARS / fanIn);
+      targets[port.name] = Math.min(PORT_OUTPUT_CHARS, Math.floor(INTERMEDIATE_OUTPUT_CHARS / fanIn));
     }
   }
   return targets;
