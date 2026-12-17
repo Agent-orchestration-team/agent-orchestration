@@ -22,6 +22,14 @@
         "tool"
       ],
       "allow_unclassified": false
+    },
+    "readiness_checks": {
+      "expected_status": "ready",
+      "expected_codes": [],
+      "inputs": {
+        "proposals": "기획안 A·B·C 본문",
+        "requirements": "개발 난이도·사용자 가치·차별성 기준"
+      }
     }
   },
   {
@@ -71,6 +79,9 @@
       ],
       "forbidden": [],
       "allow_unclassified": false
+    },
+    "readiness_checks": {
+      "expected_status": "blocked"
     }
   },
   {
@@ -91,6 +102,13 @@
       ],
       "forbidden": [],
       "allow_unclassified": false
+    },
+    "readiness_checks": {
+      "expected_status": "blocked",
+      "expected_codes": [
+        "TOOL_CONNECTION_REQUIRED"
+      ],
+      "fill_inputs": true
     }
   }
 ]
