@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { stepResponseSchema } from './schema.js';
+import { PORT_OUTPUT_CHARS, stepResponseSchema } from './schema.js';
 import { modelFailure, parseModelJson, stopFailure } from './errors.js';
 import type { WorkflowNode } from '../generator/schema.js';
 import { buildStepContext, STEP_CONTEXT_CHARS, type ContextSources, type StepContext, type StepRevision } from './context.js';
@@ -76,7 +76,7 @@ export async function runStep(request: StepRequest, call: StepCall): Promise<Ste
   try {
     const isReview = n.task!.kind === 'final_review';
     const shape: Record<string, z.ZodType> = {};
-    for (const p of n.output_ports) shape[p.name] = p.required ? z.string().trim().min(1).max(20000) : z.string().max(20000).optional();
+    for (const p of n.output_ports) shape[p.name] = p.required ? z.string().trim().min(1).max(PORT_OUTPUT_CHARS) : z.string().max(PORT_OUTPUT_CHARS).optional();
     const contract = z.object({ outputs: z.object(shape).strict(), verdict: isReview ? z.enum(['pass', 'needs_revision']) : z.preprocess(() => null, z.null()), issues: z.array(z.string().min(1)).max(30) }).strict();
     const context = buildStepContext({ node: n, intent: request.intent, inputs, revision: revision?.node_id === n.id ? revision : null,
       reviewRound: request.reviewRound, outputChars: request.limits.outputChars, ...(request.missing?.length ? { missing: request.missing } : {}),
