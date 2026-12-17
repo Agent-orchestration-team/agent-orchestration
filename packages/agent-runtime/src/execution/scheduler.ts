@@ -49,9 +49,9 @@ export function runSlots(queue: ReadyQueue, limit: number, signal: AbortSignal, 
             signal.throwIfAborted();
             const id = queue.take();
             if (id === null) { if (active) break; throw new Error('DEPENDENCY_ERROR'); }
-            // A run that throws instead of rejecting still settles its slot.
             let started: Promise<boolean>;
-            try { started = run(id); } catch (e) { started = Promise.reject(e); }
+            // A run that throws instead of rejecting is the first error: no further start.
+            try { started = run(id); } catch (e) { fail(e); break; }
             active++;
             started.then(ok => { if (ok) queue.complete(id); }, fail).finally(() => { active--; pump(); });
           }

@@ -38,7 +38,7 @@ export interface ExecutionRecord {
   record_version?: 2;
   started_at?: string;
   completed_at?: string | null;
-  /** Work steps run at once in this run. KAN-29 fixes it at 1. */
+  /** Work steps run at once in this run (KAN-29: 1; KAN-40: default 4, 1–8). */
   concurrency?: number;
   node_runs?: NodeRun[];
 }
@@ -200,11 +200,18 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
       }
       const events: Array<[string, StepStatus, SkipReason?]> = [...(work ? [[id, 'Failed'] as [string, StepStatus]] : []), ...order.filter(d => blocked.includes(d)).map(d => [d, 'Skipped', 'upstream_failed'] as [string, StepStatus, SkipReason])];
       // Nothing else runs or can start: the final save records this failure, then its events go out.
-      if (running.size === 0 && queue.size === 0) { deferred.push(...events); return; }
+      // `slots` counts this step too; another started step may still be waiting for its start save (not yet in `running`).
+      if (slots === 1 && queue.size === 0) { deferred.push(...events); return; }
       await persist();
       for (const [d, status, reason] of events) emit(d, status, reason);
     };
+    // Steps inside a slot callback, from entry to exit (including those still saving their start).
+    let slots = 0;
     await runSlots(queue, concurrency, signal, async id => {
+      slots++;
+      try { return await runNode(id); } finally { slots--; }
+    });
+    async function runNode(id: string): Promise<boolean> {
       const n = byId.get(id)!;
       activeNode = n.id; record.current_node = n.id;
       let nodePhase = 'input_routing'; phase = nodePhase;
@@ -253,6 +260,8 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
           begin('retry');
           await persist();
           await delay(retryDelay, signal);
+          // Cancelled while saving or waiting: no further call.
+          if (signal.aborted) break;
         }
         nodePhase = result.ok ? 'output_validation' : result.phase; phase = nodePhase;
         if (!result.ok) throw new StepFailed(result.cause, result);
@@ -300,7 +309,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
         await isolate(n.id, nodePhase, failure);
         return false;
       }
-    });
+    }
     if (firstFailure) {
       const f = firstFailure as NonNullable<typeof firstFailure>;
       record.status = 'failed'; record.error = f.code; phase = f.phase; activeNode = f.node;
@@ -313,7 +322,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
 }
 type Workflow = NonNullable<DraftResponse['workflow']>;
 export type SkipReason = 'upstream_failed' | 'cancelled';
-const delay = (ms: number, signal: AbortSignal) => ms <= 0 ? Promise.resolve() : new Promise<void>(resolve => {
+const delay = (ms: number, signal: AbortSignal) => ms <= 0 || signal.aborted ? Promise.resolve() : new Promise<void>(resolve => {
   const timer = setTimeout(done, ms);
   function done() { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); }
   signal.addEventListener('abort', done, { once: true });
@@ -322,7 +331,7 @@ const delay = (ms: number, signal: AbortSignal) => ms <= 0 ? Promise.resolve() :
 class StepFailed extends Error { constructor(override readonly cause: unknown, readonly result: { code: string; message: string; fields: string[] }) { super(result.code); } }
 /** The run stopped for a person (needs_review); already saved and reported. */
 class HandOver extends Error {}
-/** The unique execution order of work steps; validation only admits sequential graphs. */
+/** Work steps in start order when every step finishes at once: the first ready step in plan order, repeatedly. */
 function workOrder(workflow: { nodes: { id: string; type: string }[]; edges: { source_node: string; target_node: string }[] }): string[] {
   const seen = new Set(workflow.nodes.filter(n => n.type === 'input').map(n => n.id));
   const left = workflow.nodes.filter(n => n.type !== 'input'), result: string[] = [];

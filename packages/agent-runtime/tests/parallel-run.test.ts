@@ -359,3 +359,47 @@ test('앱 경로: 병렬 계획은 아직 계획 검사에서 막히고(KAN-39 �
     assert.deepEqual(events.map(e => e.sequence), events.map((_, i) => i + 1));
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('실패 즉시 알림: 다른 갈래가 시작 저장을 기다리는 동안 실패해도 Failed·Skipped(upstream_failed)는 그 갈래가 끝나기 전에 나간다', async () => {
+  const deps = { a: [], b: [], review: ['a', 'b'] };
+  const g = gates(), events: string[] = [];
+  let release!: () => void, held = false;
+  const hold = new Promise<void>(r => { release = r; });
+  const done = executeUncheckedPlanForTests(plan(deps), INPUTS, async (prompt, signal) => {
+    if (JSON.parse(prompt).node.id === 'a') return 'not json';
+    return g.call(prompt, signal);
+  }, new AbortController().signal, { concurrency: 2 }, {
+    // b's start save waits until the test releases it; a fails meanwhile.
+    checkpoint: async r => { if (!held && r.node_runs?.find(x => x.node_id === 'b')?.status === 'running') { held = true; await hold; } },
+    onStep: e => events.push(`${e.stepId}:${e.status}`) });
+  await flush();
+  assert.ok(held, 'b is waiting for its start save');
+  release();
+  await flush();
+  assert.deepEqual(g.open.map(x => x.node), ['b'], 'b is still running');
+  assert.deepEqual(events, ['a:Running', 'b:Running', 'a:Failed', 'review:Skipped']);
+  g.open[0]!.resolve(ok(g.open[0]!.prompt));
+  const record = await done;
+  assert.equal(record.status, 'failed');
+  assert.deepEqual(events.slice(-1), ['b:Completed']);
+});
+
+test('재시도 대기 취소: 재시도 저장 중에 취소되면 기다리지 않고 다시 호출하지 않는다', async () => {
+  const deps = { a: [], review: ['a'] };
+  const ac = new AbortController(), saves: ExecutionRecord[] = [];
+  let calls = 0, result: ExecutionRecord | undefined;
+  void executeUncheckedPlanForTests(plan(deps), INPUTS, async () => { calls++; throw new AgentError('API HTTP 503: 서비스 상태를 확인하세요.'); },
+    ac.signal, { retryDelayMs: 60_000 }, {
+      checkpoint: async r => {
+        saves.push(r);
+        // The save of the retry attempt: cancel while it is being written.
+        if (r.node_runs?.[0]?.attempts.length === 2 && !ac.signal.aborted) { await flush(1); ac.abort(); }
+      } }).then(r => { result = r; });
+  for (let i = 0; i < 50 && !result; i++) await flush();
+  assert.ok(result, 'the run ends without waiting for the retry delay');
+  assert.equal(calls, 1);
+  assert.equal(result.status, 'cancelled');
+  assert.deepEqual(result.node_runs![0]!.attempts.map(x => `${x.cause}:${x.status}`), ['initial:failed', 'retry:cancelled']);
+  // running, a's start, the retry attempt, the final record: no further start save.
+  assert.equal(saves.length, 4);
+});

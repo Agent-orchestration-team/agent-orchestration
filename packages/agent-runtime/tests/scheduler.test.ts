@@ -107,3 +107,10 @@ test('runSlots: run이 동기로 던져도 자리가 풀리고 그 오류로 끝
   await assert.rejects(runSlots(queue, 1, new AbortController().signal, ((id: string) => { started.push(id); throw new Error(`sync ${id}`); }) as any), /sync a/);
   assert.deepEqual(started, ['a']);
 });
+
+test('runSlots: 동시 2 이상에서도 동기 예외 뒤에는 다음 노드를 시작하지 않는다', async () => {
+  const queue = new ReadyQueue(new Map([['a', []], ['b', []], ['c', []]]), ['a', 'b', 'c']);
+  const started: string[] = [];
+  await assert.rejects(runSlots(queue, 2, new AbortController().signal, ((id: string) => { started.push(id); throw new Error(`sync ${id}`); }) as any), /sync a/);
+  assert.deepEqual(started, ['a']);
+});
