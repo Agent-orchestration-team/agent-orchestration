@@ -120,7 +120,11 @@ run.resume은 동일 Snapshot과 제한 시간으로 미완료 단계부터 새 
 {"protocolVersion":1,"requestId":"task-1","method":"task.run","params":{"taskId":"실제 UUID로 교체","inputs":{}}}
 ```
 
-이벤트의 stepId는 계획의 work_step 노드 ID이고, `task.run` 이벤트에는 실행 ID `runId`가 더 붙습니다(기존 필드는 그대로). `run.start` 계열 이벤트에는 아직 `runId`가 없습니다.
+이벤트의 stepId는 계획의 work_step 노드 ID이고, `task.run` 이벤트에는 실행 ID `runId`가 더 붙습니다(기존 필드는 그대로).
+
+- KAN-29 ②부터: 모든 실행 메서드의 이벤트에 `runId`가 붙습니다(`run.start` 계열 포함). `task.run` 실행 기록 `execution.json`에 `record_version: 2`, `started_at`·`completed_at`·`concurrency`, 작업 단계별 `node_runs[]`(시도 기록 `attempts[]` 포함)가 붙습니다. 기존 필드는 그대로입니다.
+- KAN-40부터: `task.run`은 작업 단계를 동시에 여러 개 돌리고(기본 4, sidecar 환경 변수 `AGENT_RUN_CONCURRENCY` 1~8), 이벤트에 `sequence`와 `Skipped`의 `reason`(`upstream_failed`·`cancelled`)을 붙입니다. 한 갈래의 실패는 그 후손만 막고, 429·5xx는 한 번 다시 시도합니다.
+- 전체 규격은 `docs/architecture/runtime-sidecar-contract.md`의 2.4·3.10·4.4에 있습니다.
 
 ```json
 {"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Completed","runId":"실행 UUID"}
@@ -130,7 +134,7 @@ run.resume은 동일 Snapshot과 제한 시간으로 미완료 단계부터 새 
 
 ## 이벤트와 응답
 
-진행 이벤트는 실행 요청 ID로 연결합니다. runId는 최종 응답에서 받습니다.
+진행 이벤트는 실행 요청 ID로 연결합니다. runId는 최종 응답에서 받습니다(KAN-29 ②부터는 이벤트에도 runId가 붙습니다).
 
 ```json
 {"protocolVersion":1,"type":"event","requestId":"req-1","event":"step.status","stepId":"review","status":"Running"}
