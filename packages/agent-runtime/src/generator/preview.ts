@@ -14,17 +14,20 @@ export function previewGeneration(saved:unknown,availableInputs:Record<string,st
  const r=checked.response;
  let markdown=`# 워크플로우 미리보기\n\n상태: ${r.status}\n\n이 문서는 실행 전 계획입니다. 작업을 실행하거나 사용자가 승인한 것으로 기록하지 않습니다.\n\n## 요청과 목적\n\n${md(envelope.data.request.request)}\n\n목적: ${md(r.intent.goal)}\n\n예상 산출물: ${md(r.intent.deliverable)}\n\n## 요구사항\n\n${list(r.intent.requirements)}\n\n## 설계 가정\n\n${list(r.intent.assumptions)}\n`;
  if(r.status==='needs_clarification')return {status:r.status,node_order:[] as string[],readiness:null,markdown:markdown+`\n## 추가 확인 질문\n\n${list(r.questions)}\n\n질문에 답한 뒤 초안을 다시 생성하세요. 실행 순서는 아직 확정되지 않았습니다.\n`};
- const workflow=r.workflow!,ordered:WorkflowNode[]=[],remaining=new Map(workflow.nodes.map(n=>[n.id,n]));
- while(remaining.size){
+ // Group by dependency depth: nodes in the same group do not depend on each other and may run at the same time.
+ // Within a group, keep the plan's node order so the preview is deterministic.
+ const workflow=r.workflow!,ordered:WorkflowNode[]=[],group=new Map<string,number>(),remaining=new Map(workflow.nodes.map(n=>[n.id,n]));
+ for(let level=1;remaining.size;level++){
   const available=[...remaining.values()].filter(n=>workflow.edges.filter(e=>e.target_node===n.id).every(e=>!remaining.has(e.source_node)));
-  if(available.length!==1)throw new PreviewError('현재 미리보기는 순서가 하나로 정해진 순차 그래프만 지원합니다.');
-  ordered.push(available[0]!);remaining.delete(available[0]!.id);
+  if(!available.length)throw new PreviewError('순환 연결이 있어 실행 순서를 정할 수 없습니다.');
+  for(const n of available){ordered.push(n);group.set(n.id,level);remaining.delete(n.id);}
  }
+ const parallel=[...new Set(group.values())].some(level=>ordered.filter(n=>group.get(n.id)===level&&n.type==='work_step').length>1);
  const index=new Map(ordered.map((n,i)=>[n.id,i+1]));
  const input=ordered.find(n=>n.type==='input')!;
  const readiness=assessReadiness(workflow,availableInputs);
  markdown+=`\n## 필요한 입력 자료\n\n| 이름 | 필수 | 유형 | 설명 |\n|---|---|---|---|\n`+input.output_ports.map(p=>`| ${md(p.name)} | ${p.required?'예':'아니오'} | ${p.type} | ${md(p.description)} |`).join('\n');
- markdown+='\n\n## 작업 순서\n\n| 순서 | 단계 | 역할 |\n|---:|---|---|\n'+ordered.map((n,i)=>`| ${i+1} | ${md(n.name)} | ${n.type==='input'?'입력':n.type==='output'?'최종 전달':n.task?.kind==='final_review'?'최종 검토':'작업'} |`).join('\n');
+ markdown+=`\n\n## 작업 순서\n\n${parallel?'같은 묶음의 작업은 서로의 결과가 필요 없어 동시에 실행될 수 있습니다. 실제 실행 순서는 실행기가 정합니다.':'모든 작업이 앞 작업의 결과를 받아 차례로 실행됩니다.'}\n\n| 순서 | 묶음 | 단계 | 역할 | 앞 단계 |\n|---:|---:|---|---|---|\n`+ordered.map((n,i)=>`| ${i+1} | ${group.get(n.id)} | ${md(n.name)} | ${n.type==='input'?'입력':n.type==='output'?'최종 전달':n.task?.kind==='final_review'?'최종 검토':'작업'} | ${[...new Set(workflow.edges.filter(e=>e.target_node===n.id).map(e=>index.get(e.source_node)))].sort((a,b)=>a!-b!).map(x=>`${x}번`).join(', ')||'없음'} |`).join('\n');
  for(const n of ordered){
   markdown+=`\n\n## ${index.get(n.id)}. ${md(n.name)}\n\n단계 ID: ${md(n.id)}\n\n`;
   const connections=workflow.edges.filter(e=>e.target_node===n.id).map(e=>`${index.get(e.source_node)}번 단계의 ${e.source_port} → ${e.target_port}`);

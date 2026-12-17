@@ -11,6 +11,19 @@ test('배열 나열 순서 대신 의존 관계로 정렬하고 원문 검토 �
  assert.match(p.markdown,/최종 검토/);assert.match(p.markdown,/모델 제안/);
  assert.equal(p.readiness?.status,'blocked');
 });
+test('병렬 계획을 같은 묶음으로 보이고 앞 단계를 모두 표시',()=>{
+ const a=saved();a.response.workflow!.edges.find(e=>e.target_node==='recommend'&&e.target_port==='data')!.source_node='summarize';
+ const p=previewGeneration(a);
+ assert.deepEqual(p.node_order,['input','summarize','compare','recommend','write','review','output']);
+ assert.match(p.markdown,/동시에 실행될 수 있습니다/);
+ assert.match(p.markdown,/\| 3 \| 3 \| 기준별 비교 \| 작업 \| 1번, 2번 \|/);
+ assert.match(p.markdown,/\| 4 \| 3 \| 추천안 도출 \| 작업 \| 1번, 2번 \|/);
+ assert.match(p.markdown,/\| 5 \| 4 \| 보고서 작성 \| 작업 \| 1번, 3번, 4번 \|/);
+});
+test('순차 계획은 묶음마다 한 단계이고 차례 실행으로 안내',()=>{
+ const p=previewGeneration(saved());
+ assert.match(p.markdown,/차례로 실행됩니다/);assert.doesNotMatch(p.markdown,/동시에 실행될/);
+});
 test('질문 상태는 작업 순서를 만들지 않고 질문을 전달',()=>{
  const a=saved();a.outcome='needs_clarification';a.response.status='needs_clarification';a.response.workflow=null;a.response.questions=['어떤 보고서가 필요한가요?'];
  const p=previewGeneration(a);assert.deepEqual(p.node_order,[]);assert.equal(p.readiness,null);assert.match(p.markdown,/어떤 보고서/);
