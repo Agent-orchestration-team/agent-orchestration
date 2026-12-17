@@ -33,6 +33,8 @@ Settings ──▶ receive_user_input ──▶ Rust reception (ID·원문 대�
 
 Rust는 한 번에 AI 요청 하나를 받습니다. 블로킹 작업 풀에서 자식 프로세스를 띄우고 stdin/stdout으로 JSON 한 건을 교환합니다. 입력 제한은 1 MB, 출력 제한은 8 MB입니다. 입력 쓰기와 출력 읽기를 분리하여 자식이 입력을 읽지 않는 경우에도 345초 제한이 적용됩니다. Runtime에는 300초 실행 제한과 330초 watchdog이 있습니다. 종료 시 프로세스를 회수하고 성공 응답의 작업 종류·상태·ID 및 렌더링에 필요한 필드 형태를 검사합니다.
 
+상주형 Runtime 통로(Sidecar protocol v1)의 규격은 [Runtime Sidecar 계약](runtime-sidecar-contract.md)에, 앱 실행 경로와의 비교와 통합 방안은 [Runtime 실행 경로 비교와 통합 방안](runtime-execution-paths.md)에 있습니다.
+
 Node는 `.env`를 읽어 FactChat 또는 직접 Provider를 선택합니다. 데스크톱 실행 경로는 텍스트 전용이며 Runtime의 별도 CLI 도구 기능은 노출하지 않습니다.
 
 Rust가 OS 앱 데이터 폴더(`AGENT_WORKSPACE_DATA_DIR`로 덮어쓰기 가능)의 `desktop-tasks` 위치를 `AGENT_DESKTOP_TASKS_DIR` 환경 변수로 Runtime에 넘기고, Runtime은 그 아래에 계획·모드·실행 기록을 분리해 저장합니다. 임시 파일을 같은 폴더에 쓴 뒤 rename하며 Windows의 일시적 잠금만 제한적으로 재시도합니다. `workspace_query`는 같은 폴더를 고정된 디렉터리 핸들 기준으로 읽기만 합니다. Workflow 그래프의 각 단계는 `id`·`name`·`type`과 함께 입출력 포트 요약(`name`·`description`·`required`·`type`)과 작업 요약(`kind`·`purpose`·`instructions`)을 반환합니다. 두 요약이 없는 이전 기록도 그대로 읽습니다. 응답 계약과 테스트 자료는 [Workspace 검증 기록](../validation/workspace-data-integration.md)을 참고하세요.
