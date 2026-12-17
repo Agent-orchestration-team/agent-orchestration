@@ -62,10 +62,11 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
   if (!from && (old.status === 'completed' || old.status === 'needs_review')) throw new ResumeError();
   if (from && (!deps || !from.length || from.some(id => !deps.has(id)))) throw new ResumeFromError();
   // Nodes to run again: the chosen ones and every work step after them. Their saved results are not used. A node kept
-  // keeps only its first result: later ones were revisions asked by a final review, which always runs again here
-  // (it reads every branch), so they would answer feedback that no longer exists.
+  // reuses its last result (decision 2026-12-17): if a review had it revised, the user saw the revised text, and that
+  // text is what stays. Its first call gets it; a further call (the new review asks again) is a real model call.
   const rerun = from && deps ? descendants(from, deps) : new Set<string>();
-  const kept = old.steps.map((step, index) => ({ step, index })).filter(({ step }) => !rerun.has(step.node_id) && (!from || step.attempt === 1));
+  const lastIndex = new Map(old.steps.map((step, index) => [step.node_id, index] as const));
+  const kept = old.steps.map((step, index) => ({ step, index })).filter(({ step, index }) => !rerun.has(step.node_id) && (!from || lastIndex.get(step.node_id) === index));
   // The original attempts per node: the sequence of the attempt behind each saved step, and the highest sequence used.
   const priorRuns = old.node_runs ?? nodeRunsOf({ status: old.status, steps: old.steps, snapshot: old.snapshot });
   const seqAt = new Map<number, number>(), lastSeq = new Map<string, number>();
@@ -148,7 +149,7 @@ export async function resumePlan(value: unknown, options: Pick<ResumeOptions, 'f
  * before any new model request. The new record points at the original (`resumed_from`, `node_runs[].reused_from`,
  * `resume`), reused attempts have cause `reused`, and attempts run again are numbered after the original record's attempts.
  * from (KAN-47): the named work steps and their descendants run again even when they had finished; other finished
- * steps are reused (their first result). Finished originals (completed, needs_review) are accepted only with from.
+ * steps are reused (their last result, revised or not). Finished originals (completed, needs_review) are accepted only with from.
  * Events (KAN-46): a reused step sends one `Completed` with `reused: true` instead of Running/Completed; sequence counts
  * the events sent, from 1.
  */

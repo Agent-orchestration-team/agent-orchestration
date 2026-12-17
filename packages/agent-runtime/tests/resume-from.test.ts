@@ -104,7 +104,7 @@ test('완료된 실행에서 중간 단계를 고르면 그 단계와 후손만 
   }
 });
 
-test('무작위 DAG: 고른 단계의 후손과 끝나지 않은 단계만 부르고, 나머지는 원래 첫 결과 그대로', async () => {
+test('무작위 DAG: 고른 단계의 후손과 끝나지 않은 단계만 부르고, 나머지는 원래 마지막 결과 그대로', async () => {
   let checked = 0;
   for (let seed = 1; seed <= 200; seed++) {
     const r = rng(seed * 104729), n = 3 + Math.floor(r() * 8);
@@ -129,10 +129,15 @@ test('무작위 DAG: 고른 단계의 후손과 끝나지 않은 단계만 부�
     // Each expected node is called (writers may be called again by a revision the new review asks for: here it passes).
     assert.deepEqual([...new Set(live)].sort(), expected.sort(), label);
     for (const id of work.filter(id => !expected.includes(id))) {
-      assert.deepEqual(attempts(record, id), [`${old.node_runs!.find(x => x.node_id === id)!.attempts.find(a => a.status === 'completed')!.sequence}:reused:completed`], label);
-      // The first result, not a revision answering the old review.
-      assert.deepEqual(record.steps.find(s => s.node_id === id)!.outputs, old.steps.find(s => s.node_id === id)!.outputs, label);
+      // The last completed result (revised or not), with the sequence and position of that attempt.
+      const lastAttempt = old.node_runs!.find(x => x.node_id === id)!.attempts.filter(a => a.status === 'completed').at(-1)!;
+      assert.deepEqual(attempts(record, id), [`${lastAttempt.sequence}:reused:completed`], label);
+      assert.deepEqual(record.node_runs!.find(x => x.node_id === id)!.reused_from, { run_id: old.id, step_index: lastAttempt.step_index }, label);
+      assert.deepEqual(record.steps.find(s => s.node_id === id)!.outputs, old.steps.filter(s => s.node_id === id).at(-1)!.outputs, label);
     }
+    assert.equal(record.reused_steps, work.length - expected.length, label);
+    const linked = record.node_runs!.flatMap(r => r.attempts.map(a => a.step_index)).filter(i => i !== undefined).sort((x, y) => x! - y!);
+    assert.deepEqual(linked, record.steps.map((_, i) => i), label);
     for (const id of expected) {
       const last = Math.max(0, ...old.node_runs!.find(x => x.node_id === id)!.attempts.map(a => a.sequence));
       assert.equal(record.node_runs!.find(x => x.node_id === id)!.attempts[0]!.sequence, last + 1, label);
@@ -142,22 +147,38 @@ test('무작위 DAG: 고른 단계의 후손과 끝나지 않은 단계만 부�
   assert.ok(checked >= 150, `${checked}`);
 });
 
-test('자동 수정이 있던 기록: 재사용하는 작성 단계는 수정 전 첫 결과만 쓰고, 새 검토가 수정을 요청하면 실제로 다시 부른다', async () => {
-  const deps = { a: [], b: [], review: ['a', 'b'] };
+test('자동 수정이 있던 기록: 재사용하는 작성 단계는 고친 뒤 결과를 쓰고 부르지 않으며, 새 검토가 수정을 요청하면 다시 부르고 번호가 이어진다', async () => {
+  // w and x feed only the review, so a revision asked by the review reruns both; a feeds w.
+  const deps = { a: [], w: ['a'], x: [], review: ['w', 'x'] };
   const old = await original(plan(deps), { reviews: ['needs_revision'] });
   assert.equal(old.status, 'completed');
-  assert.deepEqual(old.steps.map(s => s.node_id).filter(id => id !== 'review').length, 4);
-  // from the review: a and b are reused with their first results (the revised ones answered the old review).
+  assert.deepEqual(attempts(old, 'w'), ['1:initial:completed', '2:revision:completed']);
+  const wLast = old.steps.map((s, i) => [s, i] as const).filter(([s]) => s.node_id === 'w').at(-1)!;
+  assert.equal(wLast[0].outputs.result, 'w 원래 수정');
+  // from the other branch x: w is reused with its revised result and not called.
+  const plain = await rerunFrom(old, ['x']);
+  assert.equal(plain.record.status, 'completed');
+  assert.deepEqual(plain.live.sort(), ['review', 'x']);
+  assert.deepEqual(attempts(plain.record, 'w'), ['2:reused:completed']);
+  assert.equal(output(plain.record, 'w'), 'w 원래 수정');
+  assert.deepEqual(plain.record.node_runs!.find(n => n.node_id === 'w')!.reused_from, { run_id: old.id, step_index: wLast[1] });
+  assert.deepEqual(attempts(plain.record, 'x'), ['3:initial:completed']);
+  assert.equal(plain.record.reused_steps, 2);
+  assert.deepEqual(await resumePlan(structuredClone(old), { from: ['x'] }), { reuse: ['a', 'w'], rerun: ['x', 'review'], blocked: [] });
+  // The new review asks for a revision: w is called for real, numbered after its last original attempt.
   let reviews = 0;
   const live: string[] = [];
   const record = await resumeExecution(structuredClone(old), async prompt => {
     const p = JSON.parse(prompt); live.push(p.node.id);
     return answer(p, '다시', p.task.kind === 'final_review' && reviews++ === 0 ? 'needs_revision' : 'pass');
-  }, sig(), {}, { from: ['review'] });
+  }, sig(), {}, { from: ['x'] });
   assert.equal(record.status, 'completed');
-  assert.deepEqual(live.sort(), ['a', 'b', 'review', 'review']);
-  assert.deepEqual(attempts(record, 'a'), ['1:reused:completed', '3:revision:completed']);
+  assert.deepEqual(live.sort(), ['review', 'review', 'w', 'x', 'x']);
+  assert.deepEqual(attempts(record, 'w'), ['2:reused:completed', '3:revision:completed']);
+  assert.deepEqual(attempts(record, 'a'), ['1:reused:completed']);
   assert.equal(record.reused_steps, 2);
+  const linked = record.node_runs!.flatMap(r => r.attempts.map(a => a.step_index)).filter(i => i !== undefined).sort((x, y) => x! - y!);
+  assert.deepEqual(linked, record.steps.map((_, i) => i));
   // A needs_review original is accepted with from.
   const stuck = await original(plan(deps), { reviews: ['needs_revision', 'needs_revision'], maxRevisions: 1 });
   assert.equal(stuck.status, 'needs_review');
