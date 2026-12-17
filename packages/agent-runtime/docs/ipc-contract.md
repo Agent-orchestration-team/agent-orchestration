@@ -15,7 +15,7 @@ node --env-file-if-exists=.env --import tsx src/ipc/sidecar.ts
 준비 완료 메시지:
 
 ```json
-{"protocolVersion":1,"type":"ready","methods":["run.start","run.get","run.list","run.resume","run.rerun","run.approve","run.cancel","task.run"]}
+{"protocolVersion":1,"type":"ready","methods":["run.start","run.get","run.list","run.resume","run.rerun","run.approve","run.cancel","task.run","task.resume","task.resumePlan"]}
 ```
 
 ## 요청
@@ -132,6 +132,17 @@ run.resume은 동일 Snapshot과 제한 시간으로 미완료 단계부터 새 
 
 최종 검토가 수정을 요청해 자동 수정이 이어지는 동안 검토 단계는 `Completed`이고, 작성·검토 단계에 `Running`이 다시 옵니다. 수정 한도를 넘거나 작성 단계를 찾지 못해 `needs_review`로 끝날 때만 검토 단계가 `Attention`입니다(사람이 봐야 함). `task.run` 전용 오류 코드: 계획을 찾지 못하면 `TASK_NOT_FOUND`, 실행 기록 저장 실패는 `SAVE_ERROR`입니다. 실행이 멈추면 응답은 `ok: true`, `data.status: cancelled`이고 `data.error`가 사용자 취소면 `CANCELLED`, 전체 300초 제한 시간이면 `RUN_TIMEOUT`입니다(KAN-42 전 기록은 `CANCELLED_OR_TIMEOUT`). 요청·응답·이벤트 순서와 오류 처리의 전체 규격은 `docs/architecture/runtime-sidecar-contract.md`(Runtime Sidecar 계약)에 있습니다.
 
+## 앱 실행 이어하기 task.resume·task.resumePlan (KAN-46 추가)
+
+멈춘 앱 실행(`failed`·`cancelled`, `recoverInterrupted: true`일 때 `running`)을 새 실행으로 이어합니다. 끝난 단계의 결과는 모델 호출 없이 재사용합니다. params는 `taskId`, `runId`, 선택 `recoverInterrupted`(기본 false)이고, `from`·`exclude`는 아직 받지 않아 INVALID_REQUEST입니다.
+
+```json
+{"protocolVersion":1,"requestId":"resume-1","method":"task.resume","params":{"taskId":"실제 UUID","runId":"원래 실행 UUID"}}
+{"protocolVersion":1,"requestId":"plan-1","method":"task.resumePlan","params":{"taskId":"실제 UUID","runId":"원래 실행 UUID"}}
+```
+
+`task.resume`은 실행 메서드이고 응답은 `task.run`과 같은 필드(새 runId)입니다. 재사용한 단계에는 `Completed` 이벤트 하나에 `reused: true`가 붙습니다. `task.resumePlan`은 조회이며 `{taskId, runId, reuse, rerun, blocked}`를 돌려줍니다. 그 계획 아래에 실행 기록이 없으면 RUN_NOT_FOUND, 이어할 수 없는 상태·기록은 OPERATION_FAILED입니다. 한 번 실행 경로(`desktop-cli`)는 `{"action":"resume","taskId":...,"runId":...}`로 같은 함수를 씁니다. 전체 규격은 `docs/architecture/runtime-sidecar-contract.md` 3.11에 있습니다.
+
 ## 이벤트와 응답
 
 진행 이벤트는 실행 요청 ID로 연결합니다. 이벤트에도 같은 runId가 붙습니다(KAN-29부터).
@@ -148,7 +159,7 @@ run.resume은 동일 Snapshot과 제한 시간으로 미완료 단계부터 새 
 {"protocolVersion":1,"type":"response","requestId":"req-2","ok":false,"error":{"code":"RUN_NOT_FOUND","message":"실행 ID를 찾을 수 없습니다."}}
 ```
 
-오류 코드는 INVALID_JSON, INVALID_REQUEST, INVALID_UTF8, FRAME_TOO_LARGE, DUPLICATE_REQUEST, SESSION_LIMIT, RUN_NOT_FOUND, BUSY, NOT_RUNNING, OPERATION_FAILED, INTERNAL_ERROR, 그리고 `task.run` 전용 TASK_NOT_FOUND, SAVE_ERROR입니다. JSON/프레이밍 실패처럼 요청 ID를 신뢰할 수 없으면 requestId=null입니다. 입력 원문·Zod 전체 오류·내부 예외는 반환하지 않습니다. 요청의 텍스트와 결과는 성공 실행 데이터에 포함되므로 응답 전체를 무조건 로그에 남기지 마세요.
+오류 코드는 INVALID_JSON, INVALID_REQUEST, INVALID_UTF8, FRAME_TOO_LARGE, DUPLICATE_REQUEST, SESSION_LIMIT, RUN_NOT_FOUND, BUSY, NOT_RUNNING, OPERATION_FAILED, INTERNAL_ERROR, 그리고 `task.run`·`task.resume` 전용 TASK_NOT_FOUND, SAVE_ERROR입니다(`task.resumePlan`은 TASK_NOT_FOUND만). JSON/프레이밍 실패처럼 요청 ID를 신뢰할 수 없으면 requestId=null입니다. 입력 원문·Zod 전체 오류·내부 예외는 반환하지 않습니다. 요청의 텍스트와 결과는 성공 실행 데이터에 포함되므로 응답 전체를 무조건 로그에 남기지 마세요.
 
 ## 프레이밍·중복·종료
 

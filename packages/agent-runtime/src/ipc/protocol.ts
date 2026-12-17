@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { WorkflowSchema } from '../workflow/schema.js';
 export const RequestId = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 const Base = { protocolVersion: z.literal(1), requestId: RequestId };
-export const METHODS = ['run.start', 'run.get', 'run.list', 'run.resume', 'run.rerun', 'run.approve', 'run.cancel', 'task.run'];
+export const METHODS = ['run.start', 'run.get', 'run.list', 'run.resume', 'run.rerun', 'run.approve', 'run.cancel', 'task.run', 'task.resume', 'task.resumePlan'];
+const TaskResumeParams = { taskId: z.uuid(), runId: z.uuid(), recoverInterrupted: z.boolean().default(false) };
 export const RequestSchema = z.discriminatedUnion('method', [
   z.object({ ...Base, method: z.literal('run.cancel'), params: z.object({ targetRequestId: RequestId }).strict() }).strict(),
   z.object({ ...Base, method: z.literal('run.approve'), params: z.object({
@@ -24,12 +25,17 @@ export const RequestSchema = z.discriminatedUnion('method', [
   z.object({ ...Base, method: z.literal('task.run'), params: z.object({
     taskId: z.uuid(), inputs: z.record(z.string().max(100), z.string().max(20000)),
   }).strict() }).strict(),
+  // Resume a stopped app run as a new run (KAN-46), and preview it without a model call. from and exclude
+  // (KAN-47·49) are not accepted yet: unknown params are INVALID_REQUEST.
+  z.object({ ...Base, method: z.literal('task.resume'), params: z.object(TaskResumeParams).strict() }).strict(),
+  z.object({ ...Base, method: z.literal('task.resumePlan'), params: z.object(TaskResumeParams).strict() }).strict(),
 ]);
 export type Request = z.infer<typeof RequestSchema>;
 export type Message =
   | { protocolVersion: 1; type: 'ready'; methods: string[] }
   // runId: task.run events (KAN-28) and run.start-family events (KAN-29). sequence and reason: task.run events (KAN-40).
-  | { protocolVersion: 1; type: 'event'; requestId: string; event: 'step.status'; stepId: string; status: string; runId?: string; sequence?: number; reason?: 'upstream_failed' | 'cancelled' }
+  // reused: task.resume, a step whose saved result was reused without a model call (KAN-46).
+  | { protocolVersion: 1; type: 'event'; requestId: string; event: 'step.status'; stepId: string; status: string; runId?: string; sequence?: number; reason?: 'upstream_failed' | 'cancelled'; reused?: true }
   | { protocolVersion: 1; type: 'response'; requestId: string | null; ok: true; data: unknown }
   | { protocolVersion: 1; type: 'response'; requestId: string | null; ok: false; error: { code: string; message: string } };
 export const errorResponse = (requestId: string | null, code: string, message: string): Message =>
