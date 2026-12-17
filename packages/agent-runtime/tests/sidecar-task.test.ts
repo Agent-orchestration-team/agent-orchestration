@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,6 +60,9 @@ test('task.run은 ready.methods에 있고, 앱 계획을 실행하며 노드 이
     assert.ok(reply?.type === 'response' && reply.ok);
     const data = (reply as any).data;
     assert.equal(data.status, 'completed'); assert.equal(data.mode, 'demo'); assert.equal(data.taskId, plan.taskId);
+    // Every event carries the run ID of the final response, next to the unchanged fields.
+    const sent = messages.filter(m => m.type === 'event');
+    assert.ok(sent.every(m => m.type === 'event' && m.runId === data.runId && m.event === 'step.status' && m.requestId === 'task-1'));
     // The same fields as a direct desktop run, and the screen's validateRun accepts it unchanged.
     const direct = await desktopTask({ action: 'run', taskId: plan.taskId, inputs: {} }, { root, env: {} });
     assert.deepEqual(Object.keys(data).sort(), Object.keys(direct).sort());
@@ -116,7 +119,7 @@ test('task.run 오류: 없는 계획, 형식 오류, 실행 중 BUSY', async () 
   }, { env: {} }, { root });
   try {
     await handle(line('missing', 'task.run', { taskId: '00000000-0000-4000-8000-000000000000', inputs: {} }));
-    assert.deepEqual((response(messages, 'missing') as any).error, { code: 'OPERATION_FAILED', message: '계획 ID를 찾을 수 없습니다.' });
+    assert.deepEqual((response(messages, 'missing') as any).error, { code: 'TASK_NOT_FOUND', message: '계획 ID를 찾을 수 없습니다.' });
     await handle(line('bad', 'task.run', { taskId: plan.taskId, inputs: { x: '가'.repeat(20001) } }));
     assert.equal((response(messages, 'bad') as any).error.code, 'INVALID_REQUEST');
     await handle(line('override', 'task.run', { taskId: plan.taskId, inputs: { user_request: '덮어쓰기' } }));
@@ -128,7 +131,18 @@ test('task.run 오류: 없는 계획, 형식 오류, 실행 중 BUSY', async () 
   } finally { store.close(); }
 }));
 
-test('검토가 수정을 요청하면 Attention 뒤 작성·검토 노드가 다시 Running으로 돈다', async () => {
+test('task.run 저장 실패는 SAVE_ERROR', async () => withRoot(async root => {
+  const plan = await desktopTask({ action: 'plan', request: '개념을 설명해줘', mode: 'demo' }, { root, env: {} });
+  await writeFile(join(root, plan.taskId, 'runs'), 'not a folder');
+  const { store, messages, handle } = service(root);
+  try {
+    await handle(line('task-1', 'task.run', { taskId: plan.taskId, inputs: {} }));
+    const error = (response(messages, 'task-1') as any).error;
+    assert.equal(error.code, 'SAVE_ERROR'); assert.match(error.message, /저장/);
+  } finally { store.close(); }
+}));
+
+test('자동 수정 중인 검토는 Completed, 작성·검토 노드가 다시 Running으로 돈다', async () => {
   const seen: string[] = [];
   let reviews = 0;
   const call: StepCall = async raw => {
@@ -139,14 +153,20 @@ test('검토가 수정을 요청하면 Attention 뒤 작성·검토 노드가 �
   const inputs = { proposals: '원본 A', requirements: '첨부 자료만 사용' };
   const r = await executeDraft({ outcome: 'draft', request: DEMO_REQUEST, response: sampleDraft() }, inputs, call, new AbortController().signal, {}, { onStep: e => seen.push(`${e.stepId}:${e.status}`) });
   assert.equal(r.status, 'completed');
-  assert.deepEqual(seen.slice(-6), ['review:Running', 'review:Attention', 'write:Running', 'write:Completed', 'review:Running', 'review:Completed']);
-  // When revisions run out the run ends as needs_review with the review left in Attention.
-  const tail: string[] = [];
-  const stuck = await executeDraft({ outcome: 'draft', request: DEMO_REQUEST, response: sampleDraft() }, inputs, async raw => {
+  assert.deepEqual(seen.slice(-6), ['review:Running', 'review:Completed', 'write:Running', 'write:Completed', 'review:Running', 'review:Completed']);
+  assert.ok(!seen.some(s => s.endsWith(':Attention')));
+});
+
+test('수정 한도를 넘어 needs_review로 끝날 때만 검토가 Attention', async () => {
+  const tail: string[] = [], ids = new Set<string>();
+  const stuck = await executeDraft({ outcome: 'draft', request: DEMO_REQUEST, response: sampleDraft() }, { proposals: '원본 A', requirements: '조건' }, async raw => {
     const p = JSON.parse(raw), review = p.task.kind === 'final_review';
     return JSON.stringify({ outputs: Object.fromEntries(p.output_ports.map((x: any) => [x.name, '결과'])), verdict: review ? 'needs_revision' : null, issues: review ? ['근거 부족'] : [] });
-  }, new AbortController().signal, { maxRevisions: 0 }, { onStep: e => tail.push(`${e.stepId}:${e.status}`) });
-  assert.equal(stuck.status, 'needs_review'); assert.equal(tail.at(-1), 'review:Attention');
+  }, new AbortController().signal, { maxRevisions: 1 }, { onStep: e => { tail.push(`${e.stepId}:${e.status}`); ids.add(e.runId); } });
+  assert.equal(stuck.status, 'needs_review');
+  assert.deepEqual(tail.slice(-6), ['review:Running', 'review:Completed', 'write:Running', 'write:Completed', 'review:Running', 'review:Attention']);
+  assert.equal(tail.filter(s => s.endsWith(':Attention')).length, 1);
+  assert.deepEqual([...ids], [stuck.id]);
 });
 
 test('실패한 단계는 Failed, 뒤 단계는 Skipped', async () => {

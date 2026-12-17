@@ -8,9 +8,10 @@ import { modelFailure, parseModelJson } from './errors.js';
 import { validateDraft } from '../generator/validate.js';
 
 export type StepCall = (prompt: string, signal: AbortSignal, responseSchema?: Record<string, unknown>) => Promise<string>;
-/** Work-step lifecycle, using the sidecar `step.status` values. Input and output nodes have no events. */
+/** Work-step lifecycle, using the sidecar `step.status` values. Input and output nodes have no events.
+ * Attention means only "a person has to look": the run ended as needs_review at this review step. */
 export type StepStatus = 'Running' | 'Completed' | 'Attention' | 'Failed' | 'Cancelled' | 'Skipped';
-export type StepObserver = (event: { stepId: string; status: StepStatus }) => void;
+export type StepObserver = (event: { stepId: string; status: StepStatus; runId: string }) => void;
 // Whole step prompt (UTF-16, after JSON escaping). Sized so one 20,000-character input fits
 // together with the fixed instructions (~1,300), intent, task and port text, escaping headroom,
 // and the final review's draft (INTERMEDIATE_OUTPUT_CHARS split by fan-in). Inputs are summed.
@@ -45,7 +46,7 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
   let phase = 'input_validation';
   let activeNode: string | null = null;
   // Events are sent after the matching checkpoint is saved; an observer never affects execution.
-  const emit = (stepId: string, status: StepStatus) => { try { hooks.onStep?.({ stepId, status }); } catch { /* ignore */ } };
+  const emit = (stepId: string, status: StepStatus) => { try { hooks.onStep?.({ stepId, status, runId: record.id }); } catch { /* ignore */ } };
   let order: string[] = [];
   const done = new Set<string>();
   let running: string | null = null, routing: string | null = null;
@@ -133,13 +134,15 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
       await persist();
       const revisionRequested = isReview && (answer.verdict !== 'pass' || answer.issues.length > 0);
       running = null; routing = null; done.add(n.id);
-      // A review that asks for changes is Attention; an automatic revision then re-runs the writer and the review.
-      emit(n.id, revisionRequested ? 'Attention' : 'Completed');
       if (revisionRequested) {
-        if (record.revisions >= maxRevisions) { record.status = 'needs_review'; await persist(); return record; }
+        // Only a run that stops for a person (needs_review) shows the review as Attention.
+        const handOver = async () => { record.status = 'needs_review'; await persist(); emit(n.id, 'Attention'); return record; };
+        if (record.revisions >= maxRevisions) return handOver();
         const previous = [...record.steps].reverse().find(step => workflow.nodes.some(node => node.id === step.node_id && node.task?.kind === 'work'));
         const writer = workflow.nodes.find(node => node.id === previous?.node_id);
-        if (!writer || !previous) { record.status = 'needs_review'; await persist(); return record; }
+        if (!writer || !previous) return handOver();
+        // An automatic revision follows: the review step itself finished, then the writer and the review run again.
+        emit(n.id, 'Completed');
         revision = { node_id: writer.id, previous_outputs: previous.outputs,
           issues: answer.issues.length ? answer.issues : ['최종 검토가 수정 필요로 판정했습니다. 원본과 사용자 요구사항을 다시 대조하여 전체 산출물을 수정하세요.'],
           original_inputs: values };
@@ -147,8 +150,7 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
         results.delete(writer.id); results.delete(n.id);
         done.delete(writer.id); done.delete(n.id);
         pending.unshift(writer, n);
-
-      }
+      } else emit(n.id, 'Completed');
     }
     record.status = 'completed'; record.current_node = null;
   } catch (e) {

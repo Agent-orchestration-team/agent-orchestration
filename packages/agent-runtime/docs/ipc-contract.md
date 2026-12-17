@@ -120,7 +120,13 @@ run.resume은 동일 Snapshot과 제한 시간으로 미완료 단계부터 새 
 {"protocolVersion":1,"requestId":"task-1","method":"task.run","params":{"taskId":"실제 UUID로 교체","inputs":{}}}
 ```
 
-이벤트의 stepId는 계획의 work_step 노드 ID입니다. 요청·응답·이벤트 순서와 오류 처리의 전체 규격은 `docs/architecture/runtime-sidecar-contract.md`(Runtime Sidecar 계약)에 있습니다.
+이벤트의 stepId는 계획의 work_step 노드 ID이고, `task.run` 이벤트에는 실행 ID `runId`가 더 붙습니다(기존 필드는 그대로). `run.start` 계열 이벤트에는 아직 `runId`가 없습니다.
+
+```json
+{"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Completed","runId":"실행 UUID"}
+```
+
+최종 검토가 수정을 요청해 자동 수정이 이어지는 동안 검토 단계는 `Completed`이고, 작성·검토 단계에 `Running`이 다시 옵니다. 수정 한도를 넘거나 작성 단계를 찾지 못해 `needs_review`로 끝날 때만 검토 단계가 `Attention`입니다(사람이 봐야 함). `task.run` 전용 오류 코드: 계획을 찾지 못하면 `TASK_NOT_FOUND`, 실행 기록 저장 실패는 `SAVE_ERROR`입니다. 요청·응답·이벤트 순서와 오류 처리의 전체 규격은 `docs/architecture/runtime-sidecar-contract.md`(Runtime Sidecar 계약)에 있습니다.
 
 ## 이벤트와 응답
 
@@ -138,7 +144,7 @@ run.resume은 동일 Snapshot과 제한 시간으로 미완료 단계부터 새 
 {"protocolVersion":1,"type":"response","requestId":"req-2","ok":false,"error":{"code":"RUN_NOT_FOUND","message":"실행 ID를 찾을 수 없습니다."}}
 ```
 
-오류 코드는 INVALID_JSON, INVALID_REQUEST, INVALID_UTF8, FRAME_TOO_LARGE, DUPLICATE_REQUEST, SESSION_LIMIT, RUN_NOT_FOUND, BUSY, NOT_RUNNING, OPERATION_FAILED, INTERNAL_ERROR입니다. JSON/프레이밍 실패처럼 요청 ID를 신뢰할 수 없으면 requestId=null입니다. 입력 원문·Zod 전체 오류·내부 예외는 반환하지 않습니다. 요청의 텍스트와 결과는 성공 실행 데이터에 포함되므로 응답 전체를 무조건 로그에 남기지 마세요.
+오류 코드는 INVALID_JSON, INVALID_REQUEST, INVALID_UTF8, FRAME_TOO_LARGE, DUPLICATE_REQUEST, SESSION_LIMIT, RUN_NOT_FOUND, BUSY, NOT_RUNNING, OPERATION_FAILED, INTERNAL_ERROR, 그리고 `task.run` 전용 TASK_NOT_FOUND, SAVE_ERROR입니다. JSON/프레이밍 실패처럼 요청 ID를 신뢰할 수 없으면 requestId=null입니다. 입력 원문·Zod 전체 오류·내부 예외는 반환하지 않습니다. 요청의 텍스트와 결과는 성공 실행 데이터에 포함되므로 응답 전체를 무조건 로그에 남기지 마세요.
 
 ## 프레이밍·중복·종료
 
