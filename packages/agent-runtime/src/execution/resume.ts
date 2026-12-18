@@ -80,6 +80,8 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
   const parsed = checkpointSchema.safeParse(value);
   if (!parsed.success) throw new ResumeError();
   const old = structuredClone(parsed.data), snapshot = old.snapshot;
+  // A damaged plan (an item of nodes or edges that is not an object) is refused here, before anything reads it (KAN-55).
+  if (malformedPlan(snapshot.generation)) throw new ResumeError();
   const deps = workDeps(snapshot.generation), graph = graphOf(snapshot.generation);
   // A partial record (KAN-49) keeps its left-out steps out when it is resumed, revised or rerun from a step.
   const inherited = old.partial?.excluded ?? [];
@@ -157,13 +159,14 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
       let k = 0, next = lastSeq.get(r.node_id) ?? 0;
       for (const attempt of r.attempts) {
         // A replayed call always succeeds, so a node's first attempts take its saved results in order; one still running
-        // at this checkpoint is already the reused attempt (it completes with the saved result).
-        const source = (attempt.status === 'completed' || attempt.status === 'running') && k < saved.length ? saved[k++]! : null;
+        // at this checkpoint is already the reused attempt (it completes with the saved result), and one the cancellation
+        // closed while it replayed stays that reused attempt (KAN-55): no model call, the original number. reused_from
+        // names a result the run took, so only a completed reused attempt sets it (checkpoints and the record alike).
+        const source = (attempt.status === 'completed' || attempt.status === 'running' || attempt.status === 'cancelled') && k < saved.length ? saved[k++]! : null;
         if (source) {
           attempt.cause = 'reused';
           attempt.sequence = seqAt.get(source.index) ?? source.step.attempt;
-          r.reused_from = { run_id: old.id, step_index: source.index };
-          if (attempt.status === 'completed') reused++;
+          if (attempt.status === 'completed') { r.reused_from = { run_id: old.id, step_index: source.index }; reused++; }
         } else attempt.sequence = ++next;
       }
     }
@@ -176,6 +179,13 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
     // Every saved result kept for reuse must be asked for and accepted (a rejected one is missing from the probe's steps).
     && (probe.used() !== kept.length || checked.steps.length !== kept.length || (!probe.exhausted() && checked.status !== 'completed' && checked.status !== 'needs_review'))) throw new ResumeError();
   return { snapshot, run, replay, annotate, checked, failedSteps, status: old.status, excludedAll };
+}
+/** Whether the snapshot's plan has nodes or edges with an item that is not an object (the plan check would refuse it). */
+function malformedPlan(generation: unknown): boolean {
+  const workflow = (generation as { response?: { workflow?: { nodes?: unknown; edges?: unknown } } } | null | undefined)?.response?.workflow;
+  if (!workflow || typeof workflow !== 'object') return false;
+  const bad = (list: unknown) => Array.isArray(list) && list.some(item => !item || typeof item !== 'object' || Array.isArray(item));
+  return bad(workflow.nodes) || bad(workflow.edges);
 }
 /** The plan graph of a snapshot, or null when it cannot be read. */
 function graphOf(generation: unknown): PartialGraph | null {
