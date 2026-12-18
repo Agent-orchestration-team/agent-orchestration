@@ -429,6 +429,7 @@ export function StepDetail({ graph, node }: { graph: Plan; node: GraphNode }) {
           <p>{node.task.instructions}</p>
         </div>
       )}
+      {node.task?.partial_input && <p className="subtle">일부 입력 허용 · 앞 갈래 일부가 실패해도 확보된 결과만으로 의미 있는 단계입니다.</p>}
       {!node.task && (
         <p className="subtle">
           {node.type === "input" ? "업무 요청과 실행 전에 입력한 자료가 이 단계에서 Workflow로 들어갑니다." : "마지막 검토를 통과한 결과가 이 단계에서 전달됩니다."}

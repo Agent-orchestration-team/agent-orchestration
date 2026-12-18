@@ -351,3 +351,19 @@ it("labels each required input by its description, separate from the file button
   expect(field.closest("label")).toBeNull();
   expect(screen.getByRole("button", { name: /텍스트 파일에서 불러오기/ }).closest("label")).toBeNull();
 });
+
+it("shows the partial-input note in the run inspector only for the marked step", async () => {
+  const note = "일부 입력 허용 · 앞 갈래 일부가 실패해도 확보된 결과만으로 의미 있는 단계입니다.";
+  const marked = { ...graph, nodes: graph.nodes.map(node => (node.id === "review" ? { ...node, task: { ...node.task, partial_input: true } } : node)) };
+  routes = call =>
+    call.command === "workspace_query" && call.args.request.action === "get_run"
+      ? page({ ...runRow, steps: fixture.steps, graph: marked, output: fixture.output, error: null }) : backend(call);
+  history.replaceState(null, "", `/runs/${taskId}/${runId}`);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "실행 흐름 보기" }));
+  await screen.findByText(/WORKFLOW RUN/);
+  act(() => useWorkspace.getState().select("review"));
+  expect(await screen.findByText(note)).toBeVisible();
+  act(() => useWorkspace.getState().select("write"));
+  await waitFor(() => expect(screen.queryByText(note)).not.toBeInTheDocument());
+});
