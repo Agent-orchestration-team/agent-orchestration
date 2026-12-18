@@ -3,7 +3,7 @@ import {readFile,stat} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {planTask,runTask} from './session.js';
-import {resumeExecution,resumePlan} from '../execution/resume.js';
+import {resumeExecution,resumePlan,ResumeError} from '../execution/resume.js';
 import type {ExecutionRecord,StepCall} from '../execution/run.js';
 import {createGenerationProvider,type GenerationProvider} from '../generator/provider.js';
 import {sampleDraft} from '../generator/demo.js';
@@ -123,7 +123,12 @@ async function resumableRun(dir:string,runId:string,recoverInterrupted:boolean,f
   if((await stat(path)).size>20_000_000)throw Error('RECORD_LIMIT');
   text=await readFile(path,'utf8');
  }catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')throw new RunNotFoundError();throw e;}
- const record=JSON.parse(text) as {id?:unknown;status?:unknown};
+ // A file that does not read back as a record (broken JSON, not an object, no string id) is a damaged record:
+ // OPERATION_FAILED like any record that cannot resume (contract 3.11, KAN-56). Only another run's record is RUN_NOT_FOUND.
+ let parsed:unknown;
+ try{parsed=JSON.parse(text);}catch{throw new ResumeError();}
+ if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||typeof (parsed as {id?:unknown}).id!=='string')throw new ResumeError();
+ const record=parsed as {id:string;status?:unknown};
  if(record.id!==runId)throw new RunNotFoundError();
  if(record.status==='running'&&!recoverInterrupted)throw new ResumeStateError('실행 중으로 남은 기록입니다. 원래 실행이 끝났음을 확인한 뒤 recoverInterrupted: true로 이어하세요.');
  if(!fromStep&&(record.status==='completed'||record.status==='needs_review'))throw new ResumeStateError('끝난 실행은 이어할 수 없습니다. 끝난 실행을 다시 돌리려면 from으로 다시 돌릴 단계를 고르세요.');
