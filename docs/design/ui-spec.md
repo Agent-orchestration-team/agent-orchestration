@@ -345,7 +345,7 @@
 - 상태 값은 새로 만들지 않는다. 재사용됨은 완료의 한 갈래, 뺀 단계는 건너뜀의 한 갈래, 중단됨은 기록 상태 `running`의 한 경우다.
 - 새 색을 만들지 않는다(P5). 모양은 지금 있는 `.status.*`, `.pill`(`styles.css:1083-1093`), `.notice.small`(`styles.css:1224-1227`), `.subtle`(`styles.css:1079-1082`)만 쓴다. 문구는 늘 함께 보인다(P3).
 - 표시마다 붙은 `(D번호)`는 총괄이 2026-12-18에 확정한 결정이다([8장](#8-결정된-것) D6~D11).
-- 지금 화면은 아래 기록 필드를 받지 않는다(10장 C8). KAN-60(#115) 뒤에도 Runs 목록 줄은 참일 때만 붙는 `resumed`(기록에 `resumed_from`이 있음)·`hasPartial`(기록에 `partial`이 있음)과 `files`만 받고, `resumed_from`·`resume`·`partial`·`node_runs`는 실행 하나를 열 때(`get_run`)만 받는다. 목록 줄의 표시는 이 값만으로 정한다. 이벤트 쪽 표시는 KAN-25(#62)의 실행 중 상태 틀 위에 얹는다.
+- 조회(`workspace_query`)는 KAN-60(#115)부터 아래 기록 필드를 화면으로 넘기지만, 화면 표시(`features/`·`components/`)는 아직 이 값을 쓰지 않는다(KAN-53 #102, 10장 C8). KAN-60(#115) 뒤에도 Runs 목록 줄은 참일 때만 붙는 `resumed`(기록에 `resumed_from`이 있음)·`hasPartial`(기록에 `partial`이 있음)과 `files`만 받고, `resumed_from`·`resume`·`partial`·`node_runs`는 실행 하나를 열 때(`get_run`)만 받는다. 목록 줄의 표시는 이 값만으로 정한다. 이벤트 쪽 표시는 KAN-25(#62)의 실행 중 상태 틀 위에 얹는다.
 
 #### 5.5.1 재사용됨 (D6 확정)
 
@@ -542,7 +542,7 @@
 | C5 | 확대 버튼 `title`에 「Option 클릭: 전체 화면」이 OS 구분 없이 적혀 있다(Windows에는 Option 키가 없다) | `components/WindowControls.tsx:40` |
 | C6 | 실행 중 모든 연결이 움직인다(`animated: running`). 상태가 오면 실행 중 단계로 가는 연결만 움직이는 것이 이 명세 기준(5.2) | `components/Graph.tsx:184` |
 | C7 | 단계 상태 계산이 이벤트 값과 다른 이름(`needs_revision`·`needs_review`)을 쓴다. KAN-25에서 5.1의 값으로 맞춘다 | `features/Run.tsx:26-38`, `components/ui.tsx:4-34` |
-| C8 | 화면이 이어하기 기록 필드를 받지 않는다. Rust `workspace_query`의 `Run`은 `id`·`status`·`updated_at`·`steps`·`output`·`error`·`snapshot`만 읽고, 화면 `Run` 형식에도 `resumed_from`·`resume`·`partial`·`node_runs[]`(`status`·`blocked_by`·`skip_reason`·`reused_from`·`attempts[].cause`)가 없다. 그래서 실행 기록 화면은 실패·막힘·뺀 단계를 모두 「미실행」으로 보인다. 5.5의 기록 쪽 표시 전에 필요하다(계약 3.10도 「Rust 쪽 작업 필요」로 적음). KAN-60(#114)에서 다룬다. 그 작업에서 목록 줄(`list_runs`)과 `get_run`이 받는 값이 다르다: 목록 줄은 `resumed`·`hasPartial`만, 나머지는 `get_run`만(5.5 머리) | `apps/desktop/src-tauri/src/workspace/mod.rs:162-170`, `domain/workspace.ts:22`, `features/Run.tsx:33` |
+| C8 | 화면 표시가 이어하기 기록 필드를 쓰지 않는다. 조회 쪽은 KAN-60(#115)으로 해결됐다: Rust `workspace_query`의 `Run`이 `resumed_from`·`resume`·`partial`·`node_runs`를 읽어 `get_run`에 기록의 이름 그대로 넘기고(형식이 어긋난 값은 그 값만 뺌), 화면 `Run` 형식과 검사도 이 값(`node_runs[]`의 `status`·`blocked_by`·`skip_reason`·`reused_from`·`attempts[].cause` 포함)을 받는다. 남은 것은 화면 표시(KAN-53, #102)다: 실행 기록 화면의 작업 단계 상태는 아직 `steps`의 저장 항목만으로 정한다(`nodeStatuses`. Input은 언제나 「완료」, Output은 실행 전체가 `completed`일 때만 「완료」이고 그 밖에는 「미실행」). 저장 항목이 없는 작업 단계는 실패·막힘·뺀 단계 모두 「미실행」으로 보이고, 앞선 시도의 항목이 남은 단계는 마지막 항목의 판정·이슈에 따라 「수정 필요」·「검토 필요」·「완료」로 보인다(예: 자동 수정 뒤 두 번째 검토가 실패해도 첫 검토가 수정을 요청했으면 「수정 필요」, `packages/agent-runtime/tests/resume-keyed.test.ts:183-188`). 5.5의 기록 쪽 표시 전에 필요하다. 목록 줄(`list_runs`)과 `get_run`이 받는 값이 다르다: 목록 줄은 `resumed`·`hasPartial`만, 나머지는 `get_run`만(5.5 머리) | `develop` f3c94c1 기준: `apps/desktop/src-tauri/src/workspace/mod.rs:162-181,494-517`, `domain/workspace.ts:30-33,71-81`, `features/Run.tsx:26-38`, `components/ui.tsx:10-17` |
 | C9 | 일부 입력으로 실행한 단계를 가리키는 기록 필드가 없다. Runtime은 이 사실을 단계 프롬프트(`missing_inputs`)에만 넣는다. 화면은 계획 연결과 `node_runs`로 다시 판단해야 해서(5.5.3) Runtime 규칙과 어긋날 수 있다 | `packages/agent-runtime/src/execution/step.ts:83-84`, `packages/agent-runtime/src/execution/partial.ts:36` |
 | C10 | 기록 상태 `running`이 「실행 중으로 기록됨」 + 회전 아이콘이라, 앱이 꺼져 끝나지 못한 기록도 도는 것처럼 보인다(5.5.5) | `components/ui.tsx:9,26,41,49` |
 
