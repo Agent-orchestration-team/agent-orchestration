@@ -132,6 +132,32 @@ describe("workspace query", () => {
     const badTask = { ...graph, nodes: graph.nodes.map(node => ({ ...node, task: { purpose: 3 } })) };
     expect(() => decode(page({ ...detail, graph: badTask }), { action: "get_workflow", taskId })).toThrow();
   });
+  it("accepts resume fields under the record names and still reads runs without them", () => {
+    const q = { action: "get_run", taskId, runId } as const;
+    const detail = { ...run, steps: [], graph: null, output: {}, error: null };
+    expect(decode(page(detail), q).items).toHaveLength(1);
+    expect(decode(page(run), { action: "list_runs" }).items).toHaveLength(1);
+    expect(decode(page({ ...run, hasPartial: true, resumed_from: taskId }), { action: "list_runs" }).items).toHaveLength(1);
+    const resumed = {
+      ...detail, hasPartial: true, resumed_from: taskId, resume: { kind: "partial", excluded: ["draft"] }, partial: { excluded: ["draft"] },
+      node_runs: [
+        { node_id: "draft", status: "skipped", skip_reason: "excluded", attempts: [] },
+        { node_id: "merge", status: "blocked", blocked_by: ["draft"], attempts: [] },
+        { node_id: "review", status: "completed", reused_from: { run_id: taskId, step_index: 0 }, attempts: [
+          { sequence: 1, cause: "initial", status: "failed" }, { sequence: 2, cause: "reused", status: "completed", step_index: 0 }] },
+      ],
+    };
+    expect(decode(page(resumed), q).items[0]).toEqual(resumed);
+    expect(decode(page({ ...detail, resume: { kind: "resume", recovered_interrupted: true } }), q).items).toHaveLength(1);
+    expect(decode(page({ ...detail, resume: { kind: "from_step", from: ["review"] } }), q).items).toHaveLength(1);
+    const review = resumed.node_runs[2];
+    for (const bad of [{ hasPartial: "yes" }, { resumed_from: null }, { resume: { kind: 1 } }, { resume: { kind: "resume", from: "review" } },
+      { partial: { excluded: "draft" } }, { node_runs: {} }, { node_runs: [{ node_id: "draft", status: "skipped" }] },
+      { node_runs: [{ ...review, blocked_by: "draft" }] }, { node_runs: [{ ...review, reused_from: { run_id: taskId, step_index: -1 } }] },
+      { node_runs: [{ ...review, attempts: [{ sequence: 0, cause: "initial", status: "failed" }] }] },
+      { node_runs: [{ ...review, attempts: [{ sequence: 1, cause: "initial", status: "completed", step_index: "0" }] }] }])
+      expect(() => decode(page({ ...detail, ...bad }), q), JSON.stringify(bad)).toThrow();
+  });
   it("compares mode and node type only as strings, and shows unreadable times as unknown", () => {
     expect(() => decode(page({ ...plan, mode: ["demo"] }), { action: "list_workflows" })).toThrow();
     const detail = { ...plan, goal: null, markdown: null, request: "x" };

@@ -103,3 +103,39 @@ fn local_records_when_requested() {
         });
     }
 }
+
+// The resume fields reach the screen through the registered command, not just the reader.
+// Skipped while the opt-in check above reads the developer's own records, since both use the process environment.
+#[test]
+fn registered_reader_passes_resume_fields() {
+    if std::env::var_os("WDI_VERIFY_EXISTING").is_some() {
+        return;
+    }
+    let task = "00000000-0000-4000-8000-000000000011";
+    let run = "00000000-0000-4000-8000-000000000012";
+    let original = "00000000-0000-4000-8000-000000000013";
+    let root = std::env::temp_dir().join(format!("agent-wdi-ipc-{}", std::process::id()));
+    let dir = root.join("desktop-tasks").join(task);
+    std::fs::create_dir_all(dir.join("runs").join(run)).unwrap();
+    std::fs::write(dir.join("record.json"), json!({"request":{"request":"합성 요청"},"response":null,"outcome":"failed","started_at":"2026-11-01T00:00:00Z"}).to_string()).unwrap();
+    std::fs::write(dir.join("session.json"), r#"{"mode":"demo"}"#).unwrap();
+    std::fs::write(dir.join("runs").join(run).join("execution.json"), json!({
+        "id":run,"status":"failed","updated_at":"2026-11-01T00:01:00Z","steps":[],"output":{},"error":"STEP_FAILED","snapshot":null,
+        "resumed_from":original,"resume":{"kind":"resume","recovered_interrupted":true},
+        "node_runs":[{"node_id":"draft","status":"failed","attempts":[{"sequence":3,"cause":"initial","status":"failed"}]}]
+    }).to_string()).unwrap();
+    // Only this test sets the variable in this test binary.
+    unsafe { std::env::set_var("AGENT_WORKSPACE_DATA_DIR", &root) };
+    with_app(|call| {
+        let listed = call(json!({"action":"list_runs"})).unwrap();
+        assert_eq!(listed["items"][0]["resumed_from"], original);
+        assert_eq!(listed["items"][0]["hasPartial"], false);
+        let detail = call(json!({"action":"get_run","taskId":task,"runId":run})).unwrap();
+        let row = &detail["items"][0];
+        assert_eq!(row["resume"], json!({"kind":"resume","recovered_interrupted":true}));
+        assert_eq!(row["node_runs"][0]["attempts"][0]["sequence"], 3);
+        assert!(row.get("partial").is_none());
+    });
+    unsafe { std::env::remove_var("AGENT_WORKSPACE_DATA_DIR") };
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -466,3 +466,63 @@ fn folder_open_failures_name_the_folder() {
         ["record.json".to_owned(), format!("{broken}/")]
     );
 }
+#[test]
+fn run_rows_carry_resume_fields_under_the_record_names() {
+    let f = Fixture::new();
+    f.populate();
+    let path = f.run(RUN).join("execution.json");
+    let mut exec: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let run_row = |page: Value| -> Value {
+        page["items"].as_array().unwrap().iter().find(|r| r["kind"] == "run" && r["runId"] == RUN).unwrap().clone()
+    };
+    // An old record (before KAN-45) has none of the fields: the rows stay as they were.
+    let old = run_row(f.detail("get_run").unwrap());
+    assert_eq!(old["hasPartial"], json!(false));
+    for key in ["resumed_from", "resume", "partial", "node_runs"] {
+        assert!(old.get(key).is_none(), "{key}");
+    }
+    // A run made by "continue with the results kept" (KAN-49), as packages/agent-runtime writes it.
+    exec["resumed_from"] = json!(OTHER);
+    exec["resume"] = json!({"kind":"partial","excluded":["draft"]});
+    exec["partial"] = json!({"excluded":["draft"]});
+    exec["node_runs"] = json!([
+        {"node_id":"draft","status":"skipped","skip_reason":"excluded","started_at":null,"completed_at":null,"attempts":[]},
+        {"node_id":"merge","status":"blocked","blocked_by":["draft"],"started_at":null,"completed_at":null,"attempts":[]},
+        {"node_id":"review","status":"completed","reused_from":{"run_id":OTHER,"step_index":0},"started_at":"2026-11-01T00:00:10Z","completed_at":"2026-11-01T00:00:20Z","attempts":[
+            {"sequence":1,"cause":"initial","status":"failed","started_at":"2026-11-01T00:00:10Z","completed_at":"2026-11-01T00:00:11Z","error":{"code":"PROVIDER_ERROR","phase":"step"}},
+            {"sequence":2,"cause":"reused","status":"completed","started_at":"2026-11-01T00:00:12Z","completed_at":"2026-11-01T00:00:20Z","step_index":0}
+        ]}
+    ]);
+    fs::write(&path, exec.to_string()).unwrap();
+    let listed = run_row(f.list("list_runs"));
+    assert_eq!(listed["resumed_from"], json!(OTHER));
+    assert_eq!(listed["hasPartial"], json!(true));
+    for key in ["resume", "partial", "node_runs"] {
+        assert!(listed.get(key).is_none(), "{key}");
+    }
+    let run = run_row(f.detail("get_run").unwrap());
+    assert_eq!(run["resumed_from"], json!(OTHER));
+    assert_eq!(run["resume"], json!({"kind":"partial","excluded":["draft"]}));
+    assert_eq!(run["partial"], json!({"excluded":["draft"]}));
+    // Times, errors and outputs stay in the record; only the listed fields are passed on.
+    assert_eq!(run["node_runs"], json!([
+        {"node_id":"draft","status":"skipped","skip_reason":"excluded","attempts":[]},
+        {"node_id":"merge","status":"blocked","blocked_by":["draft"],"attempts":[]},
+        {"node_id":"review","status":"completed","reused_from":{"run_id":OTHER,"step_index":0},"attempts":[
+            {"sequence":1,"cause":"initial","status":"failed"},
+            {"sequence":2,"cause":"reused","status":"completed","step_index":0}
+        ]}
+    ]));
+    // A malformed field reads as absent; the rest of the run is still read.
+    exec["resume"] = json!({"kind":1});
+    exec["node_runs"] = json!("broken");
+    exec["resumed_from"] = json!(null);
+    fs::write(&path, exec.to_string()).unwrap();
+    let run = run_row(f.detail("get_run").unwrap());
+    for key in ["resumed_from", "resume", "node_runs"] {
+        assert!(run.get(key).is_none(), "{key}");
+    }
+    assert_eq!(run["partial"], json!({"excluded":["draft"]}));
+    assert_eq!(run["hasPartial"], json!(true));
+    assert_eq!(run["steps"][0]["node_id"], "review");
+}
