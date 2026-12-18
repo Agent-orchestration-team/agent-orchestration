@@ -404,6 +404,31 @@ fn workflow_detail_carries_port_and_task_summaries_for_the_inspector() {
     assert!(node["task"].is_null());
 }
 #[test]
+fn run_detail_snapshot_carries_partial_input_for_the_run_inspector() {
+    let f = Fixture::new();
+    f.populate();
+    let task = |partial: Option<bool>| {
+        let mut t = json!({"kind":"work","purpose":"합친다","instructions":"갈래 결과를 합친다"});
+        if let Some(v) = partial {
+            t["partial_input"] = json!(v);
+        }
+        t
+    };
+    // "merge" is marked, "write" was written before task.partial_input (KAN-48) existed.
+    let flow = json!({"name":"실행 당시 계획","nodes":[
+        {"id":"write","name":"작성","type":"work_step","task":task(None)},
+        {"id":"merge","name":"합치기","type":"work_step","task":task(Some(true))}
+    ],"edges":[]});
+    let rec = json!({"request":{"request":"합성 요청"},"response":{"intent":{"goal":"목표"},"workflow":flow},"outcome":"draft","started_at":"2026-11-01T00:00:00Z"});
+    let exec = json!({"id":RUN,"status":"completed","updated_at":"2026-11-01T00:01:00Z","steps":[],"output":{"answer":"최종"},"error":null,"snapshot":{"version":1,"generation":rec}});
+    fs::write(f.run(RUN).join("execution.json"), exec.to_string()).unwrap();
+    let detail = f.detail("get_run").unwrap();
+    let run = detail["items"].as_array().unwrap().iter().find(|r| r["kind"] == "run").unwrap().clone();
+    let nodes = &run["graph"]["nodes"];
+    assert_eq!(nodes[0]["task"]["partial_input"], json!(false));
+    assert_eq!(nodes[1]["task"]["partial_input"], json!(true));
+}
+#[test]
 fn folder_open_failures_name_the_folder() {
     let f = Fixture::new();
     f.populate();
