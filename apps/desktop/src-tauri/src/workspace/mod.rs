@@ -97,6 +97,11 @@ struct Task {
     instructions: String,
     #[serde(default)]
     partial_input: bool,
+    // Approval point (KAN-63/64): passed on only when the plan has it. A value that does not read reads as absent.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    hitl_policy: Option<String>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    hitl_reason: Option<String>,
 }
 #[derive(Deserialize, Serialize)]
 struct Node {
@@ -178,6 +183,9 @@ struct Run {
     partial: Option<Partial>,
     #[serde(default, deserialize_with = "lenient")]
     node_runs: Option<Vec<NodeRun>>,
+    // Approval decisions of the run chain (KAN-64, contract 3.10), read leniently like the resume fields.
+    #[serde(default, deserialize_with = "lenient")]
+    approvals: Option<Vec<Approval>>,
 }
 fn lenient<'de, D, T>(d: D) -> std::result::Result<Option<T>, D::Error>
 where
@@ -198,6 +206,30 @@ struct Resume {
     from: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     excluded: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    approved: Option<Vec<String>>,
+}
+#[derive(Deserialize, Serialize)]
+struct Approval {
+    node_id: String,
+    decision: String,
+    decided_at: String,
+    asked_in: String,
+}
+/// What a step waiting for approval would run with (KAN-64): the plan's reason, its inputs per port, its empty ports.
+#[derive(Deserialize, Serialize)]
+struct ApprovalRequest {
+    requested_at: String,
+    reason: Option<String>,
+    inputs: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    missing: Option<Vec<MissingInput>>,
+}
+#[derive(Deserialize, Serialize)]
+struct MissingInput {
+    port: String,
+    source_node: String,
+    reason: String,
 }
 #[derive(Deserialize, Serialize)]
 struct Partial {
@@ -214,6 +246,8 @@ struct NodeRun {
     skip_reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reused_from: Option<ReusedFrom>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    approval_request: Option<ApprovalRequest>,
     attempts: Vec<Attempt>,
 }
 #[derive(Deserialize, Serialize)]
@@ -435,7 +469,13 @@ fn visit_run(
         || run.updated_at.is_empty()
         || !matches!(
             run.status.as_str(),
-            "checked" | "running" | "completed" | "needs_review" | "failed" | "cancelled"
+            "checked"
+                | "running"
+                | "completed"
+                | "needs_review"
+                | "failed"
+                | "cancelled"
+                | "waiting_approval"
         )
         || run.steps.iter().any(|s| {
             s.node_id.is_empty()
@@ -461,14 +501,13 @@ fn visit_run(
     for name in FILES {
         let expected = match name {
             "answer.md" => run.status == "completed",
+            // A run waiting for approval (KAN-64) writes no unfinished draft or review: approving continues it.
             "draft.md" => {
-                run.status != "completed"
-                    && run.status != "running"
+                !matches!(run.status.as_str(), "completed" | "running" | "waiting_approval")
                     && run.steps.iter().any(|s| s.verdict.is_none())
             }
             _ => {
-                run.status != "completed"
-                    && run.status != "running"
+                !matches!(run.status.as_str(), "completed" | "running" | "waiting_approval")
                     && run.steps.iter().any(|s| s.verdict.is_some())
             }
         };
@@ -509,6 +548,7 @@ fn visit_run(
                 ("resume", json!(run.resume)),
                 ("partial", json!(run.partial)),
                 ("node_runs", json!(run.node_runs)),
+                ("approvals", json!(run.approvals)),
             ] {
                 if !value.is_null() {
                     row[key] = value;

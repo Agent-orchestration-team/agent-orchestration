@@ -12,7 +12,8 @@ export type GraphPort = { name: string; description?: string; required?: boolean
 export type GraphNode = {
   id: string; name: string; type: "input" | "work_step" | "output";
   input_ports?: GraphPort[]; output_ports?: GraphPort[];
-  task?: { kind?: string; purpose?: string; instructions?: string; partial_input?: boolean } | null;
+  // hitl_policy and hitl_reason (KAN-64): the approval point of a step, present only when the plan has it.
+  task?: { kind?: string; purpose?: string; instructions?: string; partial_input?: boolean; hitl_policy?: string; hitl_reason?: string } | null;
 };
 export type GraphEdge = { source_node: string; target_node: string; source_port: string; target_port: string };
 export type Graph = { name: string; nodes: GraphNode[]; edges: GraphEdge[] };
@@ -24,12 +25,16 @@ export type Workflow = Summary & { kind: "workflow"; request?: string; goal?: st
 export type Attempt = { sequence: number; cause: string; status: string; step_index?: number };
 export type NodeRun = {
   node_id: string; status: string; blocked_by?: string[]; skip_reason?: string;
-  reused_from?: { run_id: string; step_index: number }; attempts: Attempt[];
+  reused_from?: { run_id: string; step_index: number }; approval_request?: ApprovalRequest; attempts: Attempt[];
 };
-export type Resume = { kind: string; recovered_interrupted?: boolean; from?: string[]; excluded?: string[] };
+// KAN-64: a step waiting for approval (node_runs[].status waiting_approval) and the decisions of the run chain.
+export type ApprovalRequest = { requested_at: string; reason: string | null; inputs: Record<string, string>; missing?: { port: string; source_node: string; reason: string }[] };
+export type Approval = { node_id: string; decision: string; decided_at: string; asked_in: string };
+export type Resume = { kind: string; recovered_interrupted?: boolean; from?: string[]; excluded?: string[]; approved?: string[] };
 export type Run = Summary & {
   kind: "run"; runId: string; hasWorkflow: boolean; files: FileName[]; steps?: Step[]; output?: Record<string, string>; graph?: Graph | null; error?: string | null;
   resumed?: boolean; hasPartial?: boolean; resumed_from?: string; resume?: Resume; partial?: { excluded: string[] }; node_runs?: NodeRun[];
+  approvals?: Approval[];
 };
 export type Artifact = Summary & { kind: "artifact"; runId: string; name: FileName; markdown?: string };
 export type Item = Workflow | Run | Artifact;
@@ -49,7 +54,8 @@ function ports(v: unknown) {
 function task(v: unknown) {
   return v === undefined || v === null
     || (object(v) && ["kind", "purpose", "instructions"].every(k => v[k] === undefined || string(v[k]))
-      && (v.partial_input === undefined || typeof v.partial_input === "boolean"));
+      && (v.partial_input === undefined || typeof v.partial_input === "boolean")
+      && (v.hitl_policy === undefined || string(v.hitl_policy)) && (v.hitl_reason === undefined || string(v.hitl_reason)));
 }
 function graph(v: unknown) {
   if (object(v) && Array.isArray(v.nodes) && Array.isArray(v.edges)) {
@@ -71,20 +77,23 @@ const index = (v: unknown): v is number => typeof v === "number" && Number.isInt
 function resumeFields(v: Record<string, unknown>) {
   return optional(v.resumed, b => typeof b === "boolean") && optional(v.hasPartial, b => typeof b === "boolean") && optional(v.resumed_from, string)
     && optional(v.resume, r => object(r) && string(r.kind) && optional(r.recovered_interrupted, b => typeof b === "boolean")
-      && optional(r.from, strings) && optional(r.excluded, strings))
+      && optional(r.from, strings) && optional(r.excluded, strings) && optional(r.approved, strings))
     && optional(v.partial, p => object(p) && strings(p.excluded))
     && optional(v.node_runs, n => Array.isArray(n) && n.every(r => object(r) && string(r.node_id) && string(r.status)
       && optional(r.blocked_by, strings) && optional(r.skip_reason, string)
       && optional(r.reused_from, f => object(f) && string(f.run_id) && index(f.step_index))
+      && optional(r.approval_request, a => object(a) && string(a.requested_at) && nullable(a.reason) && mapping(a.inputs)
+        && optional(a.missing, m => Array.isArray(m) && m.every(x => object(x) && string(x.port) && string(x.source_node) && string(x.reason))))
       && Array.isArray(r.attempts) && r.attempts.every(a => object(a) && index(a.sequence) && a.sequence > 0 && string(a.cause) && string(a.status)
-        && optional(a.step_index, index))));
+        && optional(a.step_index, index))))
+    && optional(v.approvals, a => Array.isArray(a) && a.every(x => object(x) && string(x.node_id) && string(x.decision) && string(x.decided_at) && string(x.asked_in)));
 }
 function item(v: unknown, q: Query): v is Item {
   if (!object(v) || !id(v.taskId) || !string(v.title) || !string(v.time) || !string(v.status) || !string(v.mode) || !["demo", "live", "unknown"].includes(v.mode)) return false;
   if ("taskId" in q && v.taskId !== q.taskId) return false;
   if (v.kind === "workflow") return ["list_workflows", "get_workflow"].includes(q.action) && ["draft", "failed", "needs_clarification"].includes(v.status)
     && (q.action !== "get_workflow" || (string(v.request) && nullable(v.goal) && nullable(v.markdown) && graph(v.graph)));
-  if (!id(v.runId) || ("runId" in q && v.runId !== q.runId) || !["checked", "completed", "running", "needs_review", "failed", "cancelled"].includes(v.status)) return false;
+  if (!id(v.runId) || ("runId" in q && v.runId !== q.runId) || !["checked", "completed", "running", "needs_review", "failed", "cancelled", "waiting_approval"].includes(v.status)) return false;
   if (v.kind === "artifact") return ["list_artifacts", "get_artifact"].includes(q.action) && filename(v.name)
     && (q.action !== "get_artifact" || (v.name === q.name && string(v.markdown)));
   return v.kind === "run" && typeof v.hasWorkflow === "boolean" && ["get_workflow", "list_runs", "get_run"].includes(q.action) && Array.isArray(v.files) && v.files.every(filename) && resumeFields(v)

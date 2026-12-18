@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { WorkflowSchema } from '../workflow/schema.js';
+import { ApproveFields, someDecision, noBothSides } from '../task/desktop.js';
 export const RequestId = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 const Base = { protocolVersion: z.literal(1), requestId: RequestId };
-export const METHODS = ['run.start', 'run.get', 'run.list', 'run.resume', 'run.rerun', 'run.approve', 'run.cancel', 'task.run', 'task.resume', 'task.resumePlan'];
+export const METHODS = ['run.start', 'run.get', 'run.list', 'run.resume', 'run.rerun', 'run.approve', 'run.cancel', 'task.run', 'task.resume', 'task.resumePlan', 'task.approve'];
 const TaskResumeParams = { taskId: z.uuid(), runId: z.uuid(), recoverInterrupted: z.boolean().default(false),
   // KAN-47: plan node IDs to run again with everything after them.
   from: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/)).min(1).max(200).optional(),
@@ -34,13 +35,17 @@ export const RequestSchema = z.discriminatedUnion('method', [
   // failed steps (exclude, KAN-49), and preview it without a model call. Unknown params are INVALID_REQUEST.
   z.object({ ...Base, method: z.literal('task.resume'), params: taskResumeParams }).strict(),
   z.object({ ...Base, method: z.literal('task.resumePlan'), params: taskResumeParams }).strict(),
+  // Decide on an app run waiting for approval (KAN-64): approve continues it as a new run. reject is checked for its shape
+  // only until rejecting is supported (R2). Empty lists, unknown params and a node in both lists are INVALID_REQUEST.
+  z.object({ ...Base, method: z.literal('task.approve'), params: z.object(ApproveFields).strict().refine(someDecision).refine(noBothSides) }).strict(),
 ]);
 export type Request = z.infer<typeof RequestSchema>;
 export type Message =
   | { protocolVersion: 1; type: 'ready'; methods: string[] }
   // runId: task.run events (KAN-28) and run.start-family events (KAN-29). sequence and reason: task.run events (KAN-40).
   // reused: task.resume, a step whose saved result was reused without a model call (KAN-46).
-  | { protocolVersion: 1; type: 'event'; requestId: string; event: 'step.status'; stepId: string; status: string; runId?: string; sequence?: number; reason?: 'upstream_failed' | 'cancelled' | 'excluded'; reused?: true }
+  // reason approval: the Attention of a step waiting for approval (KAN-64).
+  | { protocolVersion: 1; type: 'event'; requestId: string; event: 'step.status'; stepId: string; status: string; runId?: string; sequence?: number; reason?: 'upstream_failed' | 'cancelled' | 'excluded' | 'approval'; reused?: true }
   | { protocolVersion: 1; type: 'response'; requestId: string | null; ok: true; data: unknown }
   | { protocolVersion: 1; type: 'response'; requestId: string | null; ok: false; error: { code: string; message: string } };
 export const errorResponse = (requestId: string | null, code: string, message: string): Message =>

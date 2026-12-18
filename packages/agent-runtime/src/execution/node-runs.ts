@@ -2,7 +2,8 @@
  * Run · NodeRun · Attempt fields added to execution.json (KAN-29, design D7). The existing fields keep their meaning:
  * `steps` still lists completed attempts only, in completion order, and stays the source of step outputs.
  */
-export type NodeRunStatus = 'pending' | 'queued' | 'running' | 'completed' | 'attention' | 'failed' | 'blocked' | 'cancelled' | 'skipped';
+/** waiting_approval (KAN-64): an approval point that was ready and did not run; it has no attempt. */
+export type NodeRunStatus = 'pending' | 'queued' | 'running' | 'completed' | 'attention' | 'failed' | 'blocked' | 'cancelled' | 'skipped' | 'waiting_approval';
 export interface Attempt {
   /**
    * 1-based, counting every attempt of the node including failed ones. `step_index` links completed attempts to `steps`.
@@ -32,6 +33,11 @@ export interface NodeRun {
   skip_reason?: 'excluded';
   /** In a resumed run: where the node's latest reused result came from (the original run and its `steps` position, KAN-45). */
   reused_from?: { run_id: string; step_index: number };
+  /**
+   * Only on a step waiting for approval (KAN-64, design 4.2): when it was asked, the plan's hitl_reason (or null), the
+   * inputs it would run with per port, and the empty ports of a step that runs with partial input (as in KAN-49).
+   */
+  approval_request?: { requested_at: string; reason: string | null; inputs: Record<string, string>; missing?: { port: string; source_node: string; reason: 'excluded' | 'blocked' }[] };
   started_at: string | null;
   completed_at: string | null;
   attempts: Attempt[];
