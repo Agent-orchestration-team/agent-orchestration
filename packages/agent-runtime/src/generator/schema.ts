@@ -30,7 +30,8 @@ const generatedTask = z.object({
 // and the runtime support it (A2 adds it). No default, so plans that omit it parse unchanged; read it with hitlPolicy().
 const task = generatedTask.extend({
   hitl_policy: z.enum(['none', 'before_run']).optional(),
-  hitl_reason: z.string().trim().min(1).max(400).optional(),
+  // One line (approval design 4.1): surrounding whitespace is trimmed, a line break inside is a schema error.
+  hitl_reason: z.string().trim().min(1).max(400).regex(/^[^\r\n]*$/, '확인 이유는 한 줄이어야 합니다.').optional(),
 }).strict();
 const draft = <T extends z.ZodType>(task: T) => z.object({
   schema_version: z.literal('0.1'), status: z.enum(['needs_clarification', 'draft']),

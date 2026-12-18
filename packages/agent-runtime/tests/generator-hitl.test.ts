@@ -68,6 +68,23 @@ test('잘못된 값·길이는 스키마 오류다', () => {
   assert.deepEqual(codes(marked(['write'], '가'.repeat(400))), []);
 });
 
+test('확인 이유는 한 줄이다: 내부 줄바꿈은 스키마 오류, 앞뒤 공백은 지운다', () => {
+  for (const reason of ['첫 줄\n둘째 줄', '첫 줄\r\n둘째 줄', '첫 줄\r둘째 줄']) {
+    const errors = checked(marked(['write'], reason)).validation.errors;
+    assert.deepEqual(errors.map(e => [e.code, e.path]), [['SCHEMA_INVALID', 'workflow.nodes.4.task.hitl_reason']]);
+    assert.equal(errors[0]!.message, '확인 이유는 한 줄이어야 합니다.');
+  }
+  assert.deepEqual(codes(marked(['write'], '')), ['SCHEMA_INVALID']);
+  assert.deepEqual(codes(marked(['write'], '\n')), ['SCHEMA_INVALID']);
+  // Surrounding whitespace, line breaks included, is trimmed; the reason may still be omitted.
+  const trimmed = checked(marked(['write'], '  \n한 줄 이유\n  '));
+  assert.deepEqual(trimmed.validation.errors, []);
+  assert.equal(node(trimmed.response!, 'write').task!.hitl_reason, '한 줄 이유');
+  assert.deepEqual(codes(marked(['write'], '가'.repeat(400))), []);
+  assert.deepEqual(codes(marked(['write'], '가'.repeat(401))), ['SCHEMA_INVALID']);
+  assert.deepEqual(codes(marked(['write'])), []);
+});
+
 test(`실행 전 확인은 한 계획에 ${MAX_APPROVAL_POINTS}개까지이고 넘으면 계획 검사 오류다`, () => {
   assert.equal(MAX_APPROVAL_POINTS, 3);
   assert.deepEqual(codes(marked(WORK_STEPS.slice(0, 3))), []);
@@ -127,17 +144,46 @@ test('모델 응답에 이 필드가 들어오면 버리지 않고 거부해 보
   }
 });
 
-test('실행 동작은 바뀌지 않는다: 손으로 before_run을 넣은 계획도 확인 없이 끝까지 돈다', async () => {
-  const inputs = { proposals: '원본 A: 짧은 개발 기간. B: 높은 사용자 가치. C: 차별 기능.', requirements: '첨부 자료만 사용' };
+// Run a plan with a fixed step answer and keep every prompt the step model received.
+async function runPlan(response: DraftResponse, inputs: Record<string, string>) {
+  const prompts: string[] = [];
   const call: StepCall = async raw => {
+    prompts.push(raw);
     const p = JSON.parse(raw), review = p.task.kind === 'final_review';
     return JSON.stringify({ outputs: Object.fromEntries(p.output_ports.map((x: { name: string }) => [x.name, '단계 결과'])), verdict: review ? 'pass' : null, issues: [] });
   };
-  const run = (response: DraftResponse) => executeDraft({ outcome: 'draft', request: DEMO_REQUEST, response }, inputs, call, new AbortController().signal);
-  const plain = await run(sampleDraft());
-  const asked = await run(marked(['compare', 'write', 'review'], '사용자가 확인하기로 했습니다.'));
-  assert.equal(asked.status, 'completed');
-  assert.equal(asked.status, plain.status);
-  assert.deepEqual(asked.steps.map(s => [s.node_id, s.verdict]), plain.steps.map(s => [s.node_id, s.verdict]));
-  assert.deepEqual(asked.output, plain.output);
+  const record = await executeDraft({ outcome: 'draft', request: DEMO_REQUEST, response }, inputs, call, new AbortController().signal, { concurrency: 1 });
+  return { record, prompts };
+}
+const shortInputs = { proposals: '원본 A: 짧은 개발 기간. B: 높은 사용자 가치. C: 차별 기능.', requirements: '첨부 자료만 사용' };
+
+test('실행 동작은 바뀌지 않는다: 손으로 before_run을 넣은 계획도 확인 없이 끝까지 돌고 단계 프롬프트가 같다', async () => {
+  const plain = await runPlan(sampleDraft(), shortInputs);
+  const asked = await runPlan(marked(['compare', 'write', 'review'], '사용자가 확인하기로 했습니다.'), shortInputs);
+  assert.equal(asked.record.status, 'completed');
+  assert.equal(asked.record.status, plain.record.status);
+  assert.deepEqual(asked.record.steps.map(s => [s.node_id, s.verdict]), plain.record.steps.map(s => [s.node_id, s.verdict]));
+  assert.deepEqual(asked.record.output, plain.record.output);
+  // The step model gets no approval mark: every prompt is the same text as for the unmarked plan.
+  assert.deepEqual(asked.prompts, plain.prompts);
+  assert.ok(asked.prompts.every(p => !p.includes('hitl')));
+  // The mark stays in the run snapshot.
+  const snapshot = JSON.stringify(asked.record.snapshot);
+  assert.ok(snapshot.includes('"hitl_policy":"before_run"') && snapshot.includes('사용자가 확인하기로 했습니다.'));
+});
+
+test('표시가 문맥 한도 계산에 들어가지 않는다: 한도에 딱 맞는 입력에서도 표시 없는 계획과 같이 완료한다', async () => {
+  // Code review of #122: with these inputs the first prompt is exactly 40,000 characters. Before the fix a 400-character
+  // reason on the first step pushed it over and the run failed with CONTEXT_LIMIT before any call.
+  const inputs = { proposals: '가'.repeat(20000), requirements: '나'.repeat(18196) };
+  const plain = await runPlan(sampleDraft(), inputs);
+  assert.equal(plain.prompts[0]!.length, 40000);
+  assert.equal(plain.record.status, 'completed');
+  assert.equal(plain.prompts.length, 5);
+  const marked1 = sampleDraft(); Object.assign(task(marked1, 'summarize'), { hitl_policy: 'before_run', hitl_reason: '가'.repeat(400) });
+  const asked = await runPlan(marked1, inputs);
+  assert.equal(asked.record.status, 'completed', JSON.stringify(asked.record.error));
+  assert.equal(asked.prompts.length, 5);
+  assert.deepEqual(asked.prompts.map(p => p.length), plain.prompts.map(p => p.length));
+  assert.deepEqual(asked.prompts, plain.prompts);
 });

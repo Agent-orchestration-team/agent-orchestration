@@ -74,9 +74,12 @@ export async function runStep(request: StepRequest, call: StepCall): Promise<Ste
     for (const p of n.output_ports) shape[p.name] = p.required ? z.string().trim().min(1).max(20000) : z.string().max(20000).optional();
     const contract = z.object({ outputs: z.object(shape).strict(), verdict: isReview ? z.enum(['pass', 'needs_revision']) : z.preprocess(() => null, z.null()), issues: z.array(z.string().min(1)).max(30) }).strict();
     const outputLengthTargets = request.limits.outputChars;
+    // KAN-63: the approval mark (hitl_policy, hitl_reason) is for the user, not input for the step model. It stays in the
+    // plan and the run snapshot but is left out here, so a marked plan sends the same prompt (and length) as an unmarked one.
+    const { hitl_policy: _policy, hitl_reason: _reason, ...task } = n.task!;
     const prompt = JSON.stringify({
       node: { id: n.id, name: n.name },
-      intent: request.intent, task: n.task,
+      intent: request.intent, task,
       inputs: revision?.node_id === n.id ? {} : inputs,
       revision: revision?.node_id === n.id ? revision : null,
       review_round: request.reviewRound,
