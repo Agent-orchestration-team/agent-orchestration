@@ -26,8 +26,10 @@ export interface Attempt {
 export interface NodeRun {
   node_id: string;
   status: NodeRunStatus;
-  /** For blocked nodes: the failed ancestors that blocked them, in the order they failed. */
+  /** For blocked nodes: the failed ancestors that blocked them, in the order they failed (or the excluded steps behind them, KAN-49). */
   blocked_by?: string[];
+  /** excluded (KAN-49): the person left this failed step out to continue with what was obtained. Only with status skipped. */
+  skip_reason?: 'excluded';
   /** In a resumed run: where the node's latest reused result came from (the original run and its `steps` position, KAN-45). */
   reused_from?: { run_id: string; step_index: number };
   started_at: string | null;

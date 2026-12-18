@@ -18,7 +18,10 @@ import {envConcurrency,type StepObserver} from '../execution/run.js';
 
 // from (KAN-47): plan node IDs to run again with everything after them. Whether they are work steps of the run's plan is
 // checked against its snapshot (ResumeFromError).
-const ResumeParams={taskId:z.string().uuid(),runId:z.string().uuid(),recoverInterrupted:z.boolean().default(false),from:z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/)).min(1).max(200).optional()};
+const ResumeParams={taskId:z.string().uuid(),runId:z.string().uuid(),recoverInterrupted:z.boolean().default(false),from:z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/)).min(1).max(200).optional(),
+ // exclude (KAN-49): failed work steps to leave out (ResumeExcludeError when not allowed). Not together with from.
+ exclude:z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/)).min(1).max(200).optional()};
+const bothSteps=(p:{from?:string[]|undefined;exclude?:string[]|undefined})=>!(p.from&&p.exclude);
 /** The run to resume does not exist under this plan (sidecar RUN_NOT_FOUND). */
 export class RunNotFoundError extends Error { constructor(){super('실행 ID를 찾을 수 없습니다.');} }
 /** The run cannot be resumed in its state: completed or needs_review (KAN-47), or left running without recoverInterrupted. */
@@ -27,7 +30,7 @@ const Request=z.discriminatedUnion('action',[
  z.object({action:z.literal('plan'),request:z.string().trim().min(1).max(20000),mode:z.enum(['demo','live'])}).strict(),
  z.object({action:z.literal('run'),taskId:z.string().uuid(),inputs:z.record(z.string().max(100),z.string().max(20000))}).strict(),
  // Resume a stopped run of this plan as a new run (KAN-46). Same params as the sidecar task.resume.
- z.object({action:z.literal('resume'),...ResumeParams}).strict()
+ z.object({action:z.literal('resume'),...ResumeParams}).strict().refine(bothSteps)
 ]);
 export function desktopDemoProvider():GenerationProvider {
  return {model:'desktop-fixed-demo',mode:'demo',async generate(){
@@ -85,7 +88,7 @@ export async function desktopTask(raw:unknown,options:{root?:string;env?:NodeJS.
  let result:ExecutionRecord;
  if(req.action==='resume'){
   const original=await resumableRun(dir,req.runId,req.recoverInterrupted,!!req.from);
-  result=await resumeExecution(original,call,signal,hooks,{concurrency:envConcurrency(env),...(req.from?{from:req.from}:{})});
+  result=await resumeExecution(original,call,signal,hooks,{concurrency:envConcurrency(env),...(req.from?{from:req.from}:{}),...(req.exclude?{exclude:req.exclude}:{})});
  }else{
   const recordPath=resolve(dir,'record.json');
   if((await stat(recordPath)).size>2_000_000)throw Error('RECORD_LIMIT');
@@ -128,7 +131,7 @@ async function resumableRun(dir:string,runId:string,recoverInterrupted:boolean,f
 }
 /** What task.resume would reuse and run again, without a model call (KAN-46 task.resumePlan). Same checks as resume. */
 export async function desktopResumePlan(raw:unknown,options:{root?:string}={}){
- const req=z.object(ResumeParams).strict().parse(raw),root=resolve(options.root??'.local/desktop-tasks');
+ const req=z.object(ResumeParams).strict().refine(bothSteps).parse(raw),root=resolve(options.root??'.local/desktop-tasks');
  const original=await resumableRun(resolve(root,req.taskId),req.runId,req.recoverInterrupted,!!req.from);
- return {taskId:req.taskId,runId:req.runId,...await resumePlan(original,req.from?{from:req.from}:{})};
+ return {taskId:req.taskId,runId:req.runId,...await resumePlan(original,{...(req.from?{from:req.from}:{}),...(req.exclude?{exclude:req.exclude}:{})})};
 }

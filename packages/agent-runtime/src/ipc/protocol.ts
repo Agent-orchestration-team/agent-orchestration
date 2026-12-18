@@ -5,7 +5,10 @@ const Base = { protocolVersion: z.literal(1), requestId: RequestId };
 export const METHODS = ['run.start', 'run.get', 'run.list', 'run.resume', 'run.rerun', 'run.approve', 'run.cancel', 'task.run', 'task.resume', 'task.resumePlan'];
 const TaskResumeParams = { taskId: z.uuid(), runId: z.uuid(), recoverInterrupted: z.boolean().default(false),
   // KAN-47: plan node IDs to run again with everything after them.
-  from: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/)).min(1).max(200).optional() };
+  from: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/)).min(1).max(200).optional(),
+  // KAN-49: failed work steps to leave out, continuing with what was obtained. Not together with from.
+  exclude: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/)).min(1).max(200).optional() };
+const taskResumeParams = z.object(TaskResumeParams).strict().refine(p => !(p.from && p.exclude), { message: 'from과 exclude는 함께 쓸 수 없습니다.' });
 export const RequestSchema = z.discriminatedUnion('method', [
   z.object({ ...Base, method: z.literal('run.cancel'), params: z.object({ targetRequestId: RequestId }).strict() }).strict(),
   z.object({ ...Base, method: z.literal('run.approve'), params: z.object({
@@ -27,17 +30,17 @@ export const RequestSchema = z.discriminatedUnion('method', [
   z.object({ ...Base, method: z.literal('task.run'), params: z.object({
     taskId: z.uuid(), inputs: z.record(z.string().max(100), z.string().max(20000)),
   }).strict() }).strict(),
-  // Resume a stopped app run as a new run (KAN-46), or run it again from chosen steps (from, KAN-47), and preview it
-  // without a model call. exclude (KAN-49) is not accepted yet: unknown params are INVALID_REQUEST.
-  z.object({ ...Base, method: z.literal('task.resume'), params: z.object(TaskResumeParams).strict() }).strict(),
-  z.object({ ...Base, method: z.literal('task.resumePlan'), params: z.object(TaskResumeParams).strict() }).strict(),
+  // Resume a stopped app run as a new run (KAN-46), run it again from chosen steps (from, KAN-47), or continue without
+  // failed steps (exclude, KAN-49), and preview it without a model call. Unknown params are INVALID_REQUEST.
+  z.object({ ...Base, method: z.literal('task.resume'), params: taskResumeParams }).strict(),
+  z.object({ ...Base, method: z.literal('task.resumePlan'), params: taskResumeParams }).strict(),
 ]);
 export type Request = z.infer<typeof RequestSchema>;
 export type Message =
   | { protocolVersion: 1; type: 'ready'; methods: string[] }
   // runId: task.run events (KAN-28) and run.start-family events (KAN-29). sequence and reason: task.run events (KAN-40).
   // reused: task.resume, a step whose saved result was reused without a model call (KAN-46).
-  | { protocolVersion: 1; type: 'event'; requestId: string; event: 'step.status'; stepId: string; status: string; runId?: string; sequence?: number; reason?: 'upstream_failed' | 'cancelled'; reused?: true }
+  | { protocolVersion: 1; type: 'event'; requestId: string; event: 'step.status'; stepId: string; status: string; runId?: string; sequence?: number; reason?: 'upstream_failed' | 'cancelled' | 'excluded'; reused?: true }
   | { protocolVersion: 1; type: 'response'; requestId: string | null; ok: true; data: unknown }
   | { protocolVersion: 1; type: 'response'; requestId: string | null; ok: false; error: { code: string; message: string } };
 export const errorResponse = (requestId: string | null, code: string, message: string): Message =>
