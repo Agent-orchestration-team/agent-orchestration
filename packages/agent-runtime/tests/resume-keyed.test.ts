@@ -228,3 +228,83 @@ test('병렬 needs_review 기록의 사용자 수정은 완료 순서와 상관�
     assert.deepEqual(Object.keys(JSON.parse(prompts[0].inputs.previous_draft)).sort(), ['a', 'b'], label);
   }
 });
+
+test('KAN-55: 재사용 재생 중 취소돼도 그 시도는 cause reused·원래 번호이고, reused_from은 완료한 재사용에만 (체크포인트와 기록이 같음)', async () => {
+  const old = await original(plan({ a: [], b: ['a'], c: ['b'], review: ['c'] }), { fail: new Set(['c']) });
+  assert.equal(old.status, 'failed');
+  assert.deepEqual(old.steps.map(s => s.node_id), ['a', 'b']);
+  // Cancel at each checkpoint in turn: before a starts, while a replays, after a, while b replays, after b.
+  for (let at = 1; at <= 5; at++) {
+    const ac = new AbortController(), saves: ExecutionRecord[] = [];
+    let calls = 0;
+    const record = await resumeExecution(structuredClone(old), async () => { calls++; return ''; }, ac.signal,
+      { checkpoint: async r => { saves.push(structuredClone(r)); if (saves.length === at) ac.abort(); } });
+    assert.equal(record.status, 'cancelled', `${at}`);
+    assert.equal(calls, 0, `${at}: 모델 호출`);
+    for (const r of [...saves, record]) for (const run of r.node_runs!) {
+      for (const a of run.attempts) {
+        // Every attempt here replays a saved result: never a new number or a live cause.
+        assert.equal(a.cause, 'reused', `${at} ${run.node_id}`);
+        assert.equal(a.sequence, old.node_runs!.find(o => o.node_id === run.node_id)!.attempts[0]!.sequence, `${at} ${run.node_id}`);
+      }
+      // reused_from only with a completed reused attempt.
+      assert.equal(!!run.reused_from, run.attempts.some(a => a.status === 'completed'), `${at} ${run.node_id} reused_from`);
+    }
+    // The attempt that the cancellation closed while it replayed keeps its reused number in the record.
+    const closed = record.node_runs!.flatMap(r => r.attempts.filter(a => a.status === 'cancelled').map(a => `${r.node_id}:${a.sequence}:${a.cause}`));
+    if (at === 2) assert.deepEqual(closed, ['a:1:reused']);
+    if (at === 4) assert.deepEqual(closed, ['b:1:reused']);
+    assert.equal(record.reused_steps, record.steps.length, `${at}`);
+  }
+});
+
+test('KAN-55: 손상된 스냅샷(nodes·edges에 객체가 아닌 원소)은 node_runs가 있든 없든 ResumeError', async () => {
+  const old = await original(plan({ a: [], b: ['a'], review: ['b'] }), { fail: new Set(['b']) });
+  const damaged = [
+    { response: { workflow: { nodes: [null], edges: [] } } },
+    { response: { workflow: { nodes: [{ id: 'a', type: 'work_step' }], edges: [null] } } },
+    { response: { workflow: { nodes: [null] } } },
+    { response: { workflow: { nodes: [1, 'a'], edges: [[]] } } },
+    { response: { workflow: { ...structuredClone((old.snapshot!.generation as any).response.workflow), edges: [...(old.snapshot!.generation as any).response.workflow.edges, null] } } },
+  ];
+  let calls = 0;
+  for (const generation of damaged) for (const legacy of [false, true]) {
+    const bad: any = structuredClone(old);
+    bad.snapshot.generation = { ...bad.snapshot.generation, ...generation };
+    if (legacy) { delete bad.node_runs; delete bad.record_version; }
+    await assert.rejects(resumeExecution(bad, async () => { calls++; return ''; }, sig()), ResumeError, `${JSON.stringify(generation).slice(0, 60)} ${legacy}`);
+    await assert.rejects(reviseExecution({ ...bad, status: 'needs_review' }, '고쳐', async () => { calls++; return ''; }, sig()));
+  }
+  assert.equal(calls, 0);
+});
+
+test('KAN-55 리뷰: 같은 노드를 두 번 재사용하다 두 번째 재생 중 취소되면 reused_from은 첫 완료 결과의 출처를 유지한다', async () => {
+  // a → write → review: the first review asks for a revision, write completes twice, the second review fails.
+  const old = await original(plan({ a: [], write: ['a'], review: ['write'] }), { firstReview: 'needs_revision', fail: new Set(['review']) });
+  assert.equal(old.status, 'failed');
+  assert.deepEqual(old.steps.map(s => s.node_id), ['a', 'write', 'review', 'write']);
+  const first = old.steps.findIndex(s => s.node_id === 'write'), second = old.steps.map(s => s.node_id).lastIndexOf('write');
+  const ac = new AbortController(), saves: ExecutionRecord[] = [];
+  let calls = 0;
+  const writeRun = (r: ExecutionRecord) => r.node_runs!.find(n => n.node_id === 'write')!;
+  const record = await resumeExecution(structuredClone(old), async () => { calls++; return ''; }, ac.signal, { checkpoint: async r => {
+    saves.push(structuredClone(r));
+    // Stop while write's second saved result replays.
+    if (writeRun(r).attempts.length === 2 && writeRun(r).attempts[1]!.status === 'running') ac.abort();
+  } });
+  assert.equal(record.status, 'cancelled');
+  assert.equal(calls, 0);
+  const atStop = saves.find(r => writeRun(r).attempts[1]?.status === 'running');
+  assert.ok(atStop, '두 번째 재생 중 체크포인트');
+  const attempts = (r: ExecutionRecord) => writeRun(r).attempts.map(a => `${a.sequence}:${a.cause}:${a.status}`);
+  assert.deepEqual(attempts(atStop), ['1:reused:completed', '2:reused:running']);
+  assert.deepEqual(attempts(record), ['1:reused:completed', '2:reused:cancelled']);
+  // Both keep the source of the reuse that completed (the first write result), not the second one that never landed.
+  for (const r of [atStop, record]) assert.deepEqual(writeRun(r).reused_from, { run_id: old.id, step_index: first });
+  assert.notEqual(first, second);
+  // Every checkpoint agrees: reused_from points at the latest completed reuse, or is absent before one completes.
+  for (const r of saves) {
+    const done = writeRun(r).attempts.filter(a => a.status === 'completed').length;
+    assert.deepEqual(writeRun(r).reused_from, done ? { run_id: old.id, step_index: done === 1 ? first : second } : undefined);
+  }
+});

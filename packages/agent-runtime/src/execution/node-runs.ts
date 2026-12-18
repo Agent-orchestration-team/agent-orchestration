@@ -58,7 +58,8 @@ export function nodeRunsOf(record: {
 }
 function workStepIds(generation: unknown): string[] | null {
   const nodes = (generation as { response?: { workflow?: { nodes?: { id: string; type: string }[] } } } | undefined)?.response?.workflow?.nodes;
-  return Array.isArray(nodes) ? nodes.filter(n => n.type === 'work_step').map(n => n.id) : null;
+  // A damaged plan may hold items that are not objects (KAN-55): they are not work steps.
+  return Array.isArray(nodes) ? nodes.filter(n => !!n && typeof n === 'object' && n.type === 'work_step').map(n => n.id) : null;
 }
 
 type Graph = { nodes: { id: string; type: string; task?: { kind: string } | null }[]; edges: { source_node: string; target_node: string }[] };
