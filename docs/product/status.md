@@ -1,6 +1,6 @@
 # 개발 진행 상황
 
-최종 갱신 **2026-12-17 · Asia/Seoul**. 이 문서는 현재 구현 상태의 기준 문서다. 대화 기록이 없는 에이전트도 [제품 개요](overview.md), [README](../../README.md), [통합 아키텍처](../architecture/integrated-architecture.md)와 함께 읽고 이어서 작업한다.
+최종 갱신 **2026-12-18 · Asia/Seoul**. 이 문서는 현재 구현 상태의 기준 문서다. 대화 기록이 없는 에이전트도 [제품 개요](overview.md), [README](../../README.md), [통합 아키텍처](../architecture/integrated-architecture.md)와 함께 읽고 이어서 작업한다.
 
 ## 현재 위치
 
@@ -87,13 +87,25 @@
 
 2026-12-17, 병렬 계획 검사 코드의 화면 문구(KAN-43, [PR #85](https://github.com/Agent-orchestration-team/agent-orchestration/pull/85)): 계획 생성이 검증에 실패했을 때 나오는 확인 항목에 새 코드 `UNREACHABLE_NODE`·`NOT_REVIEWED`의 문구를 넣고, 뜻이 바뀐 `BOUNDARY_ORDER`·`REVIEW_NOT_LAST`·`REVIEW_RESULT_MISSING`의 문구를 맞췄다. 이제 이 코드들은 일반 문구가 아니라 코드별 확인 항목으로 나온다. 프런트엔드 205개 통과(KAN-42 병합 커밋 CI). 실제 창에서 문구는 확인하지 않았다.
 
-2026-12-17, 사용자 취소와 시간 초과 구분(KAN-42, [PR #86](https://github.com/Agent-orchestration-team/agent-orchestration/pull/86)): 앱 계획 실행이 멈추면 Runtime이 사용자 취소(`CANCELLED`)와 전체 300초 제한 시간(`RUN_TIMEOUT`)을 나눠 보내고, 화면은 취소일 때 「취소됨」 문구를 보인다. 예전 기록의 `CANCELLED_OR_TIMEOUT`은 계속 읽힌다. 단계 이벤트는 둘을 가르지 않고(둘 다 `Cancelled`, 뒤 단계 `Skipped` + `reason: "cancelled"`) 실행 결과의 오류 코드만 나뉜다. [UI 설계 명세](../design/ui-spec.md) 5.1의 해당 문장을 이 기준으로 고쳤다. Runtime 347개, 프런트엔드 205개 통과. Live 미실행.
+2026-12-17, 사용자 취소와 시간 초과 구분(KAN-42, [PR #86](https://github.com/Agent-orchestration-team/agent-orchestration/pull/86)): 앱 계획 실행이 멈추면 Runtime이 사용자 취소(`CANCELLED`)와 전체 300초 제한 시간(`RUN_TIMEOUT`)을 나눠 보내고, 화면은 취소일 때 「취소됨」 문구를 보인다. 예전 기록의 `CANCELLED_OR_TIMEOUT`은 계속 읽힌다. 단계 이벤트는 둘을 가르지 않고(둘 다 `Cancelled`, 뒤 단계 `Skipped` + `reason: "cancelled"`) 실행 결과의 오류 코드만 나뉜다. [UI 설계 명세](../design/ui-spec.md) 5.1의 해당 문장을 이 기준으로 고쳤다. Runtime 347개, 프런트엔드 205개 통과. 고정 응답 자동 테스트로 확인했고, 실제 앱 창에서 「취소됨」 문구는 확인하지 않았다. Live 미실행.
 
-2026-12-17, 이어하기·재시도 설계 문서(KAN-44, [PR #87](https://github.com/Agent-orchestration-team/agent-orchestration/pull/87)): [이어하기·재시도 설계](../architecture/resume-retry-design.md)에 병렬 기록 기준(노드 ID) 이어하기, 이 단계부터 다시, 확보된 결과로 계속, 자동 재시도의 설계 기준을 적었다. 총괄 결정 10개(2026-12-17)를 반영했고, 구현 작업 9개 가운데 총괄 쪽 6개를 KAN-45~50으로 등록했고, 팀원 영역 3개(중단된 실행 식별, 재사용·부분 결과 표시, 자동 재시도 2회)는 등록 전이다. 코드는 바꾸지 않았다.
+2026-12-17, 이어하기·재시도 설계 문서(KAN-44, [PR #87](https://github.com/Agent-orchestration-team/agent-orchestration/pull/87)): [이어하기·재시도 설계](../architecture/resume-retry-design.md)에 병렬 기록 기준(노드 ID) 이어하기, 이 단계부터 다시, 확보된 결과로 계속, 자동 재시도의 설계 기준을 적었다. 총괄 결정 10개(2026-12-17)를 반영했고, 설계 5장의 구현 작업 9개 가운데 6개는 새 작업 KAN-45~50으로 등록했고, 나머지 3개는 팀원 몫으로 2026-12-18에 등록했다: C1 중단된 실행 식별(KAN-52, 코어 KAN-19와 같은 자리), F1 재사용·부분 결과·중단됨 표시(KAN-53, 프런트 KAN-25와 같은 자리), A2 자동 재시도 2회(KAN-54, KAN-17 뒤). 코드는 바꾸지 않았다.
 
-2026-12-17, 계획 단계의 일부 입력 허용 표시(KAN-48, [PR #94](https://github.com/Agent-orchestration-team/agent-orchestration/pull/94)): 계획 형식의 작업 단계에 `task.partial_input`(기본 `false`)을 더했다. 선행 작업 단계가 둘 이상인 단계(최종 검토 포함)에만 켤 수 있고, 아니면 계획 검사가 `PARTIAL_INPUT_NOT_FAN_IN`으로 막는다. 생성 프롬프트 0.3.0, 미리보기는 "일부 입력 허용"을 표시하고, 화면은 새 검사 코드의 문구를 보인다. 실행에서 이 표시를 쓰는 것은 KAN-49다. 앱 화면의 단계 상세에는 아직 나오지 않는다(Rust `workspace_query`가 이 값을 넘기지 않음). Runtime 359개, 데스크톱 205개 통과(KAN-45 병합 커밋 CI). Demo로만 확인했고 Live 미실행.
+2026-12-17, 계획 단계의 일부 입력 허용 표시(KAN-48, [PR #94](https://github.com/Agent-orchestration-team/agent-orchestration/pull/94)): 계획 형식의 작업 단계에 `task.partial_input`(기본 `false`)을 더했다. 선행 작업 단계가 둘 이상인 단계(최종 검토 포함)에만 켤 수 있고, 아니면 계획 검사가 `PARTIAL_INPUT_NOT_FAN_IN`으로 막는다. 생성 프롬프트 0.3.0, 미리보기는 "일부 입력 허용"을 표시하고, 화면은 새 검사 코드의 문구를 보인다. 실행에서 이 표시를 쓰는 것은 KAN-49다. 앱 화면의 단계 상세에는 아직 나오지 않는다(Rust `workspace_query`가 이 값을 넘기지 않음). Runtime 359개, 데스크톱 205개 통과(KAN-45 병합 커밋 `cb49532` 검사의 Runtime·프런트엔드 작업 로그. 이 실행 전체는 macOS 컴파일 작업이 다음 병합으로 취소돼 `cancelled`로 끝났다). 자동 테스트(고정 응답)와 Demo 실행으로 확인했고, 실제 앱 창은 확인하지 않았다. Live 미실행.
 
-2026-12-17, 노드 ID 기준 이어하기(KAN-45, [PR #95](https://github.com/Agent-orchestration-team/agent-orchestration/pull/95)): 이어하기가 저장된 단계를 순서가 아니라 노드 ID로 찾아 재사용해 병렬 실행 기록도 이어지고, 위치 재생이 어긋나 거짓 실패로 끝나던 경우가 없어졌다. 어긋난 기록은 모델을 부르기 전에 `ResumeError`로 멈춘다. 새 기록에 재사용 출처(`reused_from`)·`cause: reused`·이어 세는 시도 번호를 남기고, [Runtime Sidecar 계약](../architecture/runtime-sidecar-contract.md) 3.10에 이 필드를 적었다. 순차 계획 결과는 예전과 같다. 앱 연결은 KAN-46. Runtime 359개, 프런트엔드 205개 통과. Live 미실행.
+2026-12-17, 노드 ID 기준 이어하기(KAN-45, [PR #95](https://github.com/Agent-orchestration-team/agent-orchestration/pull/95)): 이어하기가 저장된 단계를 순서가 아니라 노드 ID로 찾아 재사용해 병렬 실행 기록도 이어지고, 위치 재생이 어긋나 거짓 실패로 끝나던 경우가 없어졌다. 어긋난 기록은 모델을 부르기 전에 `ResumeError`로 멈춘다. 새 기록에 재사용 출처(`reused_from`)·`cause: reused`·이어 세는 시도 번호를 남기고, [Runtime Sidecar 계약](../architecture/runtime-sidecar-contract.md) 3.10에 이 필드를 적었다. 순차 계획 결과는 예전과 같다. Runtime 호출 경로는 KAN-46, Rust·화면 연결은 KAN-50이다. Runtime 359개, 프런트엔드 205개 통과(`cb49532` 검사의 Runtime·프런트엔드 작업 로그. 이 실행 전체는 macOS 컴파일 작업이 다음 병합으로 취소돼 `cancelled`로 끝났다). Live 미실행.
+
+2026-12-17, 앱 이어하기 명령(KAN-46, [PR #96](https://github.com/Agent-orchestration-team/agent-orchestration/pull/96)): 상주 sidecar에 `task.resume`(실행)과 `task.resumePlan`(조회, 모델 호출 없음)을 더하고, 한 번 실행 경로에 `resume` 동작을 더했다. 실패·취소된 실행과, 사용자가 확인한 중단된 실행(`recoverInterrupted`)을 이어한다. 재사용한 단계는 `Completed` + `reused: true` 이벤트로 알린다. 앱 화면에서 부르는 길은 아직 없다(KAN-50). Runtime 364개, 프런트엔드 205개 통과(병합 커밋 `8805c4b` 검사). Live 미실행.
+
+2026-12-18, 이 단계부터 다시(KAN-47, [PR #97](https://github.com/Agent-orchestration-team/agent-orchestration/pull/97)): 끝난 실행에서도 단계를 골라 그 단계와 뒤 단계만 다시 돌리고(`from`), 나머지는 저장된 결과를 쓴다. 다시 돌리지 않는 단계는 마지막으로 완료한 결과(자동 수정 뒤 결과)를 쓴다(총괄 결정 2026-12-17). `task.resumePlan`이 실행 전에 다시 돌 단계를 돌려준다. 앱 화면에서 부르는 길은 아직 없다(KAN-50). Runtime 370개, 프런트엔드 205개 통과(병합 커밋 `fe13572`의 검사는 다음 병합으로 취소돼, 그 뒤 처음 끝까지 돈 문서 PR #99 병합 커밋 `97511c2` 검사 값). Live 미실행.
+
+2026-12-18, 확보된 결과로 계속(KAN-49, [PR #100](https://github.com/Agent-orchestration-team/agent-orchestration/pull/100)): 실패로 끝난 실행에서 실패한 단계를 빼고(`exclude`) 이어서 실행한다. 일부 입력 허용(`partial_input`) 단계만 빠진 입력을 비운 채 돌고, 막힌 단계 뒤의 일부 입력 허용 단계도 돈다(총괄 결정 2026-12-18). 허용하지 않은 단계는 `blocked`로 남는다. 최종 검토가 막히면 모델을 부르기 전에 거부한다(`canExclude`). 기록에 부분 결과 표시(`partial`)를 남긴다. `from`과 `exclude`는 함께 받지 않는다. 앱 화면에서 부르는 길은 아직 없고(KAN-50), 부분 결과의 화면 표시도 아직 없다(프런트 몫, KAN-53). Runtime 382개 통과(병합 커밋 `6770764`의 검사는 다음 병합으로 취소돼, 그 뒤 처음 끝까지 돈 KAN-57 병합 커밋 `1f64480` 검사 값. KAN-57은 Runtime을 바꾸지 않았다). Live 미실행.
+
+2026-12-18, 단계 상세의 일부 입력 허용 표시(KAN-57, [PR #109](https://github.com/Agent-orchestration-team/agent-orchestration/pull/109)): 앱의 계획 조회(Rust `workspace_query`)가 단계의 `partial_input`을 넘기고, 화면의 단계 상세가 켜진 단계에 「일부 입력 허용」 한 줄을 보인다. 실행 기록 보기에서도 같은 값이 넘어온다. KAN-48 문단의 "단계 상세에는 아직 나오지 않는다"는 이 작업으로 해결됐다. 프런트엔드 207개, Rust 단위 20개·수신 IPC 1개·Workspace IPC 2개 통과(병합 커밋 `1f64480` 검사). 실제 macOS 창(디버그 빌드)에서 표시를 작업자가 확인했다. 이 확인은 격리 폴더의 Demo 계획·실행 기록(`record.json`·`execution.json`)에 `partial_input: true`를 직접 넣어 읽기·표시를 본 것이고, 실제 합류 계획을 만들고 실행하는 흐름과 Windows 창은 확인하지 않았다. Live 미실행.
+
+2026-12-18, 이어하기 재생 중 취소 기록과 손상된 계획 거부(KAN-55, [PR #107](https://github.com/Agent-orchestration-team/agent-orchestration/pull/107)): 이어하기가 저장된 결과를 다시 쓰는 도중 취소되면 그 시도가 `cause: reused`와 원래 시도 번호를 유지한다. `reused_from`은 가장 최근에 완료된 재사용 시도의 출처만 가리킨다. 계획의 노드·연결 목록에 객체가 아닌 항목이 있는 손상된 스냅샷은 읽기 전에 `ResumeError`로 거부한다. KAN-45 리뷰 후속 수정이고 화면·Rust는 바뀌지 않았다. Runtime 385개 통과(병합 커밋 `ef7d3af` 검사). Live 미실행.
+
+2026-12-18, 손상된 실행 기록의 이어하기 오류 코드(KAN-56, [PR #108](https://github.com/Agent-orchestration-team/agent-orchestration/pull/108)): `task.resume`·`task.resumePlan`이 손상된 `execution.json`(깨진 JSON, 객체가 아닌 값, 문자열 `id`가 없는 기록)을 만나면 `OPERATION_FAILED`를 돌려준다. 그 계획 아래에 실행 기록 파일이 없거나, 파일 안의 실행 ID가 요청한 실행 ID와 다르면 `RUN_NOT_FOUND`다. KAN-46 리뷰 후속 수정이고 화면·Rust는 바뀌지 않았다. Runtime 386개 통과(병합 커밋 `f65a704` 검사). Live 미실행.
 
 ## 다음 순서
 
