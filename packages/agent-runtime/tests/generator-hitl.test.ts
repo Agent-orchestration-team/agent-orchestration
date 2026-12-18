@@ -145,6 +145,7 @@ test('모델 응답에 이 필드가 들어오면 버리지 않고 거부해 보
 });
 
 // Run a plan with a fixed step answer and keep every prompt the step model received.
+// KAN-64: a marked step waits for approval unless approved; these runs approve every work step, so the plan runs to the end.
 async function runPlan(response: DraftResponse, inputs: Record<string, string>) {
   const prompts: string[] = [];
   const call: StepCall = async raw => {
@@ -152,12 +153,13 @@ async function runPlan(response: DraftResponse, inputs: Record<string, string>) 
     const p = JSON.parse(raw), review = p.task.kind === 'final_review';
     return JSON.stringify({ outputs: Object.fromEntries(p.output_ports.map((x: { name: string }) => [x.name, '단계 결과'])), verdict: review ? 'pass' : null, issues: [] });
   };
-  const record = await executeDraft({ outcome: 'draft', request: DEMO_REQUEST, response }, inputs, call, new AbortController().signal, { concurrency: 1 });
+  const approved = response.workflow!.nodes.filter(n => n.type === 'work_step').map(n => n.id);
+  const record = await executeDraft({ outcome: 'draft', request: DEMO_REQUEST, response }, inputs, call, new AbortController().signal, { concurrency: 1, approved });
   return { record, prompts };
 }
 const shortInputs = { proposals: '원본 A: 짧은 개발 기간. B: 높은 사용자 가치. C: 차별 기능.', requirements: '첨부 자료만 사용' };
 
-test('실행 동작은 바뀌지 않는다: 손으로 before_run을 넣은 계획도 확인 없이 끝까지 돌고 단계 프롬프트가 같다', async () => {
+test('승인한 표시는 실행을 바꾸지 않는다: 손으로 before_run을 넣고 모두 승인한 계획은 끝까지 돌고 단계 프롬프트가 같다', async () => {
   const plain = await runPlan(sampleDraft(), shortInputs);
   const asked = await runPlan(marked(['compare', 'write', 'review'], '사용자가 확인하기로 했습니다.'), shortInputs);
   assert.equal(asked.record.status, 'completed');

@@ -155,9 +155,13 @@ fn validate_reply(request: &Value, reply: &Value, success: bool) -> Result<(), &
         {
             Ok(())
         }
-        Some("run")
-            if matches!(status, "completed" | "needs_review" | "cancelled")
-                && reply["taskId"] == request["taskId"]
+        // approve (KAN-64) continues a run waiting for approval and answers with the run's fields.
+        // waiting_approval: the run stopped before an approval point (contract 3.9).
+        Some("run" | "approve")
+            if matches!(
+                status,
+                "completed" | "needs_review" | "cancelled" | "waiting_approval"
+            ) && reply["taskId"] == request["taskId"]
                 && reply["markdown"].is_string() =>
         {
             Ok(())
@@ -193,6 +197,21 @@ mod tests {
             Duration::from_millis(200),
         );
         assert!(result.unwrap_err().contains("시간 초과"));
+    }
+    #[test]
+    fn accepts_waiting_approval_and_approve_replies() {
+        let waiting = json!({"status":"waiting_approval","taskId":"a","runId":"r","mode":"demo","markdown":"","draft":null,"review":null,"error":null,"issues":[],"recordPath":"p"});
+        for action in ["run", "approve"] {
+            let req = json!({"action":action,"taskId":"a"});
+            assert!(validate_reply(&req, &waiting, true).is_ok(), "{action}");
+            let done = json!({"status":"completed","taskId":"a","markdown":"x"});
+            assert!(validate_reply(&req, &done, true).is_ok(), "{action}");
+            assert!(validate_reply(&req, &json!({"status":"waiting_approval","taskId":"b","markdown":""}), true).is_err());
+        }
+        // A refusal on the one-shot path is failed + RUNTIME_ERROR with exit code 1, as for any other request.
+        let refused = json!({"status":"failed","error":"RUNTIME_ERROR","message":"m"});
+        assert!(validate_reply(&json!({"action":"approve","taskId":"a"}), &refused, false).is_ok());
+        assert!(validate_reply(&json!({"action":"plan","mode":"demo"}), &waiting, true).is_err());
     }
     #[test]
     fn rejects_invalid_replies_and_large_output() {

@@ -3,7 +3,8 @@ import { object, taskIdPattern } from "./plan";
 
 export type Artifact = { name: string; path: string };
 export type RunResult = {
-  kind: "completed" | "needs_review" | "failed" | "blocked";
+  /** waiting_approval (KAN-64): the run stopped before a step that waits for the person's approval. */
+  kind: "completed" | "needs_review" | "failed" | "blocked" | "waiting_approval";
   message: string;
   runId?: string;
   markdown?: string;
@@ -93,6 +94,8 @@ export function validateRun(value: unknown, taskId: string, mode: PlanMode): Run
   if (value.status === "completed" && value.error == null && text(value.markdown) && !draft && !review && !value.issues.length)
     return { ...files, kind: "completed", message: "Workflow 실행 완료", markdown: value.markdown };
   if (value.markdown !== "") return bad;
+  if (value.status === "waiting_approval" && value.error == null && !draft && !review && !value.issues.length)
+    return { ...files, kind: "waiting_approval", message: "승인을 기다립니다. 실행 기록에서 기다리는 단계를 확인하세요." };
   if (value.status === "needs_review" && value.error == null && draft && review)
     return { ...files, kind: "needs_review", message: "검토가 필요합니다. 초안과 검토 의견을 확인하세요." };
   if ((value.status === "failed" || value.status === "cancelled") && text(value.error)) {

@@ -565,3 +565,82 @@ fn a_large_run_list_of_resumed_runs_stays_within_the_response_limit() {
     assert!(page["items"].as_array().unwrap().iter().all(|r| r["resumed"] == true && r.get("resumed_from").is_none()));
     assert!(serde_json::to_vec(&page).unwrap().len() < store::LIMIT);
 }
+#[test]
+fn waiting_approval_runs_read_without_error_and_carry_the_approval_fields() {
+    // KAN-64: a run that stopped before an approval point, as packages/agent-runtime writes it.
+    let f = Fixture::new();
+    f.populate();
+    let before_list = f.list("list_runs");
+    let before_artifacts = f.list("list_artifacts");
+    // The decision marks sit beside runs/ (contract 3.9): they never show in lists or file lists.
+    let approvals = f.task().join("approvals");
+    fs::create_dir_all(&approvals).unwrap();
+    fs::write(approvals.join(format!("{OTHER}.json")), r#"{"run_id":"x","decided_at":"t","approved":["review"]}"#).unwrap();
+    fs::write(approvals.join(format!("{OTHER}.1.abandoned.json")), "{}").unwrap();
+    assert_eq!(f.list("list_runs"), before_list);
+    assert_eq!(f.list("list_artifacts"), before_artifacts);
+    assert_eq!(f.list("list_workflows"), {
+        fs::remove_dir_all(&approvals).unwrap();
+        let without = f.list("list_workflows");
+        fs::create_dir_all(&approvals).unwrap();
+        without
+    });
+
+    let flow = json!({"name":"실행 당시 계획","nodes":[
+        {"id":"write","name":"작성","type":"work_step","task":{"kind":"work","purpose":"쓴다","instructions":"쓴다","hitl_policy":"before_run","hitl_reason":"보내기 전에 확인"}},
+        {"id":"review","name":"검토","type":"work_step","task":{"kind":"final_review","purpose":"본다","instructions":"본다"}}
+    ],"edges":[]});
+    let rec = json!({"request":{"request":"합성 요청"},"response":{"intent":{"goal":"목표"},"workflow":flow},"outcome":"draft","started_at":"2026-11-01T00:00:00Z"});
+    let big = "가".repeat(20000);
+    let request = json!({"requested_at":"2026-11-01T00:00:30Z","reason":"보내기 전에 확인","inputs":{"a":big,"b":big,"c":big},
+        "missing":[{"port":"d","source_node":"x","reason":"excluded"}],"kind":"step"});
+    let path = f.run(OTHER).join("execution.json");
+    fs::remove_file(f.run(OTHER).join("review.md")).unwrap();
+    let exec = json!({"id":OTHER,"status":"waiting_approval","updated_at":"2026-11-01T00:01:00Z","completed_at":"2026-11-01T00:01:00Z",
+        "steps":[],"output":{},"error":null,"snapshot":{"version":1,"generation":rec},
+        "resumed_from":RUN,"resume":{"kind":"approval","approved":["write"]},
+        "approvals":[{"node_id":"write","decision":"approved","decided_at":"2026-11-01T00:00:40Z","asked_in":RUN,"kind":"step"}],
+        "node_runs":[
+            {"node_id":"write","status":"waiting_approval","approval_request":request,"started_at":null,"completed_at":null,"attempts":[]},
+            {"node_id":"review","status":"pending","started_at":null,"completed_at":null,"attempts":[]}
+        ]});
+    fs::write(&path, exec.to_string()).unwrap();
+    // The list reads both runs with no warning; the waiting run has no files.
+    let list = f.list("list_runs");
+    assert_eq!(list["warnings"], json!([]));
+    let row = list["items"].as_array().unwrap().iter().find(|r| r["runId"] == OTHER).unwrap().clone();
+    assert_eq!(row["status"], "waiting_approval");
+    assert_eq!(row["files"], json!([]));
+    assert_eq!(row["resumed"], json!(true));
+    assert!(row.get("approvals").is_none());
+    // The detail passes the approval fields under the record's names.
+    let detail = f.ask(json!({"action":"get_run","taskId":TASK,"runId":OTHER})).unwrap();
+    let run = detail["items"].as_array().unwrap().iter().find(|r| r["kind"] == "run").unwrap().clone();
+    assert_eq!(run["resume"], json!({"kind":"approval","approved":["write"]}));
+    // Unknown fields (a later "kind") are dropped, not refused.
+    assert_eq!(run["approvals"], json!([{"node_id":"write","decision":"approved","decided_at":"2026-11-01T00:00:40Z","asked_in":RUN}]));
+    let waiting = &run["node_runs"][0];
+    assert_eq!(waiting["status"], "waiting_approval");
+    assert_eq!(waiting["approval_request"]["reason"], "보내기 전에 확인");
+    assert_eq!(waiting["approval_request"]["inputs"]["a"].as_str().unwrap().chars().count(), 20000);
+    assert_eq!(waiting["approval_request"]["missing"], json!([{"port":"d","source_node":"x","reason":"excluded"}]));
+    assert!(waiting["approval_request"].get("kind").is_none());
+    assert_eq!(run["node_runs"][1].get("approval_request"), None);
+    assert_eq!(run["graph"]["nodes"][0]["task"]["hitl_policy"], "before_run");
+    assert_eq!(run["graph"]["nodes"][0]["task"]["hitl_reason"], "보내기 전에 확인");
+    assert!(run["graph"]["nodes"][1]["task"].get("hitl_policy").is_none());
+    // Three 20,000-character ports stay well inside the 2 MB response budget.
+    assert!(serde_json::to_vec(&detail).unwrap().len() < 400_000);
+    // A reason of null stays null; a malformed request drops node_runs only.
+    let mut null_reason = exec.clone();
+    null_reason["node_runs"][0]["approval_request"]["reason"] = json!(null);
+    fs::write(&path, null_reason.to_string()).unwrap();
+    let run = f.ask(json!({"action":"get_run","taskId":TASK,"runId":OTHER})).unwrap()["items"][0].clone();
+    assert_eq!(run["node_runs"][0]["approval_request"]["reason"], json!(null));
+    let mut broken = exec.clone();
+    broken["node_runs"][0]["approval_request"]["inputs"] = json!("x");
+    fs::write(&path, broken.to_string()).unwrap();
+    let run = f.ask(json!({"action":"get_run","taskId":TASK,"runId":OTHER})).unwrap()["items"][0].clone();
+    assert!(run.get("node_runs").is_none());
+    assert_eq!(run["status"], "waiting_approval");
+}
