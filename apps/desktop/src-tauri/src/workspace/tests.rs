@@ -466,3 +466,102 @@ fn folder_open_failures_name_the_folder() {
         ["record.json".to_owned(), format!("{broken}/")]
     );
 }
+#[test]
+fn run_rows_carry_resume_fields_under_the_record_names() {
+    let f = Fixture::new();
+    f.populate();
+    let path = f.run(RUN).join("execution.json");
+    let mut exec: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let run_row = |page: Value| -> Value {
+        page["items"].as_array().unwrap().iter().find(|r| r["kind"] == "run" && r["runId"] == RUN).unwrap().clone()
+    };
+    // An old record (before KAN-45) has none of the fields: the rows stay as they were.
+    let old = run_row(f.detail("get_run").unwrap());
+    let old_list = run_row(f.list("list_runs"));
+    for key in ["resumed", "hasPartial", "resumed_from", "resume", "partial", "node_runs"] {
+        assert!(old.get(key).is_none() && old_list.get(key).is_none(), "{key}");
+    }
+    // A run made by "continue with the results kept" (KAN-49), as packages/agent-runtime writes it.
+    exec["resumed_from"] = json!(OTHER);
+    exec["resume"] = json!({"kind":"partial","excluded":["draft"]});
+    exec["partial"] = json!({"excluded":["draft"]});
+    exec["node_runs"] = json!([
+        {"node_id":"draft","status":"skipped","skip_reason":"excluded","started_at":null,"completed_at":null,"attempts":[]},
+        {"node_id":"merge","status":"blocked","blocked_by":["draft"],"started_at":null,"completed_at":null,"attempts":[]},
+        {"node_id":"review","status":"completed","reused_from":{"run_id":OTHER,"step_index":0},"started_at":"2026-11-01T00:00:10Z","completed_at":"2026-11-01T00:00:20Z","attempts":[
+            {"sequence":1,"cause":"initial","status":"failed","started_at":"2026-11-01T00:00:10Z","completed_at":"2026-11-01T00:00:11Z","error":{"code":"PROVIDER_ERROR","phase":"step"}},
+            {"sequence":2,"cause":"reused","status":"completed","started_at":"2026-11-01T00:00:12Z","completed_at":"2026-11-01T00:00:20Z","step_index":0}
+        ]}
+    ]);
+    fs::write(&path, exec.to_string()).unwrap();
+    // List rows carry only the two flags; the original run ID is in the run detail.
+    let listed = run_row(f.list("list_runs"));
+    assert_eq!(listed["resumed"], json!(true));
+    assert_eq!(listed["hasPartial"], json!(true));
+    for key in ["resumed_from", "resume", "partial", "node_runs"] {
+        assert!(listed.get(key).is_none(), "{key}");
+    }
+    let run = run_row(f.detail("get_run").unwrap());
+    assert_eq!(run["resumed_from"], json!(OTHER));
+    assert_eq!(run["resume"], json!({"kind":"partial","excluded":["draft"]}));
+    assert_eq!(run["partial"], json!({"excluded":["draft"]}));
+    // Times, errors and outputs stay in the record; only the listed fields are passed on.
+    assert_eq!(run["node_runs"], json!([
+        {"node_id":"draft","status":"skipped","skip_reason":"excluded","attempts":[]},
+        {"node_id":"merge","status":"blocked","blocked_by":["draft"],"attempts":[]},
+        {"node_id":"review","status":"completed","reused_from":{"run_id":OTHER,"step_index":0},"attempts":[
+            {"sequence":1,"cause":"initial","status":"failed"},
+            {"sequence":2,"cause":"reused","status":"completed","step_index":0}
+        ]}
+    ]));
+    // A field that does not match contract 3.10 reads as absent; the rest of the run is still read.
+    // One malformed node run drops the whole node_runs, so the screen never sees a partial list.
+    let good = exec["node_runs"].clone();
+    let deep = format!("{}{}", "[".repeat(135), "]".repeat(135));
+    for (key, bad) in [
+        ("resume", json!({"kind":1})),
+        ("resumed_from", json!(null)),
+        ("node_runs", json!("broken")),
+        ("node_runs", { let mut n = good.clone(); n[2]["attempts"][0]["sequence"] = json!(0); n }),
+        ("node_runs", { let mut n = good.clone(); n[0].as_object_mut().unwrap().remove("attempts"); n }),
+        ("node_runs", { let mut n = good.clone(); n[2]["reused_from"]["step_index"] = json!(-1); n }),
+    ] {
+        let mut broken = exec.clone();
+        broken[key] = bad;
+        fs::write(&path, broken.to_string()).unwrap();
+        let run = run_row(f.detail("get_run").unwrap());
+        assert!(run.get(key).is_none(), "{key}");
+        assert_eq!(run["partial"], json!({"excluded":["draft"]}));
+        assert_eq!(run["steps"][0]["node_id"], "review");
+    }
+    // Nested past serde_json's depth limit (128): still only that field is dropped (review of PR #115).
+    for key in ["resumed_from", "resume", "partial", "node_runs"] {
+        let text = exec.to_string().replacen(&format!("\"{key}\":"), &format!("\"{key}\":{deep},\"_{key}\":"), 1);
+        fs::write(&path, text).unwrap();
+        let run = run_row(f.detail("get_run").unwrap());
+        assert!(run.get(key).is_none(), "{key}");
+        assert_eq!(run["status"], "completed");
+        assert_eq!(run_row(f.list("list_runs"))["runId"], RUN);
+    }
+}
+#[test]
+fn a_large_run_list_of_resumed_runs_stays_within_the_response_limit() {
+    // Review of PR #115: 2,500 resumed runs under a 180-character Korean title were listed before KAN-60
+    // (1,882,525 bytes) and hit RESPONSE_LIMIT when every row carried resumed_from and hasPartial.
+    let f = Fixture::new();
+    fs::create_dir_all(f.task()).unwrap();
+    let rec = json!({"request":{"request":"가".repeat(180)},"response":null,"outcome":"failed","started_at":"2026-11-01T00:00:00Z"});
+    fs::write(f.task().join("record.json"), rec.to_string()).unwrap();
+    fs::write(f.task().join("session.json"), r#"{"mode":"demo"}"#).unwrap();
+    for n in 0..2500u32 {
+        let id = format!("00000000-0000-4000-8000-{n:012}");
+        let dir = f.run(&id);
+        fs::create_dir_all(&dir).unwrap();
+        let exec = json!({"id":id,"status":"failed","updated_at":"2026-11-01T00:01:00Z","steps":[],"output":{},"error":"STEP_FAILED","snapshot":null,"resumed_from":OTHER});
+        fs::write(dir.join("execution.json"), exec.to_string()).unwrap();
+    }
+    let page = f.list("list_runs");
+    assert_eq!(page["items"].as_array().unwrap().len(), 2500);
+    assert!(page["items"].as_array().unwrap().iter().all(|r| r["resumed"] == true && r.get("resumed_from").is_none()));
+    assert!(serde_json::to_vec(&page).unwrap().len() < store::LIMIT);
+}

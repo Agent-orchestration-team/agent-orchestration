@@ -103,3 +103,90 @@ fn local_records_when_requested() {
         });
     }
 }
+
+// Resume fields (KAN-60) through the registered command, and on into the screen's decode():
+// the replies are kept in apps/desktop/tests/fixtures/workspace-resume.json, which
+// tests/domain.test.ts decodes. Set UPDATE_WORKSPACE_FIXTURE=1 to rewrite it after a deliberate change.
+// The data folder reaches the reader only through a child process's environment, so this
+// process's environment is never changed while other tests run.
+const CHILD_OUTPUT: &str = "WORKSPACE_IPC_RESUME_OUTPUT";
+const TASK: &str = "00000000-0000-4000-8000-000000000011";
+const ORIGINAL: &str = "00000000-0000-4000-8000-000000000010";
+fn resume_runs() -> Vec<(&'static str, &'static str, String)> {
+    let node_runs = json!([
+        {"node_id":"draft","status":"skipped","skip_reason":"excluded","started_at":null,"completed_at":null,"attempts":[]},
+        {"node_id":"merge","status":"blocked","blocked_by":["draft"],"started_at":null,"completed_at":null,"attempts":[]},
+        {"node_id":"review","status":"completed","reused_from":{"run_id":ORIGINAL,"step_index":0},"attempts":[
+            {"sequence":1,"cause":"initial","status":"failed","error":{"code":"PROVIDER_ERROR","phase":"step"}},
+            {"sequence":2,"cause":"reused","status":"completed","step_index":0}]}
+    ]);
+    let mut zero = node_runs.clone();
+    zero[2]["attempts"][0]["sequence"] = json!(0);
+    let mut no_attempts = node_runs.clone();
+    no_attempts[0].as_object_mut().unwrap().remove("attempts");
+    let resumed = |minute: u8, runs: Value| json!({
+        "id":"","status":"completed","updated_at":format!("2026-11-01T00:{minute:02}:00Z"),"steps":[],"output":{"answer":"최종"},"error":null,"snapshot":null,
+        "resumed_from":ORIGINAL,"resume":{"kind":"partial","excluded":["draft"]},"partial":{"excluded":["draft"]},"node_runs":runs
+    });
+    let deep = format!("{}{}", "[".repeat(135), "]".repeat(135));
+    let old = json!({"id":"","status":"failed","updated_at":"2026-11-01T00:01:00Z","steps":[],"output":{},"error":"STEP_FAILED","snapshot":null});
+    vec![
+        ("00000000-0000-4000-8000-000000000012", "resumed", resumed(5, node_runs.clone()).to_string()),
+        ("00000000-0000-4000-8000-000000000013", "sequence 0", resumed(4, zero).to_string()),
+        ("00000000-0000-4000-8000-000000000014", "no attempts", resumed(3, no_attempts).to_string()),
+        ("00000000-0000-4000-8000-000000000015", "deep nesting", resumed(2, node_runs).to_string().replacen("\"node_runs\":", &format!("\"node_runs\":{deep},\"_node_runs\":"), 1)),
+        (ORIGINAL, "old record", old.to_string()),
+    ]
+}
+#[test]
+fn registered_reader_passes_resume_fields_to_the_screen() {
+    let root = std::env::temp_dir().join(format!("agent-wdi-ipc-{}", std::process::id()));
+    let dir = root.join("desktop-tasks").join(TASK);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("record.json"), json!({"request":{"request":"합성 요청"},"response":null,"outcome":"failed","started_at":"2026-11-01T00:00:00Z"}).to_string()).unwrap();
+    std::fs::write(dir.join("session.json"), r#"{"mode":"demo"}"#).unwrap();
+    for (run, _, text) in resume_runs() {
+        std::fs::create_dir_all(dir.join("runs").join(run)).unwrap();
+        std::fs::write(dir.join("runs").join(run).join("execution.json"), text.replacen("\"id\":\"\"", &format!("\"id\":\"{run}\""), 1)).unwrap();
+    }
+    let output = root.join("replies.json");
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "resume_fields_child", "--test-threads=1"])
+        .env("AGENT_WORKSPACE_DATA_DIR", &root)
+        .env(CHILD_OUTPUT, &output)
+        .env_remove("WDI_VERIFY_EXISTING")
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let replies: Value = serde_json::from_slice(&std::fs::read(&output).unwrap()).unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workspace-resume.json");
+    if std::env::var_os("UPDATE_WORKSPACE_FIXTURE").is_some() {
+        std::fs::write(&fixture, serde_json::to_string_pretty(&replies).unwrap() + "\n").unwrap();
+    }
+    let kept: Value = serde_json::from_slice(&std::fs::read(&fixture).unwrap()).unwrap();
+    assert_eq!(replies, kept, "the reply changed: check it, then rerun with UPDATE_WORKSPACE_FIXTURE=1");
+    // Malformed node runs (sequence 0, no attempts, nested past the parser limit) drop only node_runs.
+    let cases = replies.as_array().unwrap();
+    for case in &cases[1..] {
+        let row = &case["reply"]["items"][0];
+        assert!(row["status"].is_string(), "{}", case["name"]);
+        let expect = ["resumed"].contains(&case["name"].as_str().unwrap());
+        assert_eq!(row.get("node_runs").is_some(), expect, "{}", case["name"]);
+    }
+    assert_eq!(cases[0]["reply"]["items"].as_array().unwrap().len(), 5);
+}
+#[test]
+fn resume_fields_child() {
+    let Some(output) = std::env::var_os(CHILD_OUTPUT) else {
+        return;
+    };
+    with_app(|call| {
+        let mut replies = vec![json!({"name":"list","query":{"action":"list_runs"},"reply":call(json!({"action":"list_runs"})).unwrap()})];
+        for (run, name, _) in resume_runs() {
+            let query = json!({"action":"get_run","taskId":TASK,"runId":run});
+            replies.push(json!({"name":name,"query":query,"reply":call(query.clone()).unwrap()}));
+        }
+        std::fs::write(&output, Value::Array(replies).to_string()).unwrap();
+    });
+}

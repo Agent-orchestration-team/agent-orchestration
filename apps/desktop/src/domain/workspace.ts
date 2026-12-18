@@ -19,7 +19,18 @@ export type Graph = { name: string; nodes: GraphNode[]; edges: GraphEdge[] };
 export type Step = { node_id: string; attempt: number; outputs: Record<string, string>; issues: string[]; verdict: null | string };
 type Summary = { taskId: string; title: string; time: string; status: string; mode: "live" | "demo" | "unknown" };
 export type Workflow = Summary & { kind: "workflow"; request?: string; goal?: string | null; graph?: Graph | null; markdown?: string | null };
-export type Run = Summary & { kind: "run"; runId: string; hasWorkflow: boolean; files: FileName[]; steps?: Step[]; output?: Record<string, string>; graph?: Graph | null; error?: string | null };
+// Resume fields keep the execution.json names (contract 3.10). Every run row carries two flags, present only
+// when true: resumed (the record has resumed_from) and hasPartial (it has partial); the rest is in get_run.
+export type Attempt = { sequence: number; cause: string; status: string; step_index?: number };
+export type NodeRun = {
+  node_id: string; status: string; blocked_by?: string[]; skip_reason?: string;
+  reused_from?: { run_id: string; step_index: number }; attempts: Attempt[];
+};
+export type Resume = { kind: string; recovered_interrupted?: boolean; from?: string[]; excluded?: string[] };
+export type Run = Summary & {
+  kind: "run"; runId: string; hasWorkflow: boolean; files: FileName[]; steps?: Step[]; output?: Record<string, string>; graph?: Graph | null; error?: string | null;
+  resumed?: boolean; hasPartial?: boolean; resumed_from?: string; resume?: Resume; partial?: { excluded: string[] }; node_runs?: NodeRun[];
+};
 export type Artifact = Summary & { kind: "artifact"; runId: string; name: FileName; markdown?: string };
 export type Item = Workflow | Run | Artifact;
 export type Warning = { code: string; taskId: string; runId: string | null; file: string };
@@ -53,6 +64,21 @@ function step(v: unknown) {
   return object(v) && string(v.node_id) && typeof v.attempt === "number" && Number.isInteger(v.attempt) && v.attempt > 0
     && mapping(v.outputs) && Array.isArray(v.issues) && v.issues.every(string) && (v.verdict === null || v.verdict === "pass" || v.verdict === "needs_revision");
 }
+const optional = (v: unknown, check: (v: unknown) => boolean) => v === undefined || check(v);
+const strings = (v: unknown) => Array.isArray(v) && v.every(string);
+const index = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+// Older query builds and records without resume fields still decode (KAN-60).
+function resumeFields(v: Record<string, unknown>) {
+  return optional(v.resumed, b => typeof b === "boolean") && optional(v.hasPartial, b => typeof b === "boolean") && optional(v.resumed_from, string)
+    && optional(v.resume, r => object(r) && string(r.kind) && optional(r.recovered_interrupted, b => typeof b === "boolean")
+      && optional(r.from, strings) && optional(r.excluded, strings))
+    && optional(v.partial, p => object(p) && strings(p.excluded))
+    && optional(v.node_runs, n => Array.isArray(n) && n.every(r => object(r) && string(r.node_id) && string(r.status)
+      && optional(r.blocked_by, strings) && optional(r.skip_reason, string)
+      && optional(r.reused_from, f => object(f) && string(f.run_id) && index(f.step_index))
+      && Array.isArray(r.attempts) && r.attempts.every(a => object(a) && index(a.sequence) && a.sequence > 0 && string(a.cause) && string(a.status)
+        && optional(a.step_index, index))));
+}
 function item(v: unknown, q: Query): v is Item {
   if (!object(v) || !id(v.taskId) || !string(v.title) || !string(v.time) || !string(v.status) || !string(v.mode) || !["demo", "live", "unknown"].includes(v.mode)) return false;
   if ("taskId" in q && v.taskId !== q.taskId) return false;
@@ -61,7 +87,7 @@ function item(v: unknown, q: Query): v is Item {
   if (!id(v.runId) || ("runId" in q && v.runId !== q.runId) || !["checked", "completed", "running", "needs_review", "failed", "cancelled"].includes(v.status)) return false;
   if (v.kind === "artifact") return ["list_artifacts", "get_artifact"].includes(q.action) && filename(v.name)
     && (q.action !== "get_artifact" || (v.name === q.name && string(v.markdown)));
-  return v.kind === "run" && typeof v.hasWorkflow === "boolean" && ["get_workflow", "list_runs", "get_run"].includes(q.action) && Array.isArray(v.files) && v.files.every(filename)
+  return v.kind === "run" && typeof v.hasWorkflow === "boolean" && ["get_workflow", "list_runs", "get_run"].includes(q.action) && Array.isArray(v.files) && v.files.every(filename) && resumeFields(v)
     && (q.action !== "get_run" || (Array.isArray(v.steps) && v.steps.every(step) && graph(v.graph) && mapping(v.output) && nullable(v.error)));
 }
 export function decode(value: unknown, q: Query): Page {

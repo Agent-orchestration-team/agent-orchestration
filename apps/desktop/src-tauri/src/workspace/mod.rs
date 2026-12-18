@@ -167,6 +167,67 @@ struct Run {
     output: BTreeMap<String, String>,
     error: Option<String>,
     snapshot: Option<Snapshot>,
+    // Resume fields (contract 3.10, KAN-45~49) are passed on under the record's names.
+    // A missing field, or one that does not match contract 3.10 (as checked again by the
+    // screen's decode), reads as absent: it never makes the whole run unreadable.
+    #[serde(default, deserialize_with = "lenient")]
+    resumed_from: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    resume: Option<Resume>,
+    #[serde(default, deserialize_with = "lenient")]
+    partial: Option<Partial>,
+    #[serde(default, deserialize_with = "lenient")]
+    node_runs: Option<Vec<NodeRun>>,
+}
+fn lenient<'de, D, T>(d: D) -> std::result::Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    // Captured as raw text first, so even a value nested past the parser's depth limit
+    // only drops this field, as an unknown field would be skipped.
+    let raw = <Box<serde_json::value::RawValue>>::deserialize(d)?;
+    Ok(serde_json::from_str(raw.get()).ok())
+}
+#[derive(Deserialize, Serialize)]
+struct Resume {
+    kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovered_interrupted: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    excluded: Option<Vec<String>>,
+}
+#[derive(Deserialize, Serialize)]
+struct Partial {
+    excluded: Vec<String>,
+}
+// Only what the screen needs: times, errors and step outputs stay in the record.
+#[derive(Deserialize, Serialize)]
+struct NodeRun {
+    node_id: String,
+    status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blocked_by: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    skip_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reused_from: Option<ReusedFrom>,
+    attempts: Vec<Attempt>,
+}
+#[derive(Deserialize, Serialize)]
+struct ReusedFrom {
+    run_id: String,
+    step_index: u32,
+}
+#[derive(Deserialize, Serialize)]
+struct Attempt {
+    sequence: std::num::NonZeroU32,
+    cause: String,
+    status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    step_index: Option<u32>,
 }
 fn valid_graph(graph: &Graph) -> bool {
     let ids: std::collections::HashSet<_> = graph.nodes.iter().map(|n| n.id.as_str()).collect();
@@ -431,11 +492,28 @@ fn visit_run(
         let mut row = base.clone();
         row["kind"] = json!("run");
         row["files"] = json!(artifacts);
+        // List flags are written only when true, so rows of runs without them keep their old size.
+        if run.resumed_from.is_some() {
+            row["resumed"] = json!(true);
+        }
+        if run.partial.is_some() {
+            row["hasPartial"] = json!(true);
+        }
         if matches!(q, Query::GetRun { .. }) {
             row["steps"] = json!(run.steps);
             row["graph"] = json!(snapshot);
             row["output"] = json!(run.output);
             row["error"] = json!(run.error);
+            for (key, value) in [
+                ("resumed_from", json!(run.resumed_from)),
+                ("resume", json!(run.resume)),
+                ("partial", json!(run.partial)),
+                ("node_runs", json!(run.node_runs)),
+            ] {
+                if !value.is_null() {
+                    row[key] = value;
+                }
+            }
         }
         page.add(row)?;
     }
