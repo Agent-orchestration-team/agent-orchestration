@@ -39,7 +39,7 @@ Rust는 한 번에 AI 요청 하나를 받습니다. 블로킹 작업 풀에서 
 
 Node는 `.env`를 읽어 FactChat 또는 직접 Provider를 선택합니다. 데스크톱 실행 경로는 텍스트 전용이며 Runtime의 별도 CLI 도구 기능은 노출하지 않습니다.
 
-Rust가 OS 앱 데이터 폴더(`AGENT_WORKSPACE_DATA_DIR`로 덮어쓰기 가능)의 `desktop-tasks` 위치를 `AGENT_DESKTOP_TASKS_DIR` 환경 변수로 Runtime에 넘기고, Runtime은 그 아래에 계획·모드·실행 기록을 분리해 저장합니다. 임시 파일을 같은 폴더에 쓴 뒤 rename하며 Windows의 일시적 잠금만 제한적으로 재시도합니다. `workspace_query`는 같은 폴더를 고정된 디렉터리 핸들 기준으로 읽기만 합니다. Workflow 그래프의 각 단계는 `id`·`name`·`type`과 함께 입출력 포트 요약(`name`·`description`·`required`·`type`)과 작업 요약(`kind`·`purpose`·`instructions`)을 반환합니다. 두 요약이 없는 이전 기록도 그대로 읽습니다. 응답 계약과 테스트 자료는 [Workspace 검증 기록](../validation/workspace-data-integration.md)을 참고하세요.
+Rust가 OS 앱 데이터 폴더(`AGENT_WORKSPACE_DATA_DIR`로 덮어쓰기 가능)의 `desktop-tasks` 위치를 `AGENT_DESKTOP_TASKS_DIR` 환경 변수로 Runtime에 넘기고, Runtime은 그 아래에 계획·모드·실행 기록을 분리해 저장합니다. 임시 파일을 같은 폴더에 쓴 뒤 rename하며 Windows의 일시적 잠금만 제한적으로 재시도합니다. `workspace_query`는 같은 폴더를 고정된 디렉터리 핸들 기준으로 읽기만 합니다. Workflow 그래프의 각 단계는 `id`·`name`·`type`과 함께 입출력 포트 요약(`name`·`description`·`required`·`type`)과 작업 요약(`kind`·`purpose`·`instructions`·`partial_input`)을 반환합니다. 두 요약이 없는 이전 기록도 그대로 읽고, `partial_input`이 없는 이전 기록은 `false`로 읽습니다. 계획 조회(`get_workflow`)와 실행 기록 조회(`get_run`)의 실행 당시 그래프가 같은 요약을 씁니다. 응답 계약과 테스트 자료는 [Workspace 검증 기록](../validation/workspace-data-integration.md)을 참고하세요.
 
 ## 창
 

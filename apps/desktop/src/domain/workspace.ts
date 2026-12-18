@@ -12,7 +12,7 @@ export type GraphPort = { name: string; description?: string; required?: boolean
 export type GraphNode = {
   id: string; name: string; type: "input" | "work_step" | "output";
   input_ports?: GraphPort[]; output_ports?: GraphPort[];
-  task?: { kind?: string; purpose?: string; instructions?: string } | null;
+  task?: { kind?: string; purpose?: string; instructions?: string; partial_input?: boolean } | null;
 };
 export type GraphEdge = { source_node: string; target_node: string; source_port: string; target_port: string };
 export type Graph = { name: string; nodes: GraphNode[]; edges: GraphEdge[] };
@@ -37,7 +37,8 @@ function ports(v: unknown) {
 }
 function task(v: unknown) {
   return v === undefined || v === null
-    || (object(v) && ["kind", "purpose", "instructions"].every(k => v[k] === undefined || string(v[k])));
+    || (object(v) && ["kind", "purpose", "instructions"].every(k => v[k] === undefined || string(v[k]))
+      && (v.partial_input === undefined || typeof v.partial_input === "boolean"));
 }
 function graph(v: unknown) {
   if (object(v) && Array.isArray(v.nodes) && Array.isArray(v.edges)) {
