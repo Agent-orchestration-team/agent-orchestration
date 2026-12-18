@@ -33,7 +33,7 @@ Settings ──▶ receive_user_input ──▶ Rust reception (ID·원문 대�
 
 Rust는 한 번에 AI 요청 하나를 받습니다. 블로킹 작업 풀에서 자식 프로세스를 띄우고 stdin/stdout으로 JSON 한 건을 교환합니다. 입력 제한은 1 MB, 출력 제한은 8 MB입니다. 입력 쓰기와 출력 읽기를 분리하여 자식이 입력을 읽지 않는 경우에도 345초 제한이 적용됩니다. Runtime에는 300초 실행 제한과 330초 watchdog이 있습니다. 종료 시 프로세스를 회수하고 성공 응답의 작업 종류·상태·ID 및 렌더링에 필요한 필드 형태를 검사합니다.
 
-상주형 Runtime 통로(Sidecar protocol v1)의 규격은 [Runtime Sidecar 계약](runtime-sidecar-contract.md)에, 앱 실행 경로와의 비교와 통합 방안은 [Runtime 실행 경로 비교와 통합 방안](runtime-execution-paths.md)에 있습니다. 실패하거나 멈춘 실행의 이어하기·다시 실행·확보된 결과로 계속하기는 [이어하기·재시도 설계](resume-retry-design.md)에 있습니다.
+상주형 Runtime 통로(Sidecar protocol v1)의 규격은 [Runtime Sidecar 계약](runtime-sidecar-contract.md)에, 앱 실행 경로와의 비교와 통합 방안은 [Runtime 실행 경로 비교와 통합 방안](runtime-execution-paths.md)에 있습니다. 실패하거나 멈춘 실행의 이어하기·다시 실행·확보된 결과로 계속하기는 [이어하기·재시도 설계](resume-retry-design.md)에 있습니다. 실행 중 승인(사람 확인)은 [실행 중 승인 설계](approval-design.md)에 있습니다.
 
 단계 하나가 실행될 때의 문맥 구성·출력 계약·Provider 공통 계약·Agent Loop와 Tool Gateway 경계는 [에이전트 내부 설계](agent-internals.md)에, 편집 상태 화면·Node Inspector·실행 중 단계 상태 표시의 화면 기준은 [UI 설계 명세](../design/ui-spec.md)에 있습니다.
 
