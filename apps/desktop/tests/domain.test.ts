@@ -125,6 +125,10 @@ describe("workspace query", () => {
     expect(decode(page({ ...detail, graph }), { action: "get_workflow", taskId }).items).toHaveLength(1);
     const legacy = { ...graph, nodes: graph.nodes.map(({ id, name, type }) => ({ id, name, type })) };
     expect(decode(page({ ...detail, graph: legacy }), { action: "get_workflow", taskId }).items).toHaveLength(1);
+    const partial = { ...graph, nodes: graph.nodes.map(node => ({ ...node, task: { kind: "work", partial_input: true } })) };
+    expect(decode(page({ ...detail, graph: partial }), { action: "get_workflow", taskId }).items).toHaveLength(1);
+    const badPartial = { ...graph, nodes: graph.nodes.map(node => ({ ...node, task: { kind: "work", partial_input: "true" } })) };
+    expect(() => decode(page({ ...detail, graph: badPartial }), { action: "get_workflow", taskId })).toThrow();
     const badTask = { ...graph, nodes: graph.nodes.map(node => ({ ...node, task: { purpose: 3 } })) };
     expect(() => decode(page({ ...detail, graph: badTask }), { action: "get_workflow", taskId })).toThrow();
   });

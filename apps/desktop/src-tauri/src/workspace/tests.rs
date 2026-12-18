@@ -388,7 +388,14 @@ fn workflow_detail_carries_port_and_task_summaries_for_the_inspector() {
     let nodes = &plan["graph"]["nodes"];
     assert_eq!(nodes[0]["output_ports"][0], json!({"name":"user_request","description":"요청","required":true,"type":"text"}));
     assert!(nodes[0]["task"].is_null());
-    assert_eq!(nodes[1]["task"], json!({"kind":"final_review","purpose":"확인","instructions":"대조한다"}));
+    // Records written before task.partial_input (KAN-48) read it as false.
+    assert_eq!(nodes[1]["task"], json!({"kind":"final_review","purpose":"확인","instructions":"대조한다","partial_input":false}));
+    let mut partial = rec.clone();
+    partial["response"]["workflow"]["nodes"][1]["task"]["partial_input"] = json!(true);
+    fs::write(task.join("record.json"), partial.to_string()).unwrap();
+    let detail = f.detail("get_workflow").unwrap();
+    let plan = detail["items"].as_array().unwrap().iter().find(|r| r["kind"] == "workflow").unwrap().clone();
+    assert_eq!(plan["graph"]["nodes"][1]["task"]["partial_input"], json!(true));
     // Records written before port details were read keep the id/name/type shape.
     f.populate();
     let legacy = f.detail("get_workflow").unwrap();
