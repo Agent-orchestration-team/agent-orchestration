@@ -230,3 +230,34 @@ test('task.resume·task.resumePlan 오류: 없는 계획·실행, 끝난 실행,
     assert.deepEqual(response(messages, 'plan-ok').data.reuse, ['summarize']);
   } finally { store.close(); }
 }));
+
+test('KAN-56: 다시 읽을 수 없는 execution.json은 OPERATION_FAILED, 다른 실행 ID의 기록만 RUN_NOT_FOUND (두 메서드·한 번 실행 경로)', async () => withRoot(async root => {
+  const { store, messages, handle } = service(root);
+  try {
+    const { taskId } = await plan(root);
+    const runId = '11111111-1111-4111-8111-111111111111', dir = join(root, taskId, 'runs', runId);
+    await mkdir(dir, { recursive: true });
+    const cases: [string, string, string][] = [
+      ['truncated', `{"id":"${runId}","status":`, 'OPERATION_FAILED'],
+      ['null', 'null', 'OPERATION_FAILED'],
+      ['empty', '{}', 'OPERATION_FAILED'],
+      ['number', '123', 'OPERATION_FAILED'],
+      ['array', '[]', 'OPERATION_FAILED'],
+      ['id-number', '{"id":5,"status":"failed"}', 'OPERATION_FAILED'],
+      ['other-run', JSON.stringify({ id: MISSING, status: 'failed' }), 'RUN_NOT_FOUND'],
+    ];
+    for (const [name, text, code] of cases) {
+      await writeFile(join(dir, 'execution.json'), text);
+      for (const method of ['task.resume', 'task.resumePlan']) {
+        const id = `${name}-${method.replace('.', '_')}`;
+        await handle(line(id, method, { taskId, runId }));
+        assert.equal(response(messages, id)?.error?.code, code, id);
+        assert.deepEqual(events(messages, id), [], id);
+      }
+      // The one-shot path uses the same function: a damaged record is the same resume error, not a parse error.
+      await assert.rejects(desktopTask({ action: 'resume', taskId, runId }, { root, env: {} }), (e: unknown) =>
+        (e as Error).constructor.name === (code === 'RUN_NOT_FOUND' ? 'RunNotFoundError' : 'ResumeError'), name);
+    }
+    assert.match(response(messages, 'null-task_resume').error.message, /재개할 수 없는 기록/);
+  } finally { store.close(); }
+}));
