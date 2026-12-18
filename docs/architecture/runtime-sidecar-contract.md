@@ -7,6 +7,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 - 규격을 바꿔야 하는 점은 코드를 고치지 않고 [열린 문제](#열린-문제)에 모았습니다.
 - 개발 중에 쓰던 상세 메모는 [Runtime IPC 계약 초안](../../packages/agent-runtime/docs/ipc-contract.md)에 있습니다. 두 문서가 다르면 코드가 기준이고, 이 문서를 고칩니다.
 - 앱의 현재 실행 경로(`desktop-cli`)와 이 경로의 차이, 그리고 두 경로를 합치는 방안은 [Runtime 실행 경로 비교와 통합 방안](runtime-execution-paths.md)에 있습니다.
+- **이 단계부터 다시(KAN-47, 2026-12-17):** `task.resume`·`task.resumePlan`에 선택 params `from`, 기록 `resume.kind: "from_step"`·`resume.from`을 더합니다([3.11](#311-taskresume--taskresumeplan-kan-46)).
 - **앱 이어하기(KAN-46, 2026-12-17):** 새 메서드 `task.resume`·`task.resumePlan`([3.11](#311-taskresume--taskresumeplan-kan-46)), 이벤트 선택 필드 `reused`(2.4, 4.4), 기록 필드 `resume`(3.10)을 더합니다. 있는 필드의 뜻은 바꾸지 않습니다(protocol v1).
 - **먼저 정한 규격(KAN-29, 2026-12-17):** 병렬 실행을 위해 이벤트와 실행 기록 형식을 코드보다 먼저 이 문서에 정합니다. "KAN-29 ②부터", "KAN-40부터"라고 적은 내용은 그 PR이 `develop`에 들어간 뒤의 동작이고, 들어가기 전의 코드는 그 앞 문장대로입니다.
 
@@ -278,7 +279,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `node_runs[].node_id` · `status` | 노드 ID와 상태: `pending` · `queued` · `running` · `completed` · `attention` · `failed` · `blocked` · `cancelled` · `skipped` |
 | `node_runs[].blocked_by` | `blocked`일 때 원인이 된 실패 노드 ID들(직접 선행이 아니라 실제로 실패한 조상, 실패한 순서). KAN-40부터 |
 | `node_runs[].started_at` · `completed_at` | 첫 시도 시작, 마지막 끝 시각 |
-| `resume` | 이어한 실행을 무엇으로 만들었는지: `{kind: "resume"}`(그냥 이어하기). 원래 기록이 `running`이었으면(중단된 실행 복구) `recovered_interrupted: true`가 더 붙습니다. 이어한 실행에만 있습니다. KAN-46부터. `kind`의 다른 값과 `from`·`excluded`는 뒤 작업(KAN-47·49)에서 더합니다 |
+| `resume` | 이어한 실행을 무엇으로 만들었는지: `{kind: "resume"}`(그냥 이어하기). 원래 기록이 `running`이었으면(중단된 실행 복구) `recovered_interrupted: true`가 더 붙습니다. "이 단계부터 다시"로 만든 실행은 `{kind: "from_step", from: [고른 노드 ID]}`입니다(KAN-47부터). 이어한 실행에만 있습니다. KAN-46부터. `kind: "partial"`과 `excluded`는 KAN-49에서 더합니다 |
 | `node_runs[].reused_from` | 이어한 실행에서 그 노드가 원래 기록의 결과를 재사용했을 때 출처 `{run_id, step_index}`: 원래 실행 ID와, 원래 기록 `steps`에서 마지막으로 재사용한 결과의 위치. 재사용하지 않은 노드에는 없음. KAN-45부터 |
 | `node_runs[].attempts[]` | 시도마다 하나: `sequence`(1부터, 실패한 시도까지 셈), `cause`(`initial` · `revision`(자동 수정으로 다시) · `retry`(429·5xx 뒤 다시, KAN-40부터) · `reused`(이어한 실행이 원래 기록의 완료 결과를 모델 호출 없이 씀, KAN-45부터)), `status`(`running` · `completed` · `failed` · `cancelled`), `started_at` · `completed_at`, 실패 시 `error: {code, phase}`, 완료 시 `step_index`(`steps`에서의 위치) |
 
@@ -298,7 +299,16 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
   - 저장된 결과는 노드 ID로 찾아 재사용합니다(그 노드의 n번째 호출에 n번째 완료 결과). 그래서 완료 순서가 계획 순서와 다른 병렬 기록도 이어집니다. 재사용한 결과도 새 기록의 `steps`에 들어가고, 재사용 시도(`cause: reused`)의 `step_index`와 이어집니다.
   - `attempts[].sequence`는 원래 기록에 이어서 셉니다. 재사용 시도는 원래 시도의 번호를 그대로 쓰고, 다시 돈 시도는 원래 기록에서 그 노드의 마지막 번호 다음부터 셉니다. 원래 기록에 `node_runs`가 없으면 `nodeRunsOf`로 만든 번호를 씁니다.
   - 이어하기를 거부하는 경우(`ResumeError`, 새 모델 호출 전): 저장된 `steps`가 완료 순서로 읽히지 않을 때(노드별 `attempt`가 1, 2, …가 아니거나, 어떤 단계가 자기가 읽는 작업 단계의 완료보다 앞에 있음), 저장된 결과가 계획에서 쓰이지 않거나 출력 검사를 통과하지 못할 때.
-- 이 단계부터 다시(KAN-47)와 확보된 결과로 계속하기(KAN-49)는 아직 없습니다(KAN-44 이어하기·재시도 설계).
+- 이 단계부터 다시(KAN-47부터, `from`):
+  - 고른 작업 단계와 그 후손(그 단계의 출력을 직접·간접으로 읽는 작업 단계)은 끝났더라도 다시 돕니다. 이 노드들의 저장 결과는 쓰지 않습니다. 끝나지 않은 단계도 지금처럼 다시 돕니다.
+  - 나머지 끝난 단계는 재사용하되, 원래 실행에서 자동 수정된 적이 있으면 **그 노드의 마지막 완료 결과(고친 뒤 결과)** 를 씁니다(총괄 결정 2026-12-17). 다시 돌리지 않은 단계는 사용자가 본 최종 내용 그대로 남고, 모델 호출도 줄어듭니다.
+  - 재사용 시도는 시도 하나(`cause: reused`)로 남고, 그 `sequence`·`step_index`와 `reused_from.step_index`는 마지막 완료 결과의 것입니다. 수정 전 결과는 새 기록의 `steps`에 들어가지 않으므로 `reused_steps`는 재사용 노드 수와 같고, 원래 `steps` 수보다 작을 수 있습니다.
+  - 최종 검토는 모든 갈래의 후손이라 `from`이 있으면 늘 다시 돕니다. 새 검토가 그 노드의 수정을 다시 요청하면 그때는 모델을 실제로 부르고, `cause: revision`, 번호는 원래 기록에서 그 노드의 마지막 번호 다음입니다.
+  - 이 재사용은 "입력이 같을 때만 재사용"에서 벗어납니다. 고친 결과는 옛 검토의 지적을 받아 쓴 것이라, 새 실행에서 그 노드의 입력(검토 의견)과 같지 않습니다.
+  - 다시 도는 단계의 `attempts[].sequence`는 원래 기록에서 그 노드의 마지막 번호 다음부터 셉니다. `reused_steps`는 재사용한 완료 시도 수입니다.
+  - 언제나 원래 기록의 스냅샷(계획·입력)으로 돕니다. 계획이나 입력을 바꾼 뒤 재사용하는 것은 없습니다(설계 3.1).
+  - 재사용하는 결과에는 이어하기와 같은 검사를 합니다(순서·출력 형식, 모두 쓰이는지). 다시 도는 노드의 저장 결과는 검사에서 빼므로 그 때문에 거부되지 않습니다.
+- 확보된 결과로 계속하기(KAN-49)는 아직 없습니다(KAN-44 이어하기·재시도 설계).
 
 ### 3.11 `task.resume` · `task.resumePlan` (KAN-46)
 
@@ -314,17 +324,19 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `taskId` | UUID. 계획 ID |
 | `runId` | UUID. 이어할 원래 실행 ID(그 계획의 `runs/<runId>/execution.json`) |
 | `recoverInterrupted` | 선택, 기본 `false`. 원래 기록이 `running`으로 남은 실행(앱이 꺼지는 등으로 중단됨)을 이어할 때만 `true` |
+| `from` | 선택(KAN-47부터). 다시 돌릴 작업 단계 노드 ID 배열(1~200개, 각 `^[a-z][a-z0-9_-]{0,63}$`). 그 단계와 후손을 다시 돌립니다(3.10 "이 단계부터 다시"). 없으면 그냥 이어하기 |
 
-- `from`(이 단계부터, KAN-47)과 `exclude`(확보된 결과로 계속, KAN-49)는 **아직 받지 않습니다.** 모르는 params와 같이 `INVALID_REQUEST`입니다. 그 작업에서 선택 필드로 더합니다.
+- `from`의 형식이 틀리거나 빈 배열이면 `INVALID_REQUEST`입니다. 형식은 맞지만 그 실행 계획(스냅샷)의 작업 단계가 아니면(없는 노드, Input·Output 노드) `OPERATION_FAILED`("다시 돌릴 단계는 그 실행 계획의 작업 단계여야 합니다.")입니다. `run.rerun`의 없는 단계와 같은 규칙입니다. 같은 노드가 두 번 오면 한 번으로 셉니다.
+- `exclude`(확보된 결과로 계속, KAN-49)는 **아직 받지 않습니다.** 모르는 params와 같이 `INVALID_REQUEST`입니다.
 - `mode`는 받지 않습니다. `task.run`처럼 계획의 `session.json`을 따릅니다.
 
 이어할 수 있는 원래 실행:
 
-| 원래 `status` | 처리 |
-| --- | --- |
-| `failed` · `cancelled` | 이어함 |
-| `running` | `recoverInterrupted: true`일 때만 이어함. 없으면 `OPERATION_FAILED` |
-| `completed` · `needs_review` | `OPERATION_FAILED`. 끝난 실행을 다시 돌리는 것은 "이 단계부터 다시"(KAN-47)에서 다룹니다 |
+| 원래 `status` | `from` 없음(그냥 이어하기) | `from` 있음(이 단계부터 다시, KAN-47부터) |
+| --- | --- | --- |
+| `failed` · `cancelled` | 이어함 | 다시 돌림 |
+| `running` | `recoverInterrupted: true`일 때만. 없으면 `OPERATION_FAILED` | 같음(`recoverInterrupted: true`일 때만) |
+| `completed` · `needs_review` | `OPERATION_FAILED` | 다시 돌림 |
 
 - `running` 규칙(Q4): Runtime은 다른 프로세스가 아직 그 기록을 쓰는 중인지 알 수 없습니다. 호스트가 원래 실행 프로세스가 끝났음을 확인하고, 사용자가 이어하기를 고른 뒤에 `recoverInterrupted: true`를 보냅니다. 새 기록에는 `resume.recovered_interrupted: true`가 남습니다.
 - 기록을 다시 읽을 수 없으면(단계 순서·출력 형식이 맞지 않음, 계획 스냅샷 없음) 새 모델 호출 전에 `OPERATION_FAILED`입니다(문구는 `ResumeError`의 것, 3.10).
@@ -338,7 +350,8 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 ```
 
 - `reuse`: 저장된 결과를 재사용해 끝나는 작업 단계. `rerun`: 모델을 다시 부르는 작업 단계(시작 안 함·실패·취소, 자동 수정 중에 멈춘 단계 포함). 둘 다 계획의 노드 순서입니다.
-- `blocked`: 그냥 이어하기에서는 늘 빈 배열입니다. 확보된 결과로 계속(KAN-49)에서 뺀 노드 때문에 못 도는 노드가 여기에 옵니다. `canExclude`는 KAN-49에서 더합니다.
+- `from`이 있으면 `rerun`은 고른 단계와 후손, 그리고 끝나지 않은 단계입니다. `reuse`는 그 밖의 끝난 단계입니다.
+- `blocked`: 그냥 이어하기와 `from`에서는 늘 빈 배열입니다. 확보된 결과로 계속(KAN-49)에서 뺀 노드 때문에 못 도는 노드가 여기에 옵니다. `canExclude`는 KAN-49에서 더합니다.
 - `task.resume`과 같은 검사를 하므로, 이어할 수 없는 실행이면 같은 오류가 옵니다.
 
 예시(취소된 실행 이어하기, 첫 단계는 재사용):
@@ -354,10 +367,10 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 
 | 코드 | 언제 |
 | --- | --- |
-| `INVALID_REQUEST` | `taskId`·`runId`가 UUID가 아님, `from`·`exclude` 등 추가 필드 |
+| `INVALID_REQUEST` | `taskId`·`runId`가 UUID가 아님, `from` 형식 오류·빈 배열, `exclude` 등 추가 필드 |
 | `TASK_NOT_FOUND` | 계획 ID의 폴더·기록이 없음 |
 | `RUN_NOT_FOUND` | 그 계획 아래에 `runId` 실행 기록이 없음(다른 계획의 실행 ID 포함). protocol v1에 있던 코드를 그대로 씀(5장) |
-| `OPERATION_FAILED` | 이어할 수 없는 상태(위 표), 다시 읽을 수 없는 기록, Live 설정 오류 |
+| `OPERATION_FAILED` | 이어할 수 없는 상태(위 표), 다시 읽을 수 없는 기록, 계획의 작업 단계가 아닌 `from`, Live 설정 오류 |
 | `SAVE_ERROR` | `task.resume`. 새 실행 기록 저장 실패 |
 | `BUSY` | `task.resume`. 다른 실행 중 |
 | `INTERNAL_ERROR` | 그 밖의 예외 |

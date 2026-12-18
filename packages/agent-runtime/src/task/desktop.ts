@@ -16,7 +16,9 @@ import {backend,providerId,PREFIXES} from '../providers/config.js';
 import type {ProviderId} from '../types.js';
 import {envConcurrency,type StepObserver} from '../execution/run.js';
 
-const ResumeParams={taskId:z.string().uuid(),runId:z.string().uuid(),recoverInterrupted:z.boolean().default(false)};
+// from (KAN-47): plan node IDs to run again with everything after them. Whether they are work steps of the run's plan is
+// checked against its snapshot (ResumeFromError).
+const ResumeParams={taskId:z.string().uuid(),runId:z.string().uuid(),recoverInterrupted:z.boolean().default(false),from:z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/)).min(1).max(200).optional()};
 /** The run to resume does not exist under this plan (sidecar RUN_NOT_FOUND). */
 export class RunNotFoundError extends Error { constructor(){super('실행 ID를 찾을 수 없습니다.');} }
 /** The run cannot be resumed in its state: completed or needs_review (KAN-47), or left running without recoverInterrupted. */
@@ -82,8 +84,8 @@ export async function desktopTask(raw:unknown,options:{root?:string;env?:NodeJS.
  const hooks={checkpoint:async(record:ExecutionRecord)=>{await atomicWrite(resolve(dir,'runs',record.id,'execution.json'),encode(record));},...(options.onStep?{onStep:options.onStep}:{})};
  let result:ExecutionRecord;
  if(req.action==='resume'){
-  const original=await resumableRun(dir,req.runId,req.recoverInterrupted);
-  result=await resumeExecution(original,call,signal,hooks,{concurrency:envConcurrency(env)});
+  const original=await resumableRun(dir,req.runId,req.recoverInterrupted,!!req.from);
+  result=await resumeExecution(original,call,signal,hooks,{concurrency:envConcurrency(env),...(req.from?{from:req.from}:{})});
  }else{
   const recordPath=resolve(dir,'record.json');
   if((await stat(recordPath)).size>2_000_000)throw Error('RECORD_LIMIT');
@@ -107,9 +109,10 @@ export async function desktopTask(raw:unknown,options:{root?:string;env?:NodeJS.
 /**
  * Reads a saved run of a plan for resuming (KAN-46). The plan must exist (ENOENT → TASK_NOT_FOUND) and the run must be
  * one of its runs (RunNotFoundError). Resumable: failed and cancelled; running only with recoverInterrupted, because the
- * Runtime cannot tell whether another process is still writing it (design Q4). completed and needs_review are refused.
+ * Runtime cannot tell whether another process is still writing it (design Q4). completed and needs_review only with
+ * from (KAN-47, design 3.1).
  */
-async function resumableRun(dir:string,runId:string,recoverInterrupted:boolean):Promise<unknown>{
+async function resumableRun(dir:string,runId:string,recoverInterrupted:boolean,fromStep:boolean):Promise<unknown>{
  await stat(resolve(dir,'record.json'));
  const path=resolve(dir,'runs',runId,'execution.json');
  let text:string;
@@ -120,12 +123,12 @@ async function resumableRun(dir:string,runId:string,recoverInterrupted:boolean):
  const record=JSON.parse(text) as {id?:unknown;status?:unknown};
  if(record.id!==runId)throw new RunNotFoundError();
  if(record.status==='running'&&!recoverInterrupted)throw new ResumeStateError('실행 중으로 남은 기록입니다. 원래 실행이 끝났음을 확인한 뒤 recoverInterrupted: true로 이어하세요.');
- if(record.status==='completed'||record.status==='needs_review')throw new ResumeStateError('끝난 실행은 이어할 수 없습니다. 실패·취소된 실행이나 중단된 실행만 이어할 수 있습니다.');
+ if(!fromStep&&(record.status==='completed'||record.status==='needs_review'))throw new ResumeStateError('끝난 실행은 이어할 수 없습니다. 끝난 실행을 다시 돌리려면 from으로 다시 돌릴 단계를 고르세요.');
  return record;
 }
 /** What task.resume would reuse and run again, without a model call (KAN-46 task.resumePlan). Same checks as resume. */
 export async function desktopResumePlan(raw:unknown,options:{root?:string}={}){
  const req=z.object(ResumeParams).strict().parse(raw),root=resolve(options.root??'.local/desktop-tasks');
- const original=await resumableRun(resolve(root,req.taskId),req.runId,req.recoverInterrupted);
- return {taskId:req.taskId,runId:req.runId,...await resumePlan(original)};
+ const original=await resumableRun(resolve(root,req.taskId),req.runId,req.recoverInterrupted,!!req.from);
+ return {taskId:req.taskId,runId:req.runId,...await resumePlan(original,req.from?{from:req.from}:{})};
 }

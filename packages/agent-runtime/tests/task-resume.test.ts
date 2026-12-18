@@ -210,8 +210,8 @@ test('task.resume·task.resumePlan 오류: 없는 계획·실행, 끝난 실행,
       assert.equal(response(messages, `${m}-other`).error.code, 'RUN_NOT_FOUND');
       await handle(line(`${m}-done`, method, { taskId, runId: done.id }));
       assert.equal(response(messages, `${m}-done`).error.code, 'OPERATION_FAILED');
-      // from (KAN-47) and exclude (KAN-49) are not accepted yet.
-      for (const extra of [{ from: ['compare'] }, { exclude: ['compare'] }]) {
+      // exclude (KAN-49) is not accepted yet; from (KAN-47) is checked in tests/resume-from.test.ts.
+      for (const extra of [{ exclude: ['compare'] }]) {
         await handle(line(`${m}-${Object.keys(extra)[0]}`, method, { taskId, runId: failed.id, ...extra }));
         assert.equal(response(messages, `${m}-${Object.keys(extra)[0]}`).error.code, 'INVALID_REQUEST');
       }
