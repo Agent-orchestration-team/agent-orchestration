@@ -264,15 +264,42 @@
 - `Completed`에 `reused: true`가 붙으면(이어한 실행에서 저장된 결과를 다시 쓴 단계) 「완료 · 재사용됨」이다. 완료의 한 갈래이고 새 상태 값이 아니다(5.5.1).
 - `Skipped` 카드의 요약 자리에 원인 한 줄을 적어 직접 실패와 구분한다(FR-ERR-01, D2 확정). 화면은 원인 문구를 이벤트의 `reason`으로 고른다(KAN-40부터 `task.run`, KAN-46부터 `task.resume`. 계약 2.4·4.4). 실행이 끝난 기록에서는 같은 원인을 `node_runs[]`에서 읽는다(계약 3.10).
 
-| 이벤트 `reason` | 기록 `node_runs[]` | 원인 문구 | 근거 |
-| --- | --- | --- | --- |
-| `upstream_failed`, 막은 단계 중 실패한 단계가 있음 | `status: blocked`, `blocked_by`에 `status: failed`인 단계가 있음 | 「앞 단계 ‘○○’이(가) 실패해서 실행하지 않았습니다.」 | 계약 3.10 `blocked_by`, 4.4 표 「실패」 |
-| `upstream_failed`, 막은 단계가 모두 뺀 단계(KAN-49) | `status: blocked`, `blocked_by`가 모두 `skip_reason: excluded`인 단계 | 「뺀 단계 ‘○○’의 결과가 없어 실행하지 않았습니다.」 | 계약 3.10 `blocked_by`(뺀 노드 ID들), 4.4 「확보된 결과로 계속」 |
-| `excluded`(KAN-49, `task.resume`만) | `status: skipped`, `skip_reason: excluded` | 「앞선 실행에서 실패해, 이 실행에서는 빼고 계속한 단계입니다.」 | 계약 2.4, 3.10 `skip_reason`, 4.4 |
-| `cancelled` | `status: skipped`, `skip_reason` 없음 | 「실행이 멈춰서 실행하지 않았습니다.」 | 계약 2.4, 4.4 표 「취소·시간 초과」 |
-| 없음(KAN-40 전 기록, `node_runs` 없는 옛 기록) | — | 「앞 단계가 끝나지 않아 실행하지 않았습니다.」 | 계약 2.4(`reason`은 KAN-40부터의 선택 필드) |
+원인과 문구(문구는 D2·D9 확정 그대로):
 
-- ‘○○’은 막은 단계의 이름이다. 이벤트에는 막은 단계 ID가 없으므로, 실행 중에는 같은 `runId`에서 이 단계의 앞 단계(직접·간접) 중 `Failed`(또는 `Skipped` + `excluded`)를 받은 단계를, 끝난 기록에서는 `blocked_by`의 첫 단계를 쓴다. 둘 이상이면 「‘○○’ 외 n개」. 실패한 단계와 뺀 단계가 섞여 있으면 실패 문구를 쓴다.
+| 원인 | 문구 |
+| --- | --- |
+| 실패로 막힘 | 「앞 단계 ‘○○’이(가) 실패해서 실행하지 않았습니다.」 |
+| 뺀 단계 때문에 막힘(KAN-49) | 「뺀 단계 ‘○○’의 결과가 없어 실행하지 않았습니다.」 |
+| 이 실행에서 뺀 단계(KAN-49, `task.resume`만) | 「앞선 실행에서 실패해, 이 실행에서는 빼고 계속한 단계입니다.」 |
+| 취소·전체 제한 시간 초과 | 「실행이 멈춰서 실행하지 않았습니다.」 |
+| 원인을 아직 모르거나 근거가 없음(기본) | 「앞 단계가 끝나지 않아 실행하지 않았습니다.」 |
+
+‘○○’은 고른 원인에 해당하는 단계의 이름이다. 둘 이상이면 「‘○○’ 외 n개」이고, n은 같은 원인의 단계만 센다.
+
+실행 중(이벤트)에 원인을 고르는 규칙. 이벤트에는 막은 단계 ID가 없고, 막힌 단계의 이벤트는 한 번만 온다(계약 4.4, `packages/agent-runtime/src/execution/run.ts:220-231`):
+
+| 받은 이벤트 | 원인이 확인되는 때 | 그 전 |
+| --- | --- | --- |
+| `Skipped` + `cancelled` | 받는 즉시 취소 | — |
+| `Skipped` + `excluded` | 받는 즉시 이 실행에서 뺀 단계 | — |
+| `Skipped` + `upstream_failed`, 어떤 단계의 `Failed` 바로 뒤에 이어 온 `Skipped` 묶음 안 | 받는 즉시 실패로 막힘. ‘○○’은 그 `Failed` 단계(계약 4.4 「그 단계의 아직 시작 안 한 후손에는 곧바로 각각 `Skipped`」) | — |
+| `Skipped` + `upstream_failed`, `task.resume`의 첫 이벤트 묶음 안(다른 상태 이벤트보다 먼저 계획 순서로 오는 `Skipped`들) | 그 묶음이 끝났을 때(다른 상태의 이벤트가 처음 올 때) 뺀 단계 때문에 막힘. ‘○○’은 이 단계의 앞 단계(직접·간접) 중 그 묶음에서 `Skipped` + `excluded`를 받은 단계 | 기본 문구. 계획 순서라 막힌 단계가 뺀 단계보다 먼저 올 수 있다(계약 4.4, `packages/agent-runtime/tests/resume-partial.test.ts:360-366`) |
+| 그 밖의 `Skipped` + `upstream_failed` | 실행이 끝나 기록을 읽을 때(아래 표) | 기본 문구 |
+| `reason` 없음(KAN-40 전, `run.start` 계열) | 근거 없음 | 기본 문구 |
+
+- 실행 중 문구와 끝난 기록의 문구가 다를 수 있다. 예: 뺀 단계 a 때문에 막힌 m은 실행 중 뺀 단계 문구였다가, 그 뒤 앞 단계 b가 이 실행에서 실패하면 기록의 `blocked_by`가 `[a, b]`로 늘지만 m의 이벤트는 다시 오지 않는다(`src/execution/run.ts:223`). 실행이 끝나 기록을 읽으면 기록 쪽 규칙을 따른다.
+
+끝난 기록(`node_runs[]`)에서 원인을 고르는 규칙(계약 3.10):
+
+| 기록 | 원인 |
+| --- | --- |
+| `status: blocked`, `blocked_by` 중 `status: failed`인 단계가 있음 | 실패로 막힘. ‘○○’은 `blocked_by` 중 **실패한 단계**의 첫 단계(뺀 단계 ID로 실패 문구를 만들지 않는다) |
+| `status: blocked`, `blocked_by`가 모두 `skip_reason: excluded`인 단계 | 뺀 단계 때문에 막힘. ‘○○’은 `blocked_by`의 첫 단계 |
+| `status: skipped`, `skip_reason: excluded` | 이 실행에서 뺀 단계 |
+| `status: skipped`, `skip_reason` 없음, 실행 `status: cancelled` | 취소 |
+| `status: skipped`, `skip_reason` 없음, 실행 상태가 그 밖(`failed` 등) | 기본 문구. 실행이 끝날 때 시작하지 않은 단계는 실행 상태와 상관없이 `skipped`가 되므로(`src/execution/run.ts:127`, KAN-29 ②의 실패 종료 기록 포함, 계약 3.10) 이 조합만으로 취소라고 하지 않는다 |
+| `node_runs` 없는 옛 기록 | 기본 문구 |
+
 - 사용자 취소와 전체 제한 시간 초과는 가르지 않는다. 둘 다 멈춘 단계 `Cancelled`, 뒤 단계 `Skipped` + `reason: "cancelled"`다(계약 4.4). 원인은 실행 결과의 오류 줄이 보인다(아래 `Cancelled` 항목).
 - 뺀 단계에는 그 뒤 취소돼도 `cancelled`가 다시 오지 않으므로(계약 4.4) 뺀 단계 문구가 남는다.
 - KAN-31 때의 규칙(같은 실행에서 멈춘 단계가 `Failed`인지 `Cancelled`인지로 고름)은 이벤트에 `reason`이 없던 때의 것이라 쓰지 않는다.
@@ -313,7 +340,7 @@
 
 ### 5.5 이어한 실행의 표시 (KAN-59)
 
-근거: 계약 2.4(이벤트의 `reason`·`reused`), 3.10(`execution.json`의 `resumed_from`·`resume`·`partial`·`node_runs[]`), 3.11(`task.resume`, 중단된 실행의 `recoverInterrupted`), 4.4(`task.resume`의 이벤트). 설계 `docs/architecture/resume-retry-design.md` 3장·4장, 5장 F1. 이어한 실행은 언제나 **새 실행 기록**이고 원래 기록은 바뀌지 않는다(설계 Q2, 총괄 결정 2026-12-17). 그래서 아래 표시는 모두 새 실행(새 `runId`)의 화면과 목록 줄에 붙는다. 원래 실행의 화면은 지금 그대로다.
+근거: 계약 2.4(이벤트의 `reason`·`reused`), 3.10(`execution.json`의 `resumed_from`·`resume`·`partial`·`node_runs[]`), 3.11(`task.resume`, 중단된 실행의 `recoverInterrupted`), 4.4(`task.resume`의 이벤트). 설계 `docs/architecture/resume-retry-design.md` 3장·4장, 5장 F1. 이어한 실행은 언제나 **새 실행 기록**이고 원래 기록은 바뀌지 않는다(설계 Q2, 총괄 결정 2026-12-17). 그래서 5.5.1~5.5.4와 5.5.6의 표시는 새 실행(새 `runId`)의 화면과 목록 줄에 붙고, 이어하기 때문에 원래 실행의 화면이 바뀌지는 않는다. 5.5.5 중단됨은 예외다. 이어하기와 상관없이 그 실행 기록 자체의 상태 표시라서, 중단이 확인된 원래 실행에 붙고 이어하기 전후 모두 같다(설계 Q2·Q4).
 
 - 상태 값은 새로 만들지 않는다. 재사용됨은 완료의 한 갈래, 뺀 단계는 건너뜀의 한 갈래, 중단됨은 기록 상태 `running`의 한 경우다.
 - 새 색을 만들지 않는다(P5). 모양은 지금 있는 `.status.*`, `.pill`(`styles.css:1083-1093`), `.notice.small`(`styles.css:1224-1227`), `.subtle`(`styles.css:1079-1082`)만 쓴다. 문구는 늘 함께 보인다(P3).
@@ -322,26 +349,30 @@
 
 #### 5.5.1 재사용됨 (D6 확정)
 
-조건: 이벤트 `Completed` + `reused: true`(계약 2.4·4.4). 끝난 기록에서는 그 노드의 마지막 완료 시도가 `cause: "reused"`(계약 3.10 `node_runs[].attempts[]`).
+조건: 노드의 **지금 상태**를 먼저 본다. 「완료 · 재사용됨」은 지금 상태가 완료이고, 그 완료가 재사용한 시도에서 온 경우에만 붙는다.
+
+- 실행 중: 그 노드가 같은 `runId`에서 마지막으로 받은 이벤트가 `Completed` + `reused: true`(계약 2.4·4.4). 그 뒤 `Running`·`Failed`·`Cancelled`·`Attention`이 오면 그 상태를 따른다(5.1·5.4).
+- 끝난 기록: `node_runs[].status: completed`이고, 그 노드의 **마지막 시도**(실패·취소한 시도 포함)가 `cause: "reused"`·`status: "completed"`(계약 3.10 `node_runs[].attempts[]`).
+- 재사용한 뒤 자동 수정으로 다시 돈 노드는 위 조건에 들지 않는다. 예: 시도 `reused/completed` → `revision/failed`이면 기록 상태는 `failed`이고 「실패」다(`packages/agent-runtime/src/execution/resume.ts:151-173`, `src/execution/run.ts:313-337`). `node_runs[].reused_from`은 앞서 완료된 재사용의 출처로 기록에 남으므로(계약 3.10) 배지를 고르는 데 쓰지 않는다.
 
 | 자리 | 표시 | 근거 필드 |
 | --- | --- | --- |
 | 단계 카드 배지(`components/Graph.tsx:96`)·Steps 목록 배지(`:208`) | 「완료 · 재사용됨」, ✓ 체크, `.status.completed`(`styles.css:1732-1735`). 완료 배지와 같은 모양에 문구만 붙는다 | `reused`, `attempts[].cause` |
 | 카드 요약 자리 | 그대로(목적 요약). 흐리게 하지 않는다 | — |
-| 실행 흐름 Inspector, 배지 아래(`features/Run.tsx:327`) | `.subtle` 「Run ab12cd34의 결과를 다시 썼습니다. 이 실행에서는 모델을 부르지 않았습니다.」 Run 번호는 `reused_from.run_id` 앞 8자(지금 결과 화면 아래 줄의 `Run {runId.slice(0, 8)}` 형식, `features/Run.tsx:234`) | `node_runs[].reused_from.run_id` |
-| `Attempts` 카드 머리 줄(`features/Run.tsx:332-335`) | `Attempt #n` 옆에 `.pill` 「재사용」 | `attempts[].cause: "reused"`, `step_index` |
+| 실행 흐름 Inspector, 배지 아래(`features/Run.tsx:327`). 배지가 「완료 · 재사용됨」일 때만 | `.subtle` 「Run ab12cd34의 결과를 다시 썼습니다. 이 실행에서는 모델을 부르지 않았습니다.」 Run 번호는 `reused_from.run_id` 앞 8자(지금 결과 화면 아래 줄의 `Run {runId.slice(0, 8)}` 형식, `features/Run.tsx:234`) | `node_runs[].reused_from.run_id` |
+| `Attempts` 카드 머리 줄(`features/Run.tsx:332-335`). 재사용한 시도마다(노드의 지금 상태와 상관없이) | `Attempt #n` 옆에 `.pill` 「재사용」. 그 아래 `.subtle` 「Run ab12cd34의 결과」. 앞서 재사용한 뒤 다시 돈 노드도 재사용 출처는 이 시도 이력에 남는다 | `attempts[].cause: "reused"`, `step_index`, `reused_from.run_id` |
 | Activity 목록 줄(`features/Run.tsx:375-387`) | 「시도 n · 재사용」, 점은 완료와 같은 `.activity-dot.done` | 같음 |
-| 진행 막대·「완료 단계 n/m」 | 완료로 센다 | — |
+| 진행 막대·「완료 단계 n/m」 | 「완료 · 재사용됨」은 완료로 센다 | — |
 | 실행 중 Inspector 단계별 목록(5.3) | 「‘○○’ 이전 결과 재사용」 | `reused` |
 
 - 재사용 단계는 `Running` 없이 바로 「완료 · 재사용됨」이 된다(계약 4.4). 회전 아이콘을 거치지 않는다.
-- 재사용된 단계가 자동 수정으로 다시 돌면(`Running`이 다시 옴, 기록은 마지막 완료 시도 `cause: "revision"`) 그때부터 재사용됨이 아니고 5.4를 따른다. `reused_from`은 기록에 남지만(계약 3.10) 배지는 마지막 완료 시도로 고른다.
+- 재사용된 단계가 자동 수정으로 다시 돌면(`Running`이 다시 옴) 그때부터 재사용됨이 아니고 5.4를 따른다. 「이 실행에서는 모델을 부르지 않았습니다」는 재사용한 시도에만 맞는 말이라, 그 뒤 모델을 부른 노드에는 보이지 않는다.
 - 완료 색과 체크 아이콘을 그대로 써서 실패(× `.status.failed`)·건너뜀(– 흐린 카드)과 섞이지 않게 한다.
 
 #### 5.5.2 뺀 단계와 그 때문에 실행하지 않은 단계 (D9 확정)
 
 - 배지·모양: 「건너뜀」, – 대시, `.status.pending` + 흐린 카드(5.1·5.2와 같음). 원인은 카드 요약 자리 한 줄로 가른다(D2와 같은 틀).
-- 원인 문구는 5.1 표의 `excluded` 행(뺀 단계)과 「막은 단계가 모두 뺀 단계」 행(그 때문에 실행하지 않은 단계)이다. 근거 필드: 이벤트 `Skipped` + `reason: "excluded"`·`"upstream_failed"`(계약 2.4·4.4), 기록 `skip_reason: "excluded"`, `status: "blocked"` + `blocked_by`(계약 3.10).
+- 원인 문구는 5.1 원인 표의 「이 실행에서 뺀 단계」 행과 「뺀 단계 때문에 막힘」 행이고, 어느 문구를 언제 쓰는지는 5.1의 실행 중·끝난 기록 규칙을 따른다. 근거 필드: 이벤트 `Skipped` + `reason: "excluded"`·`"upstream_failed"`(계약 2.4·4.4), 기록 `skip_reason: "excluded"`, `status: "blocked"` + `blocked_by`(계약 3.10).
 - 실행 흐름 Inspector, 배지 아래:
   - 뺀 단계: `.subtle` 「이 실행에서 뺀 단계라 출력이 없습니다. 이 단계의 결과를 받던 단계는 일부 입력으로 실행되었거나 실행되지 않았습니다.」
   - 그 때문에 실행하지 않은 단계: `.subtle` 「‘○○’을(를) 뺀 실행이라 이 단계에 필요한 입력이 없었습니다.」
@@ -362,22 +393,27 @@
 
 #### 5.5.4 부분 결과 (D7 확정)
 
-조건: 기록에 `partial`이 있음(`partial.excluded`, 계획 순서. 계약 3.10). 이번 요청에서 뺀 단계와 부분 기록에서 이어받은 뺀 단계를 모두 담는다.
+조건은 두 가지를 따로 확인한다. `partial`은 실패·취소로 끝난 기록에도 남으므로(`packages/agent-runtime/src/execution/run.ts:177-185,341-348`, `packages/agent-runtime/tests/resume-partial.test.ts:321-341`) `partial`만으로 결과가 만들어졌다고 하지 않는다.
 
-| 자리 | 표시 |
-| --- | --- |
-| 결과 화면 상태 줄(`features/Run.tsx:173-176`) | 실행 상태 배지 오른쪽에 `.pill` 「부분 결과」. 실행 상태 배지는 그대로(완료면 「완료」) |
-| 결과 화면 제목(`h2`, `features/Run.tsx:177`) 아래 | `.notice.small` 「단계 n개를 빼고 만든 결과입니다: ‘○○’, ‘○○’. 빠진 갈래의 내용은 결과에 들어 있지 않습니다.」 이름은 `partial.excluded` 순서(계획 순서) |
-| 결과 지표(`.result-metrics`, `features/Run.tsx:178-191`) | 「완료 단계 n/m」 다음에 「뺀 단계 k」(같은 `span`·`b` 모양) |
-| 결과 문서 eyebrow(`features/Run.tsx:92`) | `answer.md · 최종 답변 · 부분 결과` |
-| Runs 목록 상태 칸(`features/Library.tsx:200-202`) | 배지 오른쪽에 `.pill` 「부분 결과」 |
-| 실행 흐름 eyebrow | 5.5.6의 붙임 문구를 따른다 |
+- (가) 이 실행의 뺀 단계: 기록 `partial.excluded`가 비어 있지 않음(계획 순서. 이번 요청에서 뺀 단계와 부분 기록에서 이어받은 뺀 단계를 모두 담는다, 계약 3.10).
+- (나) 실제 결과물: 결과 화면이 고른 파일이 있음. 지금 결과 화면은 `answer.md`가 있으면 그것, 없으면 `run.files`의 첫 파일을 고른다(`features/Run.tsx:82`의 `primary`). 실패·취소로 끝난 기록은 파일이 없을 수 있다.
+
+| 자리 | (가)와 (나) 모두 | (가)만(결과물 없음) |
+| --- | --- | --- |
+| 결과 화면 상태 줄(`features/Run.tsx:173-176`) | 실행 상태 배지 오른쪽에 `.pill` 「부분 결과」. 실행 상태 배지는 그대로(완료면 「완료」) | `.pill`을 붙이지 않는다 |
+| 결과 화면 제목(`h2`, `features/Run.tsx:177`) 아래 | `.notice.small` 「단계 n개를 빼고 만든 결과입니다: ‘○○’, ‘○○’. 빠진 갈래의 내용은 결과에 들어 있지 않습니다.」 이름은 `partial.excluded` 순서 | `.notice.small` 「이 실행은 단계 n개를 뺀 채 진행했고, 결과를 만들기 전에 끝났습니다: ‘○○’, ‘○○’.」 |
+| 결과 지표(`.result-metrics`, `features/Run.tsx:178-191`) | 「완료 단계 n/m」 다음에 「뺀 단계 k」(같은 `span`·`b` 모양) | 같음 |
+| 결과 문서 eyebrow(`features/Run.tsx:92`) | 실제로 고른 파일의 이름과 라벨 끝에 「 · 부분 결과」. 예: `answer.md · 최종 답변 · 부분 결과`, `needs_review` 기록이면 `draft.md · 미완료 초안 · 부분 결과` | 지금처럼(`RUN OUTPUT`), 덧붙이지 않는다 |
+| Runs 목록 상태 칸(`features/Library.tsx:200-202`) | 배지 오른쪽에 `.pill` 「부분 결과」 | 붙이지 않는다 |
+| 실행 흐름 eyebrow | 5.5.6의 붙임 문구를 따른다 | 같음 |
 
 - 「완료 단계 n/m」의 m은 지금처럼 작업 단계 전부다. 뺀 단계와 그 때문에 실행하지 않은 단계는 완료에 들지 않는다.
 - 부분 결과는 문제 상태가 아니라 사용자가 고른 결과라서 경고 모양(`.status.waiting_approval`)을 쓰지 않는다. 무엇이 빠졌는지는 안내 상자로 알린다.
-- 부분 기록을 다시 이어한 실행에도 `partial`이 그대로 있으므로(계약 3.10 「부분 기록을 다시 쓸 때」) 같은 표시가 붙는다.
+- 부분 기록을 다시 이어한 실행에도 `partial`이 남는다(계약 3.10 「부분 기록을 다시 쓸 때」). 예외: `from`으로 뺀 단계를 모두 다시 돌리면(그 단계를 고르거나 그 단계가 고른 단계의 후손) 새 기록에 `partial`이 없고(`packages/agent-runtime/src/execution/resume.ts:100-110`, `tests/resume-partial.test.ts:348-351`), 부분 결과 표시도 붙지 않는다. 일부만 되살리면 남은 뺀 단계만 `partial.excluded`에 있다.
 
 #### 5.5.5 중단됨 (D8 확정)
+
+적용 대상: 중단이 확인된 **그 실행 기록 자체**(이어하기의 원래 실행이 되는 기록)다. 이어한 새 실행에는 붙지 않는다(새 실행은 5.5.6, 근거 필드는 새 기록의 `resume.recovered_interrupted: true`).
 
 조건: 기록 `status: "running"`인데 원래 실행 프로세스가 끝난 것으로 확인된 실행(설계 Q4, 계약 3.11 `recoverInterrupted`). 이 구분은 KAN-52(#101)가 만든다. 구분이 오기 전에는 지금 표시 「실행 중으로 기록됨」(`components/ui.tsx:9`)을 그대로 둔다.
 
@@ -392,7 +428,7 @@
 
 - 중단됨은 회전 아이콘을 쓰지 않는다. 지금 「실행 중으로 기록됨」은 `.status.running`과 회전하는 원이라(`components/ui.tsx:26,41,49`) 끝난 실행이 아직 도는 것처럼 보인다(10장 C10).
 - 취소됨(사용자가 멈춤, ⊘ `.status.cancelled`)과 모양을 나눈다. 중단은 사용자가 멈춘 것이 아니다.
-- 중단된 실행을 이어해도 원래 실행은 계속 「중단됨」이다. 이어한 새 실행은 5.5.6을 따른다.
+- 중단된 실행을 이어해도 원래 실행은 계속 「중단됨」이다. 원래 기록은 고치지 않으므로(계약 3.11) 그 기록은 이어하기 뒤에도 `status: "running"`이다. 이어한 새 실행은 5.5.6을 따른다.
 
 #### 5.5.6 이어한 실행 (D11 확정)
 
@@ -499,14 +535,14 @@
 
 | # | 내용 | 위치 |
 | --- | --- | --- |
-| C1 | 상태 배지 글자 대비가 4.5:1에 못 미친다(계산값): `.status.pending` 2.41, `.status.waiting_approval` 2.61, `.status.running` 3.36, `.status.failed`·`.cancelled` 3.45, `.status.completed` 3.52. 글자 크기 9px(카드 안 8px) | `styles.css:1721-1754`, `:1391-1394`, `:2877-2879` |
+| C1 | 상태 배지 글자 대비가 4.5:1에 못 미친다(계산값): `.status.pending` 2.41, `.status.waiting_approval` 2.61, `.status.running` 3.36, `.status.failed`·`.cancelled` 3.45, `.status.completed` 3.52. 글자 크기 9px(카드 안 8px). 5.5의 새 표시도 같은 문제다: `.status.paused` 2.61(중단됨, 5.5.5), `.pill` 3.38(부분 결과·일부 입력·재사용, 5.5.1·5.5.3·5.5.4), `.status.completed` 3.52(완료 · 재사용됨, 5.5.1). 색은 이 명세에서 바꾸지 않고, 구현(KAN-53) 때 기존 토큰으로 4.5:1을 맞출 수 있는지 확인한다 | `styles.css:1721-1754`, `:1391-1394`, `:2877-2879`, `:1083-1093` |
 | C2 | 포커스 표시 색 `#9e9482`의 바탕 대비가 3:1에 못 미친다(계산값): `--shell` 위 2.84, `--canvas` 위 2.70. 같은 값의 변수 `--focus`가 있는데 규칙은 값을 직접 쓴다 | `styles.css:25,73-77` |
 | C3 | `.desktop-report`가 정의되지 않은 변수 `--bg`를 쓴다 | `styles.css:2608` |
 | C4 | Inspector 탭이 탭 역할 없이 일반 버튼이다(`aria-selected`·화살표 이동 없음). 실행 흐름의 `Activity` 탭은 단계를 골라도 활성으로 남는다 | `features/Workflow.tsx:168-194`, `features/Run.tsx:295-313` |
 | C5 | 확대 버튼 `title`에 「Option 클릭: 전체 화면」이 OS 구분 없이 적혀 있다(Windows에는 Option 키가 없다) | `components/WindowControls.tsx:40` |
 | C6 | 실행 중 모든 연결이 움직인다(`animated: running`). 상태가 오면 실행 중 단계로 가는 연결만 움직이는 것이 이 명세 기준(5.2) | `components/Graph.tsx:184` |
 | C7 | 단계 상태 계산이 이벤트 값과 다른 이름(`needs_revision`·`needs_review`)을 쓴다. KAN-25에서 5.1의 값으로 맞춘다 | `features/Run.tsx:26-38`, `components/ui.tsx:4-34` |
-| C8 | 화면이 이어하기 기록 필드를 받지 않는다. Rust `workspace_query`의 `Run`은 `id`·`status`·`updated_at`·`steps`·`output`·`error`·`snapshot`만 읽고, 화면 `Run` 형식에도 `resumed_from`·`resume`·`partial`·`node_runs[]`(`status`·`blocked_by`·`skip_reason`·`reused_from`·`attempts[].cause`)가 없다. 그래서 실행 기록 화면은 실패·막힘·뺀 단계를 모두 「미실행」으로 보인다. 5.5의 기록 쪽 표시 전에 필요하다(계약 3.10도 「Rust 쪽 작업 필요」로 적음) | `apps/desktop/src-tauri/src/workspace/mod.rs:162-170`, `domain/workspace.ts:22`, `features/Run.tsx:33` |
+| C8 | 화면이 이어하기 기록 필드를 받지 않는다. Rust `workspace_query`의 `Run`은 `id`·`status`·`updated_at`·`steps`·`output`·`error`·`snapshot`만 읽고, 화면 `Run` 형식에도 `resumed_from`·`resume`·`partial`·`node_runs[]`(`status`·`blocked_by`·`skip_reason`·`reused_from`·`attempts[].cause`)가 없다. 그래서 실행 기록 화면은 실패·막힘·뺀 단계를 모두 「미실행」으로 보인다. 5.5의 기록 쪽 표시 전에 필요하다(계약 3.10도 「Rust 쪽 작업 필요」로 적음). KAN-60(#114)에서 다룬다 | `apps/desktop/src-tauri/src/workspace/mod.rs:162-170`, `domain/workspace.ts:22`, `features/Run.tsx:33` |
 | C9 | 일부 입력으로 실행한 단계를 가리키는 기록 필드가 없다. Runtime은 이 사실을 단계 프롬프트(`missing_inputs`)에만 넣는다. 화면은 계획 연결과 `node_runs`로 다시 판단해야 해서(5.5.3) Runtime 규칙과 어긋날 수 있다 | `packages/agent-runtime/src/execution/step.ts:83-84`, `packages/agent-runtime/src/execution/partial.ts:36` |
 | C10 | 기록 상태 `running`이 「실행 중으로 기록됨」 + 회전 아이콘이라, 앱이 꺼져 끝나지 못한 기록도 도는 것처럼 보인다(5.5.5) | `components/ui.tsx:9,26,41,49` |
 
