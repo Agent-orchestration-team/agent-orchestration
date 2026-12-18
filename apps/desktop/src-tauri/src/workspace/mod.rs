@@ -95,6 +95,8 @@ struct Task {
     purpose: String,
     #[serde(default)]
     instructions: String,
+    #[serde(default)]
+    partial_input: bool,
 }
 #[derive(Deserialize, Serialize)]
 struct Node {
