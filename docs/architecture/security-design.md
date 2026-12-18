@@ -1,0 +1,662 @@
+# 보안·권한 설계 (KAN-67)
+
+앱에서 도구를 열기 전에 갖출 보안 구조를 정합니다. 다루는 범위는 다음과 같습니다.
+
+- Tool Gateway와 Tool 계약
+- 정책 판정(ALLOW·ASK·DENY)과 승인 범위
+- 도구 승인 대기와 재개
+- Secret 보관과 전달
+- 작업 폴더 제한
+- 외부 전송 검사
+- 감사 기록
+
+- 기준 코드: `develop` f3c94c1(KAN-60 #115까지). 줄 번호는 이 커밋 기준입니다. 경로는 따로 적지 않으면 `packages/agent-runtime/` 아래이고, 데스크톱은 `apps/desktop/` 아래입니다.
+- 결정: 총괄, 2026-12-18. 설계안의 정할 것 10가지 가운데 5가지를 총괄이 정했고, 나머지는 설계안 권장대로 두었습니다(13장).
+- 이 문서는 설계입니다. 코드, [Runtime Sidecar 계약](runtime-sidecar-contract.md), [실행 중 승인 설계](approval-design.md)(PR #119)는 이 문서로 바뀌지 않습니다. 계약 변경은 구현 작업에서 코드와 함께 합니다.
+- 표시:
+  - [코드] 코드에서 직접 확인한 사실
+  - [실험] 2장의 실험 결과
+  - [추정] 확인하지 못한 판단
+  - [기획] GitBook 기획서(2026-12-18에 읽음)
+  - [공개 문서] 공개된 외부 문서
+  - [제안] 이 문서가 정한 구조 가운데 세부 값·이름처럼 구현 때 바뀔 수 있는 것
+- 화면의 조작 방식과 흐름은 정하지 않습니다. 화면이 보이는 데 필요한 값과 상태만 적습니다(총괄 결정 2026-12-17).
+- 관련 문서:
+  - [에이전트 내부 설계](agent-internals.md) 5.2·6.2·D8
+  - [실행 중 승인 설계](approval-design.md) 3장·4.2·8장
+  - [Runtime Sidecar 계약](runtime-sidecar-contract.md) 2장·8장
+
+## 0. 요지
+
+- **지금 앱 경로에서 보안 경계를 넘는 행동은 Provider 호출(외부 전송) 하나입니다.** 도구가 필요한 계획은 준비 검사에서 막히고(D8), Runtime은 자기 기록 폴더에만 씁니다(1장).
+- **도구의 판정과 실행은 Rust Tool Gateway가 합니다(기획대로).** Runtime에서 Rust로 실행 도중 요청을 보낼 통로가 지금 없으므로, 앱에서 도구는 상주 sidecar(KAN-19) 뒤에 열립니다(3장).
+- **정책은 Rust 안의 결정적 규칙입니다.** 입력 조합 1,920개에서 결정성과 "아래 계층은 더 엄격하게만" 규칙이 모두 지켜졌습니다(4장, 실험 2).
+- **도구 승인은 같은 실행이 기다렸다가 계속합니다(기획대로).** 대기 동안 실행 제한 시간을 세지 않습니다. 앱이 꺼졌을 때만 단계를 다시 실행하는 방식으로 잇습니다(6장).
+- **허가(1회·실행 동안·Workflow)의 기준은 Rust가 가집니다.** `execution.json`의 `approvals[]`는 이력과 표시용입니다(5장).
+- **API 키는 OS 보안 저장소(macOS 키체인, Windows 자격 증명 관리자)에 둡니다.** 기획의 Stronghold와 다릅니다. 지금은 Runtime을 띄울 때 환경 변수로 넘기고, 상주 sidecar 뒤에는 쓸 때마다 받아 쓰는 방식으로 바꿉니다(7장).
+- **작업 폴더 제한은 앱 수준 경로 제한입니다. OS 샌드박스는 아직 없습니다**(8장).
+- **외부로 보내기 전에 목적지, 등록된 키 값, 개인키·잘 알려진 토큰 모양을 검사합니다.** 4단계 데이터 분류는 나중입니다(9장).
+- **감사 기록은 Rust가 실행 기록과 따로 씁니다.** 먼저 파일로 남기고 KAN-21 SQLite로 옮깁니다(10장).
+
+## 1. 지금 동작
+
+### 1.1 도구 [코드]
+
+| 항목 | 지금 코드 | 근거 |
+| --- | --- | --- |
+| 등록된 도구 | `text_stats` 하나. 문자열의 글자·단어·줄 수를 Runtime 안에서 계산하며 파일·네트워크에 닿지 않습니다 | `src/tools/registry.ts:1-5,10-24` |
+| 도구 실행 | `executeTool`이 이름을 비교해 바로 계산합니다. 다른 이름은 `TOOL_NOT_ALLOWED`, 잘못된 인수는 `INVALID_TOOL_INPUT`입니다. 정책 판정과 승인은 없습니다 | `src/tools/registry.ts:10-17` |
+| 도구 루프 | 모델 호출(기본 4, 최대 10)과 도구 호출(기본 8, 최대 20)을 돕니다. 마지막 모델 호출의 도구 호출은 실행하지 않습니다 | `src/tool-loop.ts:8-36` |
+| 공급자별 대화 | `ToolSession`은 `next(results)` 하나만 밖에 보입니다. 대화 이력은 함수 안 변수에만 있습니다 | `src/providers/tool-session.ts:9-69`, `src/providers/factchat.ts:27-51` |
+| 이 루프를 쓰는 곳 | 예전 `workflow/` 경로(개발 CLI, sidecar `run.start`)뿐입니다. 기록에는 `toolTrace`(모델 호출 수와 도구 결과)만 남깁니다 | `src/workflow/executors.ts:17-18`, `src/workflow/tool-executor.ts:9-21` |
+| 앱 경로(`task.run`) | 계획 단계의 `required_tools`는 `TOOLS_NOT_SUPPORTED`, `prerequisites.kind: "tool"`은 `TOOL_CONNECTION_REQUIRED`로 막습니다. 실행 기록에 첫 막힘 코드를 남기고 모델을 부르지 않습니다 | `src/execution/readiness.ts:15-16,21`, `src/execution/run.ts:157-162` |
+| 계획 생성의 도구 목록 | 계획은 요청의 `tools[]`에 등록된 도구만 참조할 수 있습니다(`UNKNOWN_TOOL`). 앱의 계획 요청은 `tools`를 넘기지 않아 빈 배열입니다 | `src/generator/schema.ts:53`, `src/generator/validate.ts:66-67`, `src/task/session.ts:6-7` |
+
+### 1.2 키 [코드]
+
+| 항목 | 지금 코드 | 근거 |
+| --- | --- | --- |
+| 넣는 곳 | `packages/agent-runtime/.env`. Node가 `--env-file-if-exists=.env`로 읽습니다 | `package.json:10-30`, `apps/desktop/src-tauri/src/agent_task.rs:34-39` |
+| 앱이 Runtime을 띄우는 방식 | Rust `Command`가 `AGENT_DESKTOP_TASKS_DIR` 하나를 더하고 나머지 환경 변수를 지우지 않습니다. 자식 Node는 앱의 환경 변수 전체에 `.env`를 더한 것을 갖습니다 | `agent_task.rs:32-39`(`env_clear` 없음) |
+| 읽는 곳 | `resolveSettings`(OpenAI·Gemini)와 `factchatCredentials` | `src/providers/config.ts:24-39` |
+| 쓰는 곳 | HTTP 헤더에만 씁니다(`Authorization: Bearer`, Gemini는 `x-goog-api-key`) | `src/providers/openai.ts:6`, `src/providers/gemini.ts:6-7`, `src/providers/tool-session.ts:31,51`, `src/providers/factchat.ts:34,55-56`, `src/generator/provider.ts:52-54` |
+| 오류 문구 | HTTP 상태와 안내만 넣고 응답 본문·헤더는 넣지 않습니다 | `src/providers/http.ts:44-57` |
+| 가리기 | `redactSecrets`가 네 이름(`FACTCHAT_API_KEY`·`OPENAI_API_KEY`·`GEMINI_API_KEY`·`CLAUDE_API_KEY`)의 값만, 정확히 일치할 때 가립니다 | `src/execution/report.ts:9-17` |
+| 가리는 자리 | 계획 기록, 세션, `plan.md`, 응답, 실행 기록(체크포인트마다), 결과 파일, CLI 출력 | `src/task/desktop.ts:57,63-66,74,87,102-109` 외 CLI 여러 곳 |
+| 화면 | Tauri 권한에 shell·file·HTTP·secret 플러그인이 없습니다. CSP의 `connect-src`는 IPC뿐입니다 | `src-tauri/capabilities/default.json`, `src-tauri/tauri.conf.json` |
+
+### 1.3 파일 [코드]
+
+| 누가 | 어디를 | 어떻게 | 근거 |
+| --- | --- | --- | --- |
+| Rust | 앱 데이터 폴더 아래 `desktop-tasks`를 만듭니다 | `create_dir_all` | `src-tauri/src/lib.rs:16-35`, `agent_task.rs:24,30` |
+| Rust `workspace_query` | `desktop-tasks` 아래를 읽기만 합니다 | Unix는 고정한 폴더에서 `openat` + `O_NOFOLLOW`로 한 칸씩 엽니다. Windows는 경로를 이어 붙여 연 뒤 reparse point를 확인합니다. 이름의 `/`·`\`·`:`·NUL·`..`는 거부합니다 | `src-tauri/src/workspace/store.rs:17-23`(이름 검사), `:25-87`(Windows), `:89-179`(Unix), `workspace/mod.rs:546-547` |
+| Runtime(앱) | `desktop-tasks/<taskId>/` 아래 자기 기록 | 임시 파일(`0o600`)에 쓴 뒤 rename | `src/execution/store.ts:9-27`, `src/task/desktop.ts:56-108` |
+| 화면 | 첨부 자료(TXT·MD·CSV·JSON, 2 MiB 이하) | 텍스트로 읽어 문자열로 넘깁니다. Runtime은 파일 경로를 받지 않습니다 | `src/domain/attachments.ts:3-4` |
+
+- 앱 경로의 Runtime은 사용자 문서 폴더를 읽거나 쓰지 않습니다.
+- 그러나 Runtime 프로세스는 사용자 권한 전체로 돕니다. 프로세스를 띄우는 코드에 OS 수준 제한이 없습니다(`agent_task.rs:32-39`).
+
+### 1.4 외부 전송 [코드]
+
+| 보내는 곳 | 코드 |
+| --- | --- |
+| OpenAI `api.openai.com` | `src/providers/openai.ts:6`, `src/providers/tool-session.ts:31`, `src/generator/provider.ts:44` |
+| Gemini `generativelanguage.googleapis.com` | `src/providers/gemini.ts:6`, `src/providers/tool-session.ts:51` |
+| 학교 Gateway(FactChat) | `src/providers/config.ts:4,14-23`, `src/providers/factchat.ts:34,55`. 주소는 `.env`로 바뀌지만 HTTPS·`/v1/gateway` 경로·사용자 정보 없음을 검사합니다 |
+
+- HTTP 처리의 공통 자리는 `post`입니다(`src/providers/http.ts:35-59`). 60초 제한과 `redirect: "error"`가 여기에 있습니다.
+- `post`를 거치지 않는 호출이 두 곳 있습니다. 계획 생성(`src/generator/provider.ts:52-54`)과 모델 목록(`src/providers/factchat.ts:55-56`)입니다.
+- 보내기 전 검사(목적지·데이터)는 없습니다.
+
+### 1.5 기록 [코드]
+
+- 실행 기록에는 실행·단계·시도의 시각, 상태, 오류 코드와 phase가 있습니다(`src/execution/node-runs.ts:6-38`, `src/execution/run.ts:26-53`). 감사 기록의 뼈대로 쓸 수 있습니다.
+- 정책 판정, 위험도, 대상은 없습니다.
+- 실행 기록에는 사용자 입력 원문(`snapshot.inputs`)과 단계 결과 전문(`steps[].outputs`)이 들어 있습니다(`src/execution/run.ts:36,40-41`). 감사 기록에 옮기면 안 됩니다.
+
+## 2. 실험
+
+모두 모델 호출이 없습니다. 환경은 macOS arm64, Node v26.15.0입니다(저장소 `.nvmrc`는 24).
+
+| # | 질문 | 결과 |
+| --- | --- | --- |
+| 1 | 작업 폴더 경로 검사를 문자열로 하면 막히는가 | 요청 7개 중 틀린 판정: 문자열 앞부분 비교 3, `resolve`+`relative` 2, `realpath` 0. 틀린 것은 이름이 비슷한 옆 폴더(`workspace-evil`)와 밖을 가리키는 폴더·파일 링크입니다. `realpath`도 검사한 뒤 여는 사이의 틈은 남습니다 |
+| 2 | 4.2의 규칙이 결정적이고 "더 엄격하게만"이 지켜지는가 | 입력 조합 1,920개, ALLOW 118·ASK 74·DENY 1,728, 불변식 위반 0 |
+| 3 | 도구 루프 상태를 저장하려면 무엇을 저장해야 하는가 | 지금 OpenAI 도구 세션을 가짜 transport로 돌렸습니다. 두 번째 요청의 이력에 단계 프롬프트(사용자 자료), 암호화된 reasoning, 사용자 자료가 든 도구 인수가 있었습니다. 키 값은 없었습니다 |
+
+- 한계:
+  - 1은 macOS에서만 돌렸습니다.
+  - 2는 규칙을 TS로 흉내 낸 것이고 Rust 구현이 아닙니다.
+  - 3은 OpenAI 모양만 봤습니다. FactChat·Gemini는 코드로만 읽었습니다(`src/providers/factchat.ts:28,33,48`, `src/providers/tool-session.ts:66`).
+
+## 3. Tool Gateway
+
+### 3.1 자리
+
+- **도구의 판정과 실행은 Rust Tool Gateway가 합니다.** Runtime의 도구 루프는 모델의 도구 호출을 Tool 계약으로 바꿔 호스트(Rust)에 보냅니다. Rust가 등록 확인 → 정책 판정 → 실행 → 감사 기록을 하고 결과를 돌려줍니다.
+- 이유:
+  - 기획("로컬에 영향을 주는 실행은 Rust 경계를 통과")과 같습니다. [기획]
+  - 판정하는 쪽과 파일을 여는 쪽이 같아 그 사이에 끼어들 틈이 없습니다.
+  - Rust에는 이미 안전하게 여는 코드가 있습니다(`workspace/store.rs`).
+- **앱에서 도구는 상주 sidecar(KAN-19) 뒤에 열립니다.** 지금 앱은 요청마다 Runtime을 새로 띄워 JSON 하나를 주고받고(`agent_task.rs:28-40`), sidecar protocol v1에도 Runtime → 호스트 요청이 없습니다. 그 전에는 D8대로 도구를 막습니다.
+- 고르지 않은 것:
+  - Runtime(TS)에 Gateway와 정책을 먼저 둠. 기획과 다르고, Node에는 한 칸씩 링크를 따르지 않고 여는 표준 방법이 없어 검사와 열기 사이의 틈이 남습니다(실험 1).
+  - 판정만 Rust, 실행은 Runtime. 통로가 필요한 것은 같고, 허가 받은 뒤 다른 대상을 여는 실수를 막지 못합니다.
+
+### 3.2 계산 도구
+
+- **명시적으로 등록된 `effect: "none"` 도구만 Runtime이 직접 실행합니다.** `effect: "none"`은 파일·네트워크·프로세스·Secret에 닿지 않는다는 뜻입니다. 지금은 `text_stats`뿐입니다(`src/tools/registry.ts:18-23`).
+- 그 밖의 모든 호출은 Gateway로 보냅니다. **등록되지 않은 이름도 Runtime이 조용히 끝내지 않고 Gateway로 보내, 정책 DENY와 감사 기록 대상이 되게 합니다.** 지금처럼 Runtime 안에서 `TOOL_NOT_ALLOWED`로 끝내면 금지된 시도가 기록에 남지 않습니다.
+- `effect: "none"` 도구 파일이 `node:fs`·`node:net`·`node:child_process`·`fetch`를 쓰지 않는다는 것을 테스트로 고정합니다. [제안]
+- **D8은 바뀌지 않습니다.** 앱 경로의 도구 루프는 Gateway 뒤에 넣습니다. 계산 도구만 먼저 여는 안은 D8에서 이미 고르지 않았습니다.
+
+### 3.3 Tool 계약 [제안]
+
+기획의 `ToolRequest`·`ToolResult`를 그대로 쓰고 필드 안쪽만 정합니다. [기획]
+
+```
+ToolRequest
+├─ request_id         Runtime이 만든 UUID. 감사 기록과 결과를 잇는 키
+├─ tool_id            등록 이름. 예: "file"
+├─ action             등록 동작. 예: "file.read", "file.create", "file.overwrite"
+├─ arguments          동작별 JSON. 파일 경로는 작업 폴더 기준 상대 경로만
+├─ permission_context { task_id, run_id, node_id }
+└─ execution_context  { attempt, call_id(모델의 도구 호출 ID), reason? }   reason은 모델이 적은 이유(400자)
+
+ToolResult
+├─ success            true | false
+├─ output             동작별 JSON. 파일 읽기는 내용 문자열(크기 한도 안)
+├─ error              { code, message }
+│                     code: POLICY_DENIED | APPROVAL_REQUIRED | DENIED_BY_USER | OUT_OF_SCOPE | INVALID_TOOL_INPUT | TOOL_FAILED
+├─ artifacts[]        { path, bytes, sha256 }   도구가 만든 파일
+└─ metadata           { decision: ALLOW | ASK | DENY, risk, reason_code, duration_ms }
+```
+
+- `permission_context`에는 허가 목록을 넣지 않습니다. 허가는 Rust가 자기 저장소에서 찾습니다(5장).
+- 모델에 돌려주는 것은 `success`·`output`·`error.code`뿐입니다. 지금 모양(`{ok, data}`·`{ok:false, code}`, `src/providers/tool-session.ts:23-27`)과 같은 뜻입니다.
+- 등록 항목(Tool Registry)은 Rust와 Runtime이 같은 JSON 하나를 읽습니다. 모델에 보여 주는 도구 정의와 계획 생성의 `tools[]`도 여기서 만듭니다.
+
+```
+{ action: "file.read",      capability: "filesystem.read",   base_risk: "LOW",    effect: "local" }
+{ action: "file.create",    capability: "filesystem.write",  base_risk: "MEDIUM", effect: "local" }
+{ action: "file.overwrite", capability: "filesystem.write",  base_risk: "HIGH",   effect: "local" }
+{ action: "file.delete",    capability: "filesystem.delete", base_risk: "HIGH",   effect: "local" }
+{ action: "text.stats",     capability: "compute",           base_risk: "LOW",    effect: "none"  }
+```
+
+- 첫 범위는 파일 4동작과 계산 도구입니다. Shell·Browser는 다음 범위입니다(11.2).
+
+### 3.4 sidecar 프로토콜에 더할 것 [제안]
+
+- 지금 방향은 호스트 → Runtime 요청과 Runtime → 호스트 응답·이벤트뿐입니다. [코드: `src/ipc/protocol.ts`, 계약 2장]
+- 더하기만으로 Runtime → 호스트 요청을 엽니다(protocol v1 "더하기만").
+  - Runtime → 호스트: `{ protocolVersion: 1, type: "host_request", hostRequestId, requestId, method, params }`
+  - 호스트 → Runtime: `{ protocolVersion: 1, type: "host_response", hostRequestId, ok, data | error }`
+  - `ready`에 `capabilities: ["host_request"]`를 더합니다. 호스트가 이 값을 내지 않으면 Runtime은 Gateway 도구를 쓰지 않습니다(지금 동작).
+- 메서드:
+
+| 메서드 | 뜻 | 장 |
+| --- | --- | --- |
+| `tool.call` | `ToolRequest`를 보내고 `ToolResult` 또는 ASK를 받음 | 4·6 |
+| `tool.wait` | ASK로 받은 승인 요청이 결정될 때까지 기다림 | 6 |
+| `secret.resolve` | Provider 호출 직전에 키를 받음 | 7 |
+| `security.report` | Runtime이 막은 외부 전송을 감사 기록에 남김 | 9·10 |
+
+- 한 번 실행 경로(`desktop-cli`)에는 더하지 않습니다. stdin을 EOF까지 읽은 뒤 실행하기 때문입니다(`src/task/desktop-cli.ts:16-18`).
+- KAN-19가 모르는 메시지 종류를 어떻게 다룰지는 KAN-19 구현에 달렸습니다. 계약 8장에는 "메서드 목록을 고정 비교하지 않는다"만 있습니다. [추정]
+
+### 3.5 Runtime이 직접 로컬 행동을 하지 않는다는 약속
+
+- OS가 강제하지 않습니다(1.3, 8.4). 다음 두 가지로 지킵니다. [제안]
+  - 테스트: `effect: "none"` 도구 파일과 Provider 밖의 코드가 `fetch`·`node:net`·`node:child_process`를 쓰지 않는지 검사합니다.
+  - 코드 리뷰: Runtime의 파일 쓰기는 `atomicWrite`(`src/execution/store.ts`)와 CLI뿐입니다.
+
+## 4. 정책 판정
+
+### 4.1 입력
+
+| 입력 | 출처 |
+| --- | --- |
+| 등록 항목(action, capability, base_risk, effect) | Tool Registry(3.3) |
+| 대상(target) | `arguments`에서 동작별로 뽑습니다. 파일은 작업 폴더 기준 정규화한 상대 경로입니다 |
+| 범위 안인지 | 8장의 경로 검사 |
+| 시스템 금지 대상 | 작업 폴더 밖 전부, 이름이 `.`으로 시작하는 항목 |
+| 사용자·Workspace 정책 | 사용자가 끈 능력, MEDIUM 자동 허용 여부 |
+| 단계 정책 | 계획 단계의 `required_tools`(이미 있는 필드)를 그 단계가 쓸 수 있는 동작 목록으로 씁니다 |
+| 저장된 허가 | Rust 허가 저장소(5장) |
+
+- 모델의 말(위험도 추정, 이유)은 판정에 쓰지 않습니다. 모델의 이유는 승인 화면에 보여 줄 뿐입니다. 기획의 "LLM은 위험도를 최종 판단하지 않는다"와 같습니다. [기획]
+
+### 4.2 규칙 (순서대로, 처음 맞는 것) [실험 2]
+
+1. 등록되지 않은 동작 → **DENY** `UNREGISTERED_ACTION`
+2. 시스템 금지 대상 → **DENY** `SYSTEM_POLICY`. 승인으로도 풀 수 없습니다
+3. 범위 밖 → **DENY** `OUT_OF_SCOPE`
+4. 사용자가 끈 능력 → **DENY** `USER_POLICY`. 단계 목록에 없는 동작 → **DENY** `STEP_POLICY`
+5. 위험도 = `base_risk`에 문맥 보정(4.4)
+6. LOW → **ALLOW** `LOW_RISK`
+7. 맞는 허가가 있으면 → **ALLOW**(`GRANT_ONCE`·`GRANT_RUN`·`GRANT_WORKFLOW`). HIGH에는 1회 허가만 맞습니다
+8. MEDIUM이고 사용자가 자동 허용을 켰으면 → **ALLOW** `MEDIUM_AUTO`
+9. 나머지 → **ASK** `APPROVAL_REQUIRED`
+
+- 1~4번을 위에 두어, 아래 계층(Workflow·Step)은 위 계층(System·User)을 더 엄격하게만 만들게 합니다. [기획]
+- 실험 2는 이 순서에 외부 전송 규칙을 더한 것을 1,920개 조합으로 돌렸고, 다음이 모두 지켜졌습니다.
+  - 같은 입력이면 같은 결과
+  - 시스템 금지는 허가나 사용자 정책으로 풀리지 않음
+  - 범위 밖은 ASK가 아니라 DENY
+  - HIGH는 1회 허가로만 실행
+  - 사용자 금지를 켜면 결과가 더 엄격해지기만 함
+- 외부 전송의 판정은 9장에서 따로 합니다. Provider 호출은 도구가 아니고 Runtime이 보내기 때문입니다.
+
+### 4.3 판정 뒤 처리
+
+| 판정 | Gateway | 단계 | 기록 |
+| --- | --- | --- | --- |
+| ALLOW | 실행하고 `ToolResult`를 돌려줍니다 | 결과를 모델에 돌려주고 계속합니다 | 감사 1건 |
+| ASK | 실행하지 않고 승인 요청 값을 돌려줍니다 | 그 차례의 다른 호출도 실행하지 않고 기다립니다(6장) | 감사 1건, 결정 때 1건 더 |
+| DENY | 실행하지 않습니다 | **단계를 실패로 끝냅니다.** 시도 `error.code: SECURITY_BLOCKED`, phase `tool_policy`. 후속 단계는 지금의 실패 격리대로 `blocked`이고 `exclude`·`from`·계획 수정을 쓸 수 있습니다 | 감사 1건 |
+
+- **한 차례에 호출이 여럿이면 모두 판정한 뒤 실행합니다.** 하나라도 DENY면 아무것도 실행하지 않고 단계를 실패로 둡니다. DENY는 없고 ASK가 있으면 아무것도 실행하지 않고 기다립니다. 일부만 실행된 뒤 멈추는 일을 막습니다(NFR-SEC-02). [제안]
+- `INVALID_TOOL_INPUT`(인수 형식 오류)은 판정 전이라 지금처럼 모델에 돌려주고 감사 기록에 남기지 않습니다.
+- 이유 코드: `UNREGISTERED_ACTION` · `SYSTEM_POLICY` · `OUT_OF_SCOPE` · `USER_POLICY` · `STEP_POLICY` · `APPROVAL_REQUIRED` · `GRANT_ONCE` · `GRANT_RUN` · `GRANT_WORKFLOW` · `MEDIUM_AUTO` · `LOW_RISK` · `DENIED_BY_USER` · `SECRET_OUTBOUND` · `OUTBOUND_BLOCKED`
+- 기획의 `SECURITY_BLOCKED`는 단계 시도의 오류 코드로 쓰고, 왜 막혔는지는 이유 코드로 나눕니다. [기획]
+
+### 4.4 기본값과 문맥 보정
+
+| 항목 | 기본값 |
+| --- | --- |
+| 미등록 동작, 범위 밖 | DENY |
+| LOW(작업 폴더 안 읽기, 계산) | ALLOW |
+| MEDIUM(새 파일 만들기) | ASK. 사용자가 자동 허용을 켤 수 있습니다(값만 둡니다) |
+| HIGH(덮어쓰기·삭제) | ASK, 허가는 1회만 |
+
+- **첫 범위의 파일 도구에 실제로 작동하는 문맥 보정 규칙 두 개를 둡니다.** 둘 다 MEDIUM을 HIGH로 올립니다. [제안]
+  - 한 단계 시도 안에서 파일 쓰기(`file.create`·`file.overwrite`)가 N개를 넘으면 그다음 쓰기부터 HIGH
+  - 쓰는 내용이 M바이트를 넘으면 HIGH
+  - N과 M은 구현 때 정합니다. 둘 다 Gateway가 이미 아는 값(이 시도의 쓰기 수, 인수 크기)만 씁니다.
+- 위험을 단계 지시문으로 짐작하지 않습니다. 준비 검사가 키워드로 짐작하지 않는 원칙(`src/execution/readiness.ts:8-9`)과 같습니다.
+
+## 5. 허가와 승인 범위
+
+### 5.1 네 가지 범위
+
+| 범위 | 뜻 | 맞추는 키 | 언제 지우나 |
+| --- | --- | --- | --- |
+| 1회 | 승인한 그 호출 한 번 | 기다리는 경우: Rust가 붙잡은 그 요청. 앱이 꺼진 뒤 잇는 경우: (사슬, node_id, action, target, `request_hash`) | 실행하면 바로 소모. 실행되지 않고 사슬이 끝나면 버림 |
+| 이번 실행 동안 | **이 실행 사슬 동안** 같은 (action, target) | (사슬, action, target) | 사슬이 끝나면 쓰이지 않음 |
+| 이 Workflow에서 | 이 계획의 모든 실행에서 같은 (action, target) | (task_id, 계획 해시, action, target) | 계획이 바뀌면, 사용자가 지우면, 앱 데이터 폴더가 지워지면 |
+| 거부 | 이 요청을 실행하지 않음 | — | 저장하지 않음(결정과 감사 기록만) |
+
+- **"이번 실행 동안"은 실행 사슬로 읽습니다.** 승인 뒤 이어지는 실행(이어하기·재시도·승인으로 만든 새 실행)까지 포함합니다. 실행 중 승인 설계 Q6("같은 실행 사슬에서 한 단계는 한 번만")과 같은 단위입니다.
+- HIGH 동작은 "1회"와 "거부"만 고를 수 있습니다. 값으로는 `allowed_scopes: ["once"]`를 넘깁니다(6.4).
+- target은 정규화한 상대 경로입니다. 폴더 전체 같은 패턴 허가는 첫 범위에 넣지 않습니다.
+
+### 5.2 기준은 Rust가 가집니다
+
+- **모든 허가(1회·실행 동안·Workflow)의 기준은 Rust 허가 저장소입니다.** 정책 판정 때 Rust는 자기 저장소만 봅니다. Runtime이 보내는 값으로 허가를 찾지 않습니다.
+- **`execution.json`의 `approvals[]`는 이력과 화면 표시용입니다.** Runtime이 결정을 받아 적지만, Gateway는 이것을 읽지 않습니다.
+- 이유: 승인을 받는 쪽도, 정책을 판정하는 쪽도 Rust입니다. Runtime이 보낸 허가 목록을 Rust가 믿으면 Runtime이 ASK를 ALLOW로 바꿀 수 있어 "Rust가 경계"라는 3.1과 어긋납니다.
+- 고르지 않은 것: 1회·실행 동안 허가는 Runtime 기록에 두고 Runtime이 Rust에 알려 주는 방식(서명은 나중). 서명 관리가 따로 필요하고, 서명 전까지는 경계가 Runtime에 있습니다.
+
+### 5.3 Rust가 실행 사슬을 아는 방법 [제안]
+
+- 실행 ID는 Runtime이 만듭니다. 실행을 시작·잇는 요청은 모두 호스트가 보냅니다(`task.run`·`task.resume`·`task.approve`). 그래서 Rust는 다음처럼 사슬을 기록합니다.
+  1. `task.run`의 응답이나 첫 이벤트에서 새 `runId`를 받으면 `chains[runId] = runId`(사슬의 첫 실행 ID)
+  2. 이어하기·재시도·승인 요청은 Rust가 보낸 것이므로 이어받는 실행 X를 압니다. 새 `runId` Y를 받으면 `chains[Y] = chains[X]`
+  3. Gateway는 `permission_context.run_id`로 `chains`를 찾아 사슬을 정합니다. 표에 없는 실행 ID에서 온 요청은 허가 없이 판정합니다(ASK 이상)
+- `execution.json`의 `resumed_from`은 Runtime이 쓰는 값이라 기준으로 쓰지 않습니다. 둘이 다르면 Rust 쪽을 따르고 감사 기록에 남깁니다.
+- 앱 데이터 폴더의 기존 실행(이 표가 생기기 전)은 표에 없으므로 허가가 이어지지 않습니다. 다시 묻는 쪽으로 안전합니다.
+
+### 5.4 `from` 다시 돌리기와 허가 [제안]
+
+- `from`(지정한 단계부터 다시 돌리기)도 호스트가 보내는 요청이므로 Rust가 대상 단계를 압니다.
+- 다시 도는 단계(지정한 단계와 그 후손)의 **1회 허가와 기다리던 요청은 지웁니다.** 입력이 바뀌면 승인을 다시 받는다는 실행 중 승인 설계 3.2와 같습니다.
+- **실행 동안·Workflow 허가는 남깁니다.** (action, target) 단위의 허가이고, 사용자가 그 범위를 골랐기 때문입니다.
+
+### 5.5 저장 자리
+
+- KAN-21 SQLite가 생기기 전: 앱 데이터 폴더 `security/<taskId>/grants.json`. Rust만 씁니다.
+- KAN-21 뒤: 같은 필드의 `grants`·`chains` 테이블
+- `desktop-tasks/<taskId>/` 아래에 두지 않습니다. 그곳은 Runtime이 쓰는 폴더이고 작업 폴더(8장)와도 가깝습니다. Runtime에는 `security/` 경로를 넘기지 않습니다. [제안]
+- 다만 OS 샌드박스가 없어 Runtime 프로세스가 이 파일을 열 수는 있습니다. 앱 수준의 분리입니다(8.4).
+
+## 6. 도구 승인 대기와 재개
+
+### 6.1 실행 중 승인 설계에서 그대로 쓰는 것
+
+- 대기 상태: 실행·단계 `status: "waiting_approval"`
+- 이벤트: `Attention` + `reason: "approval"`
+- 기록: `node_runs[].approval_request`와 `approvals[]`의 `kind: "tool"`
+- 승인자는 남기지 않습니다. 결정과 시각만 남깁니다.
+
+### 6.2 기본: 같은 실행이 기다렸다가 계속합니다
+
+- **상주 sidecar에서 같은 실행이 기다립니다(기획대로).** 순서는 다음과 같습니다. [제안]
+  1. 도구 루프가 한 차례의 호출을 모두 `tool.call`로 보냅니다. Rust가 ASK를 내면 실행하지 않고, 그 요청을 메모리에 붙잡고, `approval_id`와 승인 요청 값을 돌려줍니다. 기다리는 요청의 요약(action, target, `request_hash`)을 허가 저장소에도 적습니다(6.3에 씀).
+  2. Runtime이 단계를 `waiting_approval`로 두고 `approval_request`를 적어 기록을 저장한 뒤 `Attention` + `reason: "approval"`을 보냅니다.
+  3. Runtime이 `tool.wait { approval_id }`를 보내고 기다립니다. 도구 루프의 대화 이력은 Runtime 메모리에만 있고 파일에 쓰지 않습니다.
+  4. 사용자가 결정하면 Rust가 허가를 저장하고, 승인이면 붙잡은 요청을 바로 실행해 `ToolResult`를, 거부면 `DENIED_BY_USER`를 `tool.wait`의 응답으로 돌려줍니다. 감사 기록을 남깁니다.
+  5. Runtime이 `approvals[]`에 결정을 적고 단계를 `running`으로 되돌린 뒤 루프를 계속합니다.
+- **대기 동안 실행 제한 시간을 세지 않습니다.** Runtime의 실행 제한과 호스트의 프로세스 제한 모두 `tool.wait`가 걸려 있는 동안 멈춥니다. 대기 중에는 Provider 요청이 없으므로 요청 하나의 60초 제한(`src/providers/http.ts:36`)에도 걸리지 않습니다.
+- **기다리는 단계는 동시 실행 자리를 쓰지 않습니다.** 의존이 없는 다른 갈래는 계속 돕니다. 기획의 "WAITING_APPROVAL은 Slot을 점유하지 않는다"와 같습니다. [기획]
+- **거부:** 루프는 `DENIED_BY_USER` 결과를 받습니다. 이것을 모델에 돌려주지 않고 그 단계를 실패(`failed`, 시도 `error.code: DENIED_BY_USER`)로 끝냅니다. 기획의 "거부 → 해당 Tool Call 중단"과 같고, 거부한 행동을 모델이 다른 방법으로 다시 시도하지 않게 합니다. 후속은 지금의 실패 격리와 `exclude`를 씁니다. 단계 승인의 거절(`skipped` + `rejected`)과 다른 이유는, 단계 승인 거절은 "이 단계를 하지 않음"이고 도구 거부는 "이 단계가 하려던 행동을 막음"이기 때문입니다.
+- 이유:
+  - 승인한 바로 그 요청을 실행하므로 모델이 같은 호출을 다시 낼 필요가 없습니다.
+  - 원시 대화 이력을 파일에 저장하지 않습니다.
+  - 도구 자체가 KAN-19 뒤에만 열리므로(3.1), 상주 sidecar가 없어서 생기는 제약이 없습니다.
+
+### 6.3 예외: 앱이 꺼졌을 때
+
+- 대기 중에 앱이나 sidecar가 끝나면 메모리의 대화와 붙잡은 요청이 사라집니다. 기록은 2번에서 `waiting_approval`로 이미 저장되어 있습니다.
+- 이 경우에만 실행 중 승인 설계의 방식으로 잇습니다. [제안]
+  1. 앱이 다시 켜지면, 남은 대기 기록은 실행 중 승인 설계의 대기 기록과 같이 보입니다. Runtime이 그 실행을 `waiting_approval`(`completed_at` 있음)로 끝냅니다. 중단된 실행(KAN-52)과 구분됩니다.
+  2. 사용자가 승인하면 `task.approve`로 새 실행을 만들고, 그 단계를 처음부터 다시 돌립니다.
+  3. Rust는 1번 단계에서 적어 둔 요약으로 **1회 허가**를 만듭니다. 키는 (사슬, node_id, action, target, `request_hash`)입니다. `request_hash`에는 인수 전체가 들어갑니다.
+  4. 모델이 같은 호출을 내면 바로 실행하고, 다르면 정책대로 다시 판정합니다.
+- 이 예외 경로에서 다루지 않는 것:
+  - **모델이 같은 호출을 다시 낸다는 보장이 없습니다.** 긴 파일 본문이 바이트까지 같을 가능성은 낮습니다. 다르면 다시 묻습니다. [추정] 인수를 빼고 (action, target)만 맞추면 승인과 다른 내용으로 덮어써도 통과하므로 그렇게 하지 않습니다.
+  - **승인 전에 같은 단계에서 이미 실행된 동작이 다시 실행될 수 있습니다.** 예를 들어 자동 허용으로 만든 파일은 두 번째에 "이미 있음"이 되어 `file.overwrite`(HIGH)로 다시 묻게 될 수 있습니다. 이미 성공한 호출을 건너뛰는 규칙은 넣지 않습니다. 같은 인수가 다시 온다는 보장이 없어 효과가 작기 때문입니다. [추정]
+  - 두 가지는 알려진 한계로 둡니다. 앱이 대기 중에 꺼지는 드문 경우에만 생깁니다.
+- 한 번 실행 경로(KAN-19 전)에는 도구가 없으므로 이 예외도 생기지 않습니다.
+
+### 6.4 기록과 값 [제안, 모두 더하기만]
+
+```
+node_runs[].approval_request = {
+  kind: "tool",                   // 단계 승인은 "step"
+  requested_at,
+  approval_id,                    // Rust가 만든 ID
+  tool_id, action,                // 예: "file", "file.overwrite"
+  target,                         // 작업 폴더 기준 상대 경로
+  reason,                         // 모델이 적은 이유(400자). 없으면 null
+  risk: "MEDIUM" | "HIGH",
+  impact,                         // 영향 범위 한 줄. Rust가 만듭니다(예: "기존 파일 1개를 덮어씀, 1,204바이트")
+  allowed_scopes: ["once", "run", "workflow"] | ["once"]
+}
+
+approvals[] 항목 = { kind: "tool", node_id, approval_id, decision, scope, decided_at, asked_in }
+```
+
+- 화면이 도구 승인 대기를 보이는 데 필요한 값은 위 `approval_request`가 전부입니다. 기획의 승인 화면 최소 정보(Tool, Action, Target, 요청 이유, Risk, 영향 범위)와 같습니다. [기획]
+- 결정은 호스트가 받아 Rust가 처리합니다(6.2의 4번). 앱이 꺼진 뒤의 승인은 실행 중 승인 설계의 `task.approve`에 선택 필드 `scopes?: { [nodeId]: "once" | "run" | "workflow" }`를 더해 보냅니다. 없으면 `"once"`입니다.
+- `request_hash`는 Rust 허가 저장소에만 둡니다. 실행 기록에는 두지 않습니다.
+
+### 6.5 고르지 않은 것
+
+| 방식 | 고르지 않은 이유 |
+| --- | --- |
+| 도구 루프 상태(대화 이력)를 저장해 이어 감 | 저장할 내용이 암호화된 reasoning, 단계 프롬프트, 사용자 자료가 든 도구 인수입니다(실험 3). "원시 모델 응답·reasoning·도구 입력 원문은 남기지 않는다"(`src/workflow/tool-executor.ts:16`, 기획 06 로그 정책)와 맞지 않고 공급자마다 모양이 다릅니다 |
+| 단계를 다시 실행하고 승인한 호출에 1회 허가를 주는 방식을 기본으로 | 도구가 KAN-19 뒤에만 열리므로 먼저 만들 이유가 없습니다. 6.3의 두 한계가 늘 생깁니다. 앱이 꺼진 경우의 예외로만 씁니다 |
+
+## 7. Secret
+
+### 7.1 보관
+
+- **API 키는 OS 보안 저장소에 둡니다.** macOS는 키체인, Windows는 자격 증명 관리자입니다. Rust가 읽고 씁니다.
+- **키 하나에 저장소 항목 하나**를 씁니다. 묶어서 한 항목에 넣지 않습니다. Windows 자격 증명 하나의 값은 2,560바이트까지입니다(`CRED_MAX_CREDENTIAL_BLOB_SIZE`). [공개 문서: Microsoft `CREDENTIALW`]
+- **저장소는 Rust 트레이트로 감싸고 테스트용 모의 구현을 둡니다.** CI와 컨테이너에는 OS 저장소가 없을 수 있습니다.
+- **개발 중에는 `.env`를 계속 씁니다.** 개발 CLI도 그대로입니다.
+- `secret_ref`: Provider 설정에 원문 대신 `provider/openai` 같은 이름을 둡니다. 계획·실행 기록·로그에는 이 이름만 남습니다. [제안]
+- 이유:
+  - 사용자에게 따로 비밀번호를 묻지 않고, OS가 사용자 계정 단위로 보호합니다.
+  - Tauri Stronghold 플러그인은 폐지 예정입니다. 다음 큰 버전에서 빠지고 OS 키체인 기반 대체가 계획되어 있습니다. [공개 문서: `tauri-apps/plugins-workspace` 이슈 #3494 "Stronghold Plugin Deprecation Notice", 2026-07-16]
+  - Stronghold는 파일을 여는 비밀번호가 따로 필요합니다. 묻지 않으려면 그 키를 결국 OS 저장소에 둬야 합니다.
+- 확인할 것: macOS에서 서명하지 않은 개발 빌드는 다시 빌드할 때마다 키체인 허용 창이 뜰 수 있고, 서명 ID가 바뀌면 저장한 키를 못 읽을 수 있습니다. 개발 중 `.env`를 같이 쓰는 이유이기도 합니다. [추정]
+- 고르지 않은 것: Stronghold(폐지 예정), `.env` 유지(평문 파일, 기획의 "원문을 설정 파일에 두지 않음"과 다름).
+
+### 7.2 Runtime에 넘기는 방식
+
+| 시기 | 방식 |
+| --- | --- |
+| 지금(한 번 실행 경로) | Rust가 저장소에서 읽어 자식 Node의 환경 변수(`OPENAI_API_KEY` 등)로 넣습니다. Runtime의 키 읽기(`src/providers/config.ts`)는 그대로입니다 |
+| 상주 sidecar(KAN-19) 뒤 | **`secret.resolve`로 바꿉니다.** Provider 어댑터가 호출 직전에 Rust에서 받아 쓰고 버립니다. 환경 변수로는 넘기지 않습니다 |
+
+- 상주 sidecar에서 바꾸는 이유: Node가 앱이 켜진 내내 살아 있으므로, 환경 변수에 두면 키가 머무는 시간이 프로세스 수명 전체가 됩니다. 사용자가 키를 바꾸거나 지워도 sidecar를 다시 띄우기 전까지 옛 키가 남습니다. 어차피 `host_request` 통로를 열므로(3.4) 더하는 비용이 작습니다.
+- **배포본에서는 `--env-file-if-exists=.env`를 넘기지 않습니다.** Node는 이미 있는 환경 변수를 `.env` 값으로 덮지 않습니다. [공개 문서: Node.js CLI `--env-file`] 그래서 키가 있을 때는 저장소 값이 이기지만, 사용자가 앱에서 키를 지운 뒤에는 로컬 `.env` 키가 다시 읽힐 수 있습니다. 지금은 늘 넘깁니다(`agent_task.rs:35`).
+- **자식 프로세스 환경 변수를 허용 목록으로 좁힙니다.** Rust에서 `env_clear()` 뒤 허용한 것만 넣습니다. 한 번 실행 경로와 상주 sidecar 모두 같습니다. [제안]
+  - 허용 목록: `PATH`, `HOME`/`USERPROFILE`, `SYSTEMROOT`(Windows), `TMPDIR`/`TEMP`, `AGENT_DESKTOP_TASKS_DIR`, `AGENT_RUN_CONCURRENCY`, `AI_BACKEND`, `WORKFLOW_PROVIDER`·`WORKFLOW_MODEL`, `<PREFIX>_MODEL`, `FACTCHAT_BASE_URL`, 저장소에서 읽은 키(지금만)
+  - Windows에서 Node·tsx 실행에 다른 변수(예: `ComSpec`, `LOCALAPPDATA`)가 더 필요한지는 확인하지 않았습니다. [추정]
+- 고르지 않은 것: 요청 JSON으로 넘김(요청을 기록하는 곳에 원문이 섞일 위험), Rust가 Provider HTTP를 대신 보냄(Provider 계약·재시도를 Rust로 옮겨야 하고 기획의 "Provider Adapter는 Node"와 다름).
+
+### 7.3 가리기 [제안]
+
+| 대상 | 규칙 |
+| --- | --- |
+| 가릴 값 | 네 이름의 고정 목록이 아니라 **Rust가 넘긴 모든 키 값**. 지금은 이름 목록을 `AGENT_SECRET_NAMES`로 함께 넘기고 `redactSecrets`가 읽습니다. `secret.resolve` 뒤에는 받은 값을 가리기 목록에 더합니다. 지금의 네 이름은 기본값으로 남깁니다 |
+| 가리는 자리 | 지금 자리(1.2) + 도구 결과를 모델과 기록에 넘기기 전 + Rust가 Runtime의 stderr를 읽게 되면 그 내용(지금은 버림, `agent_task.rs:66`) |
+| 형태 | 원래 값, 앞뒤 공백을 뺀 값, JSON 문자열로 escape한 값. 5자 미만은 가리지 않습니다(지금과 같음) |
+| 오류 문구 | Provider 오류에는 지금처럼 본문·헤더를 넣지 않습니다. 도구 오류 문구는 Rust가 고정 문구로 만듭니다 |
+| 화면 | 키 값은 화면에 오지 않습니다. 저장할 때만 화면 → Rust로 한 번 갑니다. 화면에 필요한 값은 공급자 이름과 "저장됨 여부"입니다 |
+
+## 8. 작업 폴더 제한
+
+### 8.1 범위
+
+- **첫 범위는 계획별 작업 폴더입니다.** 앱 데이터 폴더의 `desktop-tasks/<taskId>/workspace/`이고 도구는 이 안에서만 읽고 씁니다. [제안: 경로 이름]
+- **사용자가 고른 폴더는 나중에 범위를 넓힐 때 더합니다.** 사용자가 폴더를 더하면 그 폴더가 범위에 들어갑니다(기획의 "Scope 수정 후 재시도").
+- 이유: 화면 흐름을 정하지 않고도 파일 도구를 검증할 수 있고, 잘못 고른 폴더의 피해가 없습니다.
+- 시스템 금지: 작업 폴더 밖 전부, 그리고 작업 폴더 안에서 이름이 `.`으로 시작하는 항목.
+
+### 8.2 경로 검사는 Rust가 합니다 [실험 1]
+
+- 문자열 비교는 옆 폴더와 링크로 빠져나갑니다. `realpath`도 검사한 뒤 여는 사이에 링크가 바뀌는 틈이 남습니다(2장).
+- Rust `workspace/store.rs`의 **Unix 쪽**은 고정한 폴더 핸들에서 한 칸씩 `openat` + `O_NOFOLLOW`로 엽니다. 검사와 열기가 같은 동작이라 그 틈이 없습니다. [코드: `store.rs:89-179`]
+- **Windows 쪽은 다릅니다.** 경로를 이어 붙여 연 뒤 reparse point를 확인합니다. [코드: `store.rs:25-87`, `self.path.join(name)`] 읽기에서는 연 뒤에 확인하므로 링크를 따라간 파일을 돌려주지 않지만, 쓰기로 넓히면 확인 전에 이미 링크 너머에 만들거나 쓸 수 있습니다. [추정]
+- **파일 쓰기 구현(S4)에서 Windows의 검사와 열기 사이 틈을 따로 확인합니다.** 예를 들어 reparse point를 따르지 않고 여는 옵션(`FILE_FLAG_OPEN_REPARSE_POINT`)으로 연 뒤 핸들로 확인하는 방식을 검토합니다. [추정]
+- 쓰기 규칙: [제안]
+  - 임시 파일 → rename(지금 `atomicWrite`와 같은 방식)
+  - 새로 만들기는 이미 있으면 실패(`O_CREAT|O_EXCL`). 실패하면 `file.overwrite`로 다시 판정합니다
+  - 덮어쓰기·삭제는 대상이 일반 파일일 때만
+  - 파일 하나와 작업 폴더 전체의 크기 한도(값은 구현 때)
+
+### 8.3 범위 밖 접근
+
+- DENY `OUT_OF_SCOPE`이고 단계는 실패 `SECURITY_BLOCKED`입니다(4.3).
+- 사용자가 할 수 있는 일은 기획의 목록(다시 시도, 계획 수정, 범위 수정 후 다시 시도, 확보된 결과로 계속)과 같습니다. 범위 수정은 사용자 폴더가 생긴 뒤입니다.
+
+### 8.4 앱 수준 경로 제한 (OS 샌드박스는 아직 없음)
+
+- **이 장의 제한은 앱 수준 경로 제한입니다. OS 샌드박스(macOS App Sandbox, Windows AppContainer)는 아직 없습니다.** 문서와 진행 기록에서도 이렇게 적습니다.
+- Runtime 코드의 실수나 의존성 침해로 Node가 직접 파일을 열면 OS가 막지 못합니다. 이것은 3.5의 테스트와 리뷰로만 줄입니다.
+- 허가·보안 기록 파일은 작업 폴더와 떨어진 `security/`에 둡니다(5.5, 10.3).
+- OS 샌드박스는 독립 설치본·배포 단계의 후속 작업으로 둡니다. Node 프로세스를 OS 샌드박스에 넣는 방법과 비용은 확인하지 않았습니다. [추정]
+
+## 9. 외부 전송 검사
+
+### 9.1 대상과 자리
+
+- **Provider 호출 전부가 외부 전송입니다**(단계 실행, 도구 루프, 계획 생성, 모델 목록). [기획]
+- **검사는 Runtime의 전송 한 자리에서 합니다.** `post`(`src/providers/http.ts:35`)와 `transport`를 직접 부르는 두 곳(1.4)을 하나의 `send` 함수로 모으고, 그 안에서 보내기 전에 검사합니다. [제안]
+- Runtime에서 `fetch`를 부르는 곳이 `send` 하나뿐이라는 것을 테스트로 고정합니다. 이 검사도 Runtime 코드의 약속입니다(3.5와 같은 한계).
+- 이 장은 KAN-19와 무관합니다. 지금 한 번 실행 경로에도 넣을 수 있습니다.
+
+### 9.2 검사 항목
+
+| 검사 | 첫 범위 | 처리 |
+| --- | --- | --- |
+| 목적지 | 허용 목록 호스트만(`api.openai.com`, `generativelanguage.googleapis.com`, 설정한 FactChat 호스트, KAN-17 뒤 Anthropic). HTTPS만, 리다이렉트 거부(지금 `redirect: "error"` 유지). 허용 목록은 Rust가 넘깁니다 | 보내지 않고 `OUTBOUND_BLOCKED` |
+| 등록된 키 값 | 보낼 본문에 Rust가 넘긴 키 값(7.3의 가릴 값)이 있으면 보내지 않습니다. 그 공급자 자신의 키가 인증 헤더에 들어가는 것은 예외입니다 | `SECRET_OUTBOUND` |
+| **개인키·잘 알려진 토큰 모양** | 9.3의 목록. 사용자가 첨부한 자료나 앞 단계 결과에 실수로 든 다른 서비스의 키는 등록된 값이 아니어서 위 검사로는 잡히지 않습니다 | `SECRET_OUTBOUND` |
+| 4단계 분류(PUBLIC·INTERNAL·SENSITIVE·SECRET) | 나중. 이름·주소 같은 일반 민감 정보의 자동 분류는 오탐이 잦고, 사용자 자료를 공급자에 보내는 것이 앱의 목적입니다 | — |
+
+- 사용자가 설정하는 FactChat 주소는 지금처럼 형식을 검사합니다(`src/providers/config.ts:14-23`). 사용자가 호스트를 더 넣을 수 있게 넓힐 때는 내부망 주소를 막는 기준을 함께 정합니다. [제안]
+
+### 9.3 검출 대상 [제안]
+
+| 이름 | 모양 | 근거 |
+| --- | --- | --- |
+| `private_key_pem` | `-----BEGIN ` + (`RSA `·`EC `·`DSA `·`OPENSSH `·`ENCRYPTED `·없음) + `PRIVATE KEY-----`로 시작하고, 같은 종류의 `-----END … PRIVATE KEY-----`가 뒤에 있음 | [공개 문서: RFC 7468 텍스트 인코딩 형식] |
+| `private_key_pgp` | `-----BEGIN PGP PRIVATE KEY BLOCK-----` … `-----END PGP PRIVATE KEY BLOCK-----` | [공개 문서: RFC 4880 ASCII Armor] |
+| `github_token` | `ghp_`·`gho_`·`ghu_`·`ghs_`·`ghr_` + 영문·숫자 36자, 또는 `github_pat_` + 영문·숫자·`_`(길이는 구현 때 공개 문서로 맞춤). GitHub App 설치 토큰은 2026년부터 `ghs_` 뒤에 다른 모양(앱 ID와 JWT)이 함께 쓰이므로 그 모양도 넣습니다 | [공개 문서: GitHub "Behind GitHub's new authentication token formats", GitHub Docs "About authentication to GitHub"] |
+| `aws_access_key_id` | `AKIA` 또는 `ASIA` + 대문자·숫자 16자 | [공개 문서: AWS STS `GetAccessKeyInfo`] |
+| `slack_token` | `xoxb-`·`xoxp-` + 숫자·영문·`-` | [공개 문서: Slack "Token types"] |
+| `google_api_key` | `AIza` + 영문·숫자·`_`·`-` 35자 | [추정: 공개 문서로 확인하지 않음] |
+| `anthropic_api_key` | `sk-ant-`로 시작 | [추정: 공개 문서로 확인하지 않음] |
+| `openai_project_key` | `sk-proj-`로 시작 | [추정: 공개 문서로 확인하지 않음] |
+
+- 오탐을 줄이는 기준:
+  - **접두어가 분명한 모양만** 넣습니다. `sk-`만으로 시작하는 짧은 문자열, JWT, 16진수 문자열처럼 일반 글에도 나오는 모양은 넣지 않습니다.
+  - 길이와 글자 종류를 정확히 맞추고, 앞뒤가 영문·숫자로 이어지지 않아야 합니다(단어 경계).
+  - PEM·PGP는 BEGIN 줄과 END 줄이 둘 다 있어야 합니다. 공개키(`PUBLIC KEY`, `CERTIFICATE`)는 대상이 아닙니다.
+  - 엔트로피 같은 추정 기준은 쓰지 않습니다. 결정적 규칙만 씁니다(4.1과 같은 원칙).
+  - 예시용으로 널리 쓰이는 값(문서에 나오는 예시 키)은 제외 목록에 둘 수 있습니다. 목록은 구현 때 정합니다.
+- 검출됐을 때:
+  - **보내지 않습니다.** 정책 판정은 DENY `SECRET_OUTBOUND`입니다. 승인으로 풀 수 없습니다(4.2의 시스템 금지와 같은 층).
+  - 단계 시도는 실패 `SECURITY_BLOCKED`, `diagnostic.phase: "outbound"`입니다. 계획 생성 중이면 생성 실패로 끝납니다. 모델은 부르지 않습니다.
+  - 실행 기록과 감사 기록에는 **검출 이름과 개수, 들어 있던 자리(단계 프롬프트·도구 결과·계획 요청)만** 남깁니다. 값과 앞뒤 글은 남기지 않습니다.
+  - 감사 기록은 Rust가 씁니다. 상주 sidecar 전에는 Rust가 `agent_task` 응답의 실행 기록에서 이 실패를 보고 남기고, 상주 sidecar 뒤에는 Runtime이 `security.report`로 알립니다.
+  - 화면에 필요한 값: 막힌 이유(`SECRET_OUTBOUND`)와 검출 이름. 조작 흐름은 정하지 않습니다.
+- 한계: Base64 같은 인코딩으로 바뀐 값은 잡지 못합니다. 키를 Runtime 메모리에 오래 두지 않는 것(7.2)과 함께 가야 합니다.
+
+### 9.4 기록
+
+- Provider 호출 하나마다 감사 기록을 남기지는 않습니다. 실행 기록의 시도가 이미 호출을 나타냅니다. **막힌 전송만** 감사 기록에 남깁니다.
+
+## 10. 감사 기록
+
+### 10.1 남기는 것 [제안]
+
+```
+SecurityEvent
+├─ event_id, timestamp
+├─ task_id, run_id, chain_root_run_id, node_id, attempt
+├─ request_id            ToolRequest와 잇는 키
+├─ tool_id, action       외부 전송은 tool_id "provider", action "provider.send"
+├─ target                작업 폴더 기준 상대 경로 또는 호스트 이름
+├─ capability, risk
+├─ decision              ALLOW | ASK | DENY
+├─ reason_code           4.3
+├─ detections[]          외부 전송 검출 이름과 개수(9.3). 값은 없음
+├─ approval              { approval_id, decision: approved | rejected, scope, decided_at } | null
+├─ result                { success, error_code, bytes?, sha256? } | null
+└─ duration_ms
+```
+
+- 기획 `SecurityEvent`의 필드를 모두 담습니다. `node_run_id`는 지금 기록에 별도 ID가 없으므로 (`run_id`, `node_id`, `attempt`)로 대신합니다. [코드: `src/execution/node-runs.ts:26-38`에 ID 필드 없음]
+- `chain_root_run_id`는 Rust의 `chains` 표(5.3)에서 채웁니다.
+
+### 10.2 남기지 않는 것
+
+- Secret 원문
+- 파일 내용, 도구 인수 원문, 도구 결과 원문 → 크기·해시만
+- 모델의 프롬프트·응답·reasoning
+- 승인자
+- 모델이 적은 이유(`reason`) → 실행 기록의 `approval_request`에만 둡니다. 사용자 자료가 섞일 수 있습니다
+
+### 10.3 저장 자리
+
+- **먼저 파일, 뒤에 SQLite입니다.**
+  - KAN-21 전: 앱 데이터 폴더 `security/<taskId>/events.jsonl`. Rust만 덧붙여 씁니다.
+  - KAN-21 뒤: 같은 필드의 `security_events` 테이블. 기획("Security Audit Event는 SQLite에 저장")의 최종 모양입니다. [기획]
+- 실행 기록(`desktop-tasks/`)과 작업 폴더에서 떨어진 자리에 둡니다(8.4).
+- 고르지 않은 것: KAN-21을 기다림(감사 기록이 그 일정에 묶임), 실행 기록 `execution.json` 안에 둠(Runtime이 쓰는 파일이고 기획은 실행 기록과 분리).
+- 보존 기간과 회전은 설정값으로 두고 정하지 않습니다(기획 06과 같음).
+- 감사 기록을 화면에 넘기는 조회는 이 문서 범위 밖입니다.
+
+## 11. 구현 순서
+
+- "누구 영역인지"만 적습니다. 담당은 정하지 않습니다.
+- 영역은 기획의 팀 역할을 따릅니다.
+  - 코어: Tauri/Rust Core, Tool Gateway, Policy/Security, Secret, Security Audit, Platform Adapter
+  - AI: Provider Adapter, Tool Calling, Structured Output
+  - 프런트: 화면
+  - 총괄 쪽: Runtime 실행 엔진, Runtime Contract, Integration
+- 분량은 모두 추정입니다.
+
+### 11.1 작업
+
+| # | 작업 | 영역 | 앞 작업 | 분량 [추정] | 검증 (실제 모델 호출 없음) |
+| --- | --- | --- | --- | --- | --- |
+| S1 | Tool 계약과 등록 항목(3.2·3.3). `text_stats`를 계약으로 옮기고, 미등록 이름을 Gateway로 보내는 자리를 둠 | AI + 코어(공동 설계) | 없음 | 1~2일 | 형식 테스트, `effect: "none"` import 검사, 기존 도구 루프 테스트 |
+| S2 | 정책 엔진(4장). Rust 순수 함수, 이유 코드, 계층, 문맥 보정 두 개 | 코어 | S1 | 2~3일 | 실험 2와 같은 전체 조합 테스트(Rust), 불변식 5개 |
+| S3 | Runtime → 호스트 요청(3.4). `host_request`·`host_response`, `ready.capabilities` | 총괄 쪽 + 코어 | KAN-19 | 1~2일 | 가짜 호스트로 JSONL 왕복, 모의 sidecar |
+| S4 | Gateway와 파일 도구(8장). 작업 폴더, 쓰기, 크기 한도. **Windows의 검사와 열기 사이 틈 확인** | 코어 | S1, S2, S3 | 3~4일 | 임시 폴더 테스트(링크·옆 폴더·`..`·절대 경로·reparse point), macOS 실행, Windows CI |
+| S5 | 앱 경로의 도구 루프(D8 해제). 한 차례 전체 판정 후 실행, 루프 끝은 출력 계약, 준비 검사는 Gateway가 있을 때만 풂 | AI + 총괄 쪽 | S1, S3, S4, KAN-16 | 3~4일 | 가짜 transport 도구 세션(실험 3 방식), 기존 앱 경로 테스트 |
+| S6 | 도구 승인 대기(6.2). `tool.wait`, 대기 중 제한 시간 멈춤, 자리 반납, 거부 `DENIED_BY_USER` | 총괄 쪽 + 코어 | S5, S7, KAN-64(R1) | 2~3일 | 가짜 호스트로 ASK → 승인·거부, 대기 중 다른 갈래 진행, 대기 시간이 제한에 들어가지 않음 |
+| S6b | 앱이 꺼진 뒤 잇기(6.3). 대기 기록으로 끝내기, `task.approve`의 `scopes`, 1회 허가 맞추기 | 총괄 쪽 + 코어 | S6, KAN-52 | 1~2일 | 고정 응답으로 같은 호출 → 바로 실행, 다른 호출 → 다시 판정 |
+| S7 | Rust 허가 저장소(5장). 1회·실행 동안·Workflow 허가, `chains` 표, `from` 때 지우기, 기다리는 요청 요약 | 코어 | S2 | 2~3일 | Rust 단위 테스트(만들기·찾기·소모·지우기, HIGH는 1회만, 표에 없는 실행) |
+| S8 | Secret(7장). OS 보안 저장소(트레이트 + 모의 구현), 키 하나에 항목 하나, 환경 변수 허용 목록, 배포본에서 `.env` 인자 빼기, `AGENT_SECRET_NAMES`, 가리기 확장 | 코어 + AI | 없음 | 2~3일 | Rust: 모의 저장소, 자식 환경 변수 목록. Runtime: 가리기(escape 포함). macOS·Windows 실기 1회씩 |
+| S8b | `secret.resolve`로 바꾸기(7.2) | AI + 코어 | S3, S8 | 1일 | 가짜 호스트로 키 받기, 환경 변수에 키가 없음 |
+| S9 | 외부 전송 검사(9장). `send` 한 자리, 목적지 허용 목록, 등록 키 값, 개인키·토큰 모양 검출, `fetch` 사용처 테스트 | AI | S8 | 2~3일 | 가짜 transport로 허용·거부, 검출 목록의 양성·음성 예시(가짜 값), 기존 Provider 테스트 |
+| S10 | 감사 기록(10장). Rust JSONL 쓰기, 필드, 남기지 않는 것 테스트, 외부 전송 차단 기록 | 코어 | S4(도구), S9(외부 전송) | 1~2일 | Rust 단위 테스트, Secret·내용 미포함 검사 |
+| S11 | 화면의 도구 승인 대기와 외부 전송 차단 표시 | 프런트 | S6, S9 | 프런트가 판단 | 화면 테스트(고정 응답) |
+
+- 순서:
+  - 바로 시작할 수 있는 것: S1, S8
+  - S1 뒤 S2, S2 뒤 S7
+  - S8 뒤 S9(KAN-19와 무관)
+  - KAN-19 뒤 S3, 그 뒤 S4 → S5 → S6 → S6b, 그리고 S8b
+  - S10은 S9 뒤에 외부 전송 부분, S4 뒤에 도구 부분
+- 계약 변경은 모두 더하기만입니다.
+  - `execution.json`: `approval_request.kind: "tool"`과 도구 필드, `approvals[]`의 도구 필드, 시도 오류 코드 `SECURITY_BLOCKED`·`DENIED_BY_USER`, `diagnostic.phase`의 `tool_policy`·`outbound`
+  - sidecar: `host_request`·`host_response`, `ready.capabilities`, 메서드 4개
+  - `task.approve`: `scopes`
+  - 새 상태 값은 없습니다. 실행 중 승인 설계의 `waiting_approval`을 같이 씁니다.
+
+### 11.2 다음 범위 (앞 조건 있음)
+
+| 항목 | 앞 조건 |
+| --- | --- |
+| Shell 도구 | OS 샌드박스나 격리된 실행 환경. 경로 검사만으로는 막을 수 없고, 명령 한 줄로 작업 폴더 제한·외부 전송 검사·Secret 보호를 모두 넘을 수 있습니다 |
+| Browser 도구 | 내부망 접근 차단, 쿠키·세션 격리 설계 |
+| 외부 API·검색 도구 | 9장의 검사를 Gateway 동작(`network.send`)으로 넓히는 설계 |
+| OS 샌드박스 | 독립 설치본·코드 서명 단계 |
+| 4단계 데이터 분류 | 분류 기준과 오탐 처리 |
+| 사용자 폴더, 패턴 허가 | 범위 수정 화면 |
+
+- 등록하지 않은 동작은 DENY이므로, 위 항목은 등록하기 전까지 열리지 않습니다.
+
+### 11.3 팀원 작업과 닿는 곳
+
+| 작업 | 닿는 곳 |
+| --- | --- |
+| KAN-15 Context Builder (#51) | 도구 결과가 문맥에 들어갈 때의 크기 한도와 가리기(7.3). S5에서 같이 봅니다 |
+| KAN-16 Structured Output (#52) | 도구 루프의 끝을 출력 계약으로 검증(S5) |
+| KAN-17 Provider 계약 (#53) | 도구 호출 자리, 보내기 전 검사 자리(S9), 키를 `secret_ref`로 받는 자리(S8·S8b). Anthropic 직접 연결의 목적지를 허용 목록에 더합니다 |
+| KAN-18 Gemini (#54) | 한 차례 여러 호출의 판정(4.3) |
+| KAN-19 상주 sidecar (#55) | S3·S6·S8b의 전제. 모르는 메시지 종류 처리, 호스트가 `host_request`를 받는 자리, `tool.wait` 동안 프로세스 제한 시간 멈춤, 환경 변수 허용 목록 |
+| KAN-20 이벤트 전달 (#56) | `Attention` + `reason: "approval"`은 단계 승인과 같습니다. 새 이벤트 종류는 없습니다 |
+| KAN-21 Rust SQLite (#57) | `security_events`·`grants`·`chains` 테이블(S7·S10). 저장 계약 초안에 자리를 두면 좋습니다 |
+| KAN-52 중단된 실행 찾기 (#101) | 앱이 꺼진 뒤의 도구 승인 대기 기록을 중단된 실행과 구분합니다(6.3) |
+| KAN-53 이어하기 표시 (#102) | 앱이 꺼진 뒤 승인으로 만든 실행도 `resume.kind: "approval"` |
+| KAN-54 자동 재시도 (#103) | API 재시도는 모델 호출만 다시 보내고 도구 실행은 다시 하지 않는다는 것을 S5 테스트로 고정합니다 |
+| KAN-64 R1 (#121) | `approval_request`·`approvals[]`·`task.approve`에 `kind`·`scopes` 자리를 미리 두면 S6이 더하기만으로 됩니다 |
+
+## 12. 기획(GitBook)과 다른 점
+
+| 항목 | 기획 | 이 설계 | 이유 |
+| --- | --- | --- | --- |
+| Secret 보관 | Tauri Stronghold | OS 보안 저장소 | Stronghold 플러그인이 폐지 예정입니다(7.1). 파일을 여는 비밀번호가 따로 필요해, 묻지 않으려면 결국 OS 저장소를 씁니다 |
+| Credential 사용 시점 | 요청할 때 Rust에서 받아 일시 사용 | 지금은 Runtime을 띄울 때 환경 변수, 상주 sidecar 뒤 `secret.resolve`로 바꿈 | 한 번 실행 경로에는 Runtime → Rust 통로가 없습니다 |
+| Workspace Sandbox(MVP) | Workspace 안 쓰기가 기본, OS별 Sandbox 집행 | 앱 수준 경로 제한. OS 샌드박스는 아직 없음 | 독립 설치본 전에 Node 프로세스를 OS 샌드박스에 넣는 비용이 큽니다 [추정]. Runtime이 직접 파일·네트워크를 만지지 않는 것은 테스트와 리뷰로 지킵니다 |
+| Shell·Browser | Scope Model에 있음 | 다음 범위, 앞 조건 있음(11.2) | OS 격리와 내부망 방어 없이 열면 다른 경계가 모두 무력해집니다 |
+| Network 데이터 분류(MVP) | PUBLIC·INTERNAL·SENSITIVE·SECRET | 등록된 키 값과 개인키·잘 알려진 토큰 모양만 SECRET로 막음 | 일반 민감 정보의 자동 분류는 오탐이 잦고, 사용자 자료를 공급자에 보내는 것이 앱의 목적입니다 |
+| Risk-based Approval(MVP) | 시스템이 위험을 감지해 승인 요청 | 도구 동작의 등록 위험도와 결정적 문맥 보정 두 개 | 위험 판단은 결정적 규칙이어야 합니다(기획 원칙). 단계 지시문으로 짐작하지 않습니다 |
+| Security Audit Log의 승인자 | `approval_result` | 결정·시각·범위만 | 총괄 결정 2026-12-18(실행 중 승인 설계와 같음) |
+
+- 도구 승인 대기는 기획과 같습니다(같은 실행이 기다렸다가 계속). 앱이 꺼진 경우의 잇기만 더했습니다(6.3).
+
+## 13. 정해진 것과 이유
+
+| # | 정한 것 | 이유 | 고르지 않은 것 |
+| --- | --- | --- | --- |
+| Q1 | **도구의 판정과 실행은 Rust Tool Gateway가 합니다.** 앱에서 도구는 상주 sidecar(KAN-19) 뒤에 열립니다 | 기획과 같고, 판정과 실행 사이에 틈이 없습니다(3.1) | Runtime(TS)에 먼저, 판정만 Rust |
+| Q2 | **명시적으로 등록된 `effect: "none"` 도구만 Runtime이 직접 실행합니다.** 미등록 이름은 Gateway로 보내 DENY와 감사 기록 대상으로 둡니다. D8은 그대로입니다 | 순수 계산은 Gateway의 대상("로컬에 영향")이 아닙니다. 금지된 시도는 기록에 남아야 합니다(3.2) | 모두 Gateway로 |
+| Q3 | **금지된 도구 요청은 단계를 실패로 끝냅니다** | 기획("DENY → 즉시 차단")과 같고, 금지된 시도가 결과에 묻히지 않습니다(4.3) | 모델에 알리고 계속 |
+| Q4 | **중간 위험은 처음엔 매번 묻고, 자동 허용은 사용자가 켭니다.** 파일 도구에 문맥 보정 규칙 두 개를 둡니다 | 처음 도구가 열릴 때는 묻는 쪽이 안전합니다. 보정 규칙이 없으면 첫 범위에서 보정이 비어 있습니다(4.4) | 처음부터 자동 허용 |
+| Q5 | **"이번 실행 동안"은 실행 사슬입니다. 모든 허가의 기준은 Rust가 가지고, `approvals[]`는 이력·표시용입니다**(총괄 결정) | 승인을 받는 쪽과 판정하는 쪽이 모두 Rust입니다. Runtime이 보낸 허가를 믿으면 경계가 Runtime으로 옵니다(5.2) | 기록 하나 단위, Runtime이 허가를 알려 주고 서명은 나중 |
+| Q6 | **도구 승인은 상주 sidecar에서 같은 실행이 기다렸다가 계속합니다.** 대기 동안 실행 제한 시간을 세지 않습니다. 앱이 꺼진 경우에만 단계를 다시 실행하고 1회 허가로 잇습니다(총괄 결정) | 도구가 KAN-19 뒤에만 열리므로 다시 실행 방식을 먼저 만들 이유가 없고, 그 방식은 같은 호출을 다시 낸다는 보장이 없습니다(6.2·6.3) | 대화 상태 저장(실험 3), 다시 실행을 기본으로, KAN-19까지 도구 승인을 미룸 |
+| Q7 | **API 키는 OS 보안 저장소에 둡니다.** 키 하나에 항목 하나, 트레이트와 모의 구현, 개발은 `.env`, 배포본은 `.env` 인자 없음(총괄 결정) | Stronghold가 폐지 예정이고 따로 비밀번호가 필요합니다(7.1) | Stronghold, `.env` 유지 |
+| Q8 | **도구 작업 폴더는 계획별 폴더가 기본이고, 사용자 폴더는 나중에 범위를 넓힐 때 더합니다** | 화면 흐름 없이 검증할 수 있고 피해 범위가 작습니다(8.1) | 처음부터 사용자 폴더 |
+| Q9 | **보안 기록은 파일 먼저, 뒤에 SQLite(KAN-21)** | 감사 기록이 KAN-21 일정에 묶이지 않습니다(10.3) | KAN-21 기다림, 실행 기록 안 |
+| Q10 | **외부로 보내기 전에 공급자 주소 허용 목록, 등록된 키 값, 개인키·잘 알려진 토큰 모양을 검사합니다.** 4단계 분류는 나중입니다(총괄 결정) | 첨부 자료에 든 다른 서비스의 키는 등록된 값 검사로 잡히지 않습니다. 접두어가 분명한 모양만 쓰면 오탐이 적습니다(9.3) | 주소·등록 키 값만, 4단계 분류까지 |
+
+함께 정해진 것:
+
+- **키를 넘기는 시점:** 지금은 Runtime을 띄울 때 환경 변수(허용 목록으로 좁힘), 상주 sidecar 뒤에는 `secret.resolve`로 바꿉니다(7.2).
+- **OS 샌드박스와 Shell·Browser 도구:** 첫 범위에서 뺍니다. Shell·Browser는 앞 조건이 있는 다음 범위입니다(11.2, 총괄 결정).
+- **위험 판단:** 도구 동작의 등록 위험도와 결정적 문맥 보정으로 합니다. 단계 지시문으로 짐작하지 않습니다(4.4).
+
+## 14. 실행 중 승인 설계와 맞춰 볼 곳
+
+이 문서의 결정으로 [실행 중 승인 설계](approval-design.md)(PR #119)와 다른 줄이 생겼습니다. 그 문서는 따로 진행 중이라 이 작업에서 고치지 않았습니다.
+
+- 8장 "도구 승인과 같이 쓰는 것"의 "끝내고 새 실행으로 잇는 방식": 도구 승인은 같은 실행이 기다리는 것이 기본이고, 끝내고 잇는 것은 앱이 꺼진 경우만입니다(6.2·6.3).
+- 8장 "따로 설계할 것"의 "도구 루프 상태를 시도 기록에 저장해 이어 가거나": 고르지 않았습니다(6.5).
+- 4.2 `approvals[]`: 도구 허가의 기준은 Rust 저장소이고 `approvals[]`는 이력·표시용입니다(5.2). 단계 승인의 `approvals[]` 쓰임은 바뀌지 않습니다.
+- 7장 "승인 범위"의 "Workflow 단위 허용은 도구 승인·정책 작업에서 정합니다": 5장에서 정했습니다.
+
+## 15. 확인하지 못한 것
+
+- Rust 쪽은 코드로만 읽었습니다(cargo 미실행).
+  - 자식 프로세스 환경 변수 허용 목록이 Node 실행에 충분한지
+  - Windows에서 쓰기 경로의 검사와 열기 사이 틈(8.2). S4에서 확인합니다
+- OS 보안 저장소 crate의 선택과 macOS·Windows 동작, 서명하지 않은 개발 빌드의 키체인 허용 창
+- 앱이 꺼진 뒤 잇는 경우에 모델이 같은 도구 호출을 다시 낼 확률(Live 필요)
+- 암호화된 reasoning을 나중에 다시 보내도 공급자가 받아 주는지
+- KAN-19가 모르는 메시지 종류(`host_request`)를 어떻게 다룰지와, 실행·프로세스 제한 시간을 대기 동안 멈출 자리
+- 9.3 가운데 Google·Anthropic·OpenAI 키 모양(공개 문서로 확인하지 않음)과 검출의 실제 오탐률
+- Node 프로세스를 OS 샌드박스에 넣는 방법과 비용
+- 실험 1은 macOS만, 실험 3은 OpenAI 모양만 돌렸습니다.
+- 11장의 분량은 추정입니다.
