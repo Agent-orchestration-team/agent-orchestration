@@ -19,7 +19,8 @@ export type Graph = { name: string; nodes: GraphNode[]; edges: GraphEdge[] };
 export type Step = { node_id: string; attempt: number; outputs: Record<string, string>; issues: string[]; verdict: null | string };
 type Summary = { taskId: string; title: string; time: string; status: string; mode: "live" | "demo" | "unknown" };
 export type Workflow = Summary & { kind: "workflow"; request?: string; goal?: string | null; graph?: Graph | null; markdown?: string | null };
-// Resume fields keep the execution.json names (contract 3.10); hasPartial is the list row's flag for `partial`.
+// Resume fields keep the execution.json names (contract 3.10). Every run row carries two flags, present only
+// when true: resumed (the record has resumed_from) and hasPartial (it has partial); the rest is in get_run.
 export type Attempt = { sequence: number; cause: string; status: string; step_index?: number };
 export type NodeRun = {
   node_id: string; status: string; blocked_by?: string[]; skip_reason?: string;
@@ -28,7 +29,7 @@ export type NodeRun = {
 export type Resume = { kind: string; recovered_interrupted?: boolean; from?: string[]; excluded?: string[] };
 export type Run = Summary & {
   kind: "run"; runId: string; hasWorkflow: boolean; files: FileName[]; steps?: Step[]; output?: Record<string, string>; graph?: Graph | null; error?: string | null;
-  hasPartial?: boolean; resumed_from?: string; resume?: Resume; partial?: { excluded: string[] }; node_runs?: NodeRun[];
+  resumed?: boolean; hasPartial?: boolean; resumed_from?: string; resume?: Resume; partial?: { excluded: string[] }; node_runs?: NodeRun[];
 };
 export type Artifact = Summary & { kind: "artifact"; runId: string; name: FileName; markdown?: string };
 export type Item = Workflow | Run | Artifact;
@@ -68,7 +69,7 @@ const strings = (v: unknown) => Array.isArray(v) && v.every(string);
 const index = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
 // Older query builds and records without resume fields still decode (KAN-60).
 function resumeFields(v: Record<string, unknown>) {
-  return optional(v.hasPartial, b => typeof b === "boolean") && optional(v.resumed_from, string)
+  return optional(v.resumed, b => typeof b === "boolean") && optional(v.hasPartial, b => typeof b === "boolean") && optional(v.resumed_from, string)
     && optional(v.resume, r => object(r) && string(r.kind) && optional(r.recovered_interrupted, b => typeof b === "boolean")
       && optional(r.from, strings) && optional(r.excluded, strings))
     && optional(v.partial, p => object(p) && strings(p.excluded))

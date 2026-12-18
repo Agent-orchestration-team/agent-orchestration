@@ -296,7 +296,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
   - 취소가 단계 사이에서 일어나면, 이벤트는 다음 단계에 `Cancelled`를 보내지만 기록은 그 단계를 `skipped`로 둡니다. 시작하지 않았기 때문이며, 이벤트 규칙을 바꾸지 않으려고 그대로 뒀습니다(KAN-40에서도 같음).
 - 준비 검사에서 막혔거나 `checkOnly`로 검사만 한 기록에는 새 필드가 없습니다.
 - 옛 기록(새 필드 없음)은 Runtime이 읽을 때 `steps`·`status`·`diagnostic`에서 `node_runs`를 만들어 냅니다(`nodeRunsOf`). 파일은 다시 쓰지 않습니다.
-- Rust `workspace_query`는 모르는 필드를 무시하므로 지금처럼 읽습니다(`apps/desktop/src-tauri/src/workspace/mod.rs`의 `Run`·`Step` 구조체). KAN-60부터 실행 하나 조회(`get_run`)가 `resumed_from`·`resume`·`partial`·`node_runs[]`(`node_id`·`status`·`blocked_by`·`skip_reason`·`reused_from`·`attempts[]`의 `sequence`·`cause`·`status`·`step_index`)를 이 이름 그대로 넘기고, 목록 줄은 `resumed_from`과 `hasPartial`(`partial` 유무)을 넘깁니다. 없거나 형식이 어긋난 필드는 없는 것으로 읽습니다.
+- Rust `workspace_query`는 모르는 필드를 무시하므로 지금처럼 읽습니다(`apps/desktop/src-tauri/src/workspace/mod.rs`의 `Run`·`Step` 구조체). KAN-60부터 실행 하나 조회(`get_run`)가 `resumed_from`·`resume`·`partial`·`node_runs[]`(`node_id`·`status`·`blocked_by`·`skip_reason`·`reused_from`·`attempts[]`의 `sequence`·`cause`·`status`·`step_index`)를 이 이름 그대로 넘깁니다. 실행 줄(목록 포함)에는 참일 때만 `resumed: true`(`resumed_from` 있음)와 `hasPartial: true`(`partial` 있음)가 붙고, 원래 실행 ID는 `get_run`에만 있습니다. 없거나 이 표의 형식에 어긋난 필드(`attempts` 없음, `sequence` 0, 파서 깊이 한도를 넘는 중첩 등)는 그 필드만 없는 것으로 읽고, `node_runs`는 한 항목이라도 어긋나면 통째로 뺍니다.
 - 이어한 실행(KAN-45부터. 앱에서는 KAN-46부터 `task.resume`, [3.11](#311-taskresume--taskresumeplan-kan-46)):
   - 원래 기록을 고치지 않고 새 실행 기록을 만듭니다. `resumed_from`은 원래 실행 ID, `reused_steps`는 재사용한 완료 시도 수입니다(뜻 그대로).
   - 저장된 결과는 노드 ID로 찾아 재사용합니다(그 노드의 n번째 호출에 n번째 완료 결과). 그래서 완료 순서가 계획 순서와 다른 병렬 기록도 이어집니다. 재사용한 결과도 새 기록의 `steps`에 들어가고, 재사용 시도(`cause: reused`)의 `step_index`와 이어집니다.

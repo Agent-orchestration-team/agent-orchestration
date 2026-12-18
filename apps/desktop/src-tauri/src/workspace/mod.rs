@@ -168,7 +168,8 @@ struct Run {
     error: Option<String>,
     snapshot: Option<Snapshot>,
     // Resume fields (contract 3.10, KAN-45~49) are passed on under the record's names.
-    // A missing or malformed one reads as absent, so it never makes the whole run unreadable.
+    // A missing field, or one that does not match contract 3.10 (as checked again by the
+    // screen's decode), reads as absent: it never makes the whole run unreadable.
     #[serde(default, deserialize_with = "lenient")]
     resumed_from: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
@@ -183,7 +184,10 @@ where
     D: serde::Deserializer<'de>,
     T: serde::de::DeserializeOwned,
 {
-    Ok(serde_json::from_value(Value::deserialize(d)?).ok())
+    // Captured as raw text first, so even a value nested past the parser's depth limit
+    // only drops this field, as an unknown field would be skipped.
+    let raw = <Box<serde_json::value::RawValue>>::deserialize(d)?;
+    Ok(serde_json::from_str(raw.get()).ok())
 }
 #[derive(Deserialize, Serialize)]
 struct Resume {
@@ -210,7 +214,6 @@ struct NodeRun {
     skip_reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reused_from: Option<ReusedFrom>,
-    #[serde(default)]
     attempts: Vec<Attempt>,
 }
 #[derive(Deserialize, Serialize)]
@@ -220,7 +223,7 @@ struct ReusedFrom {
 }
 #[derive(Deserialize, Serialize)]
 struct Attempt {
-    sequence: u32,
+    sequence: std::num::NonZeroU32,
     cause: String,
     status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -489,9 +492,12 @@ fn visit_run(
         let mut row = base.clone();
         row["kind"] = json!("run");
         row["files"] = json!(artifacts);
-        row["hasPartial"] = json!(run.partial.is_some());
-        if let Some(from) = &run.resumed_from {
-            row["resumed_from"] = json!(from);
+        // List flags are written only when true, so rows of runs without them keep their old size.
+        if run.resumed_from.is_some() {
+            row["resumed"] = json!(true);
+        }
+        if run.partial.is_some() {
+            row["hasPartial"] = json!(true);
         }
         if matches!(q, Query::GetRun { .. }) {
             row["steps"] = json!(run.steps);
@@ -499,6 +505,7 @@ fn visit_run(
             row["output"] = json!(run.output);
             row["error"] = json!(run.error);
             for (key, value) in [
+                ("resumed_from", json!(run.resumed_from)),
                 ("resume", json!(run.resume)),
                 ("partial", json!(run.partial)),
                 ("node_runs", json!(run.node_runs)),

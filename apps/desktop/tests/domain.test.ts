@@ -9,7 +9,8 @@ import { defaultPositions, stepLabel } from "../src/components/Graph";
 import { nodeStatuses } from "../src/features/Run";
 import { planInputs } from "../src/features/Workflow";
 import fixture from "../src/platform/browserDemo.fixture.json";
-import type { Graph } from "../src/domain/workspace";
+import type { Graph, Query, Run } from "../src/domain/workspace";
+import replies from "./fixtures/workspace-resume.json";
 
 const taskId = "11111111-aaaa-4aaa-8aaa-111111111111";
 const runId = "33333333-aaaa-4aaa-8aaa-333333333333";
@@ -137,9 +138,9 @@ describe("workspace query", () => {
     const detail = { ...run, steps: [], graph: null, output: {}, error: null };
     expect(decode(page(detail), q).items).toHaveLength(1);
     expect(decode(page(run), { action: "list_runs" }).items).toHaveLength(1);
-    expect(decode(page({ ...run, hasPartial: true, resumed_from: taskId }), { action: "list_runs" }).items).toHaveLength(1);
+    expect(decode(page({ ...run, resumed: true, hasPartial: true }), { action: "list_runs" }).items).toHaveLength(1);
     const resumed = {
-      ...detail, hasPartial: true, resumed_from: taskId, resume: { kind: "partial", excluded: ["draft"] }, partial: { excluded: ["draft"] },
+      ...detail, resumed: true, hasPartial: true, resumed_from: taskId, resume: { kind: "partial", excluded: ["draft"] }, partial: { excluded: ["draft"] },
       node_runs: [
         { node_id: "draft", status: "skipped", skip_reason: "excluded", attempts: [] },
         { node_id: "merge", status: "blocked", blocked_by: ["draft"], attempts: [] },
@@ -151,12 +152,25 @@ describe("workspace query", () => {
     expect(decode(page({ ...detail, resume: { kind: "resume", recovered_interrupted: true } }), q).items).toHaveLength(1);
     expect(decode(page({ ...detail, resume: { kind: "from_step", from: ["review"] } }), q).items).toHaveLength(1);
     const review = resumed.node_runs[2];
-    for (const bad of [{ hasPartial: "yes" }, { resumed_from: null }, { resume: { kind: 1 } }, { resume: { kind: "resume", from: "review" } },
+    for (const bad of [{ hasPartial: "yes" }, { resumed: 1 }, { resumed_from: null }, { resume: { kind: 1 } }, { resume: { kind: "resume", from: "review" } },
       { partial: { excluded: "draft" } }, { node_runs: {} }, { node_runs: [{ node_id: "draft", status: "skipped" }] },
       { node_runs: [{ ...review, blocked_by: "draft" }] }, { node_runs: [{ ...review, reused_from: { run_id: taskId, step_index: -1 } }] },
       { node_runs: [{ ...review, attempts: [{ sequence: 0, cause: "initial", status: "failed" }] }] },
       { node_runs: [{ ...review, attempts: [{ sequence: 1, cause: "initial", status: "completed", step_index: "0" }] }] }])
       expect(() => decode(page({ ...detail, ...bad }), q), JSON.stringify(bad)).toThrow();
+  });
+  it("decodes the Rust reader's own replies, including the malformed records it reads leniently", () => {
+    // Written by src-tauri/tests/workspace_ipc.rs from records with sequence 0, a missing attempts list
+    // and node_runs nested past the parser limit; every reply must decode, never INVALID_RESPONSE.
+    const cases = replies as { name: string; query: Query; reply: unknown }[];
+    expect(cases.map(c => c.name)).toEqual(["list", "resumed", "sequence 0", "no attempts", "deep nesting", "old record"]);
+    for (const { name, query, reply } of cases) {
+      const { items } = decode(reply, query);
+      const row = items[0] as Run;
+      if (name === "list") expect(items.map(i => [(i as Run).resumed, (i as Run).hasPartial])).toEqual([...Array(4).fill([true, true]), [undefined, undefined]]);
+      else expect(row.node_runs !== undefined, name).toBe(name === "resumed");
+      if (name !== "list" && name !== "old record") expect([row.resumed_from, row.partial], name).toEqual([replies[5].query.runId, { excluded: ["draft"] }]);
+    }
   });
   it("compares mode and node type only as strings, and shows unreadable times as unknown", () => {
     expect(() => decode(page({ ...plan, mode: ["demo"] }), { action: "list_workflows" })).toThrow();
