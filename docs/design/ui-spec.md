@@ -345,7 +345,7 @@
 - 상태 값은 새로 만들지 않는다. 재사용됨은 완료의 한 갈래, 뺀 단계는 건너뜀의 한 갈래, 중단됨은 기록 상태 `running`의 한 경우다.
 - 새 색을 만들지 않는다(P5). 모양은 지금 있는 `.status.*`, `.pill`(`styles.css:1083-1093`), `.notice.small`(`styles.css:1224-1227`), `.subtle`(`styles.css:1079-1082`)만 쓴다. 문구는 늘 함께 보인다(P3).
 - 표시마다 붙은 `(D번호)`는 총괄이 2026-12-18에 확정한 결정이다([8장](#8-결정된-것) D6~D11).
-- 지금 화면은 아래 기록 필드를 받지 않는다(10장 C8). 이벤트 쪽 표시는 KAN-25(#62)의 실행 중 상태 틀 위에 얹는다.
+- 지금 화면은 아래 기록 필드를 받지 않는다(10장 C8). KAN-60(#115) 뒤에도 Runs 목록 줄은 참일 때만 붙는 `resumed`(기록에 `resumed_from`이 있음)·`hasPartial`(기록에 `partial`이 있음)과 `files`만 받고, `resumed_from`·`resume`·`partial`·`node_runs`는 실행 하나를 열 때(`get_run`)만 받는다. 목록 줄의 표시는 이 값만으로 정한다. 이벤트 쪽 표시는 KAN-25(#62)의 실행 중 상태 틀 위에 얹는다.
 
 #### 5.5.1 재사용됨 (D6 확정)
 
@@ -404,7 +404,7 @@
 | 결과 화면 제목(`h2`, `features/Run.tsx:177`) 아래 | `.notice.small` 「단계 n개를 빼고 만든 결과입니다: ‘○○’, ‘○○’. 빠진 갈래의 내용은 결과에 들어 있지 않습니다.」 이름은 `partial.excluded` 순서 | `.notice.small` 「이 실행은 단계 n개를 뺀 채 진행했고, 결과를 만들기 전에 끝났습니다: ‘○○’, ‘○○’.」 |
 | 결과 지표(`.result-metrics`, `features/Run.tsx:178-191`) | 「완료 단계 n/m」 다음에 「뺀 단계 k」(같은 `span`·`b` 모양) | 같음 |
 | 결과 문서 eyebrow(`features/Run.tsx:92`) | 실제로 고른 파일의 이름과 라벨 끝에 「 · 부분 결과」. 예: `answer.md · 최종 답변 · 부분 결과`, `needs_review` 기록이면 `draft.md · 미완료 초안 · 부분 결과` | 지금처럼(`RUN OUTPUT`), 덧붙이지 않는다 |
-| Runs 목록 상태 칸(`features/Library.tsx:200-202`) | 배지 오른쪽에 `.pill` 「부분 결과」 | 붙이지 않는다 |
+| Runs 목록 상태 칸(`features/Library.tsx:200-202`) | 배지 오른쪽에 `.pill` 「부분 결과」. 목록 줄은 `partial`을 받지 않으므로 (가)는 `hasPartial: true`, (나)는 `files`가 비어 있지 않음으로 판단한다(KAN-60) | 붙이지 않는다 |
 | 실행 흐름 eyebrow | 5.5.6의 붙임 문구를 따른다 | 같음 |
 
 - 「완료 단계 n/m」의 m은 지금처럼 작업 단계 전부다. 뺀 단계와 그 때문에 실행하지 않은 단계는 완료에 들지 않는다.
@@ -432,7 +432,7 @@
 
 #### 5.5.6 이어한 실행 (D11 확정)
 
-조건: 기록에 `resumed_from`이 있음. 종류는 `resume.kind`(계약 3.10).
+조건: 기록에 `resumed_from`이 있음. 종류는 `resume.kind`(계약 3.10). Runs 목록 줄은 `resumed: true`로만 판단하고 종류와 원래 Run 번호는 쓰지 않는다(KAN-60).
 
 | 기록 | 붙임 문구 | 요약 줄 |
 | --- | --- | --- |
@@ -450,7 +450,7 @@
 | 실행 흐름 eyebrow(`features/Run.tsx:248`) | `WORKFLOW RUN · DEMO · 이어한 실행 · 읽기 전용 기록` |
 | 결과 화면 상태 줄 아래 | `.subtle` 요약 줄 |
 | 결과 화면 맨 아래 줄(`features/Run.tsx:233-235`) | 「Run 9f8e7d6c · 계획 … · Run ab12cd34에서 이어함 · 변경되지 않는 실행 기록」 |
-| Runs 목록 작은 줄(`features/Library.tsx:196-198`) | 「Demo · Run 9f8e7d6c · Run ab12cd34에서 이어함」(종류와 상관없이 한 문구) |
+| Runs 목록 작은 줄(`features/Library.tsx:196-198`) | 「Demo · Run 9f8e7d6c · 이어한 실행」(종류와 상관없이 한 문구, 원래 Run 번호 없음, 2026-12-18 총괄 결정). 근거 값은 목록 줄의 `resumed: true`(KAN-60) |
 
 - Run 번호를 원래 실행으로 가는 링크로 할지는 UX라 정하지 않는다(11장).
 - 원래 실행 화면에는 「이어한 실행이 있음」을 보이지 않는다. 원래 기록에는 이어한 실행을 가리키는 필드가 없다(계약 3.10은 새 기록의 `resumed_from`만 둔다).
@@ -514,7 +514,7 @@
 | D8 | 중단됨 | 「중단됨」 ⏸, `.status.paused` | 지금 있는 클래스이고, 회전 아이콘을 없애 끝난 실행이 도는 것처럼 보이지 않게 한다. 취소(⊘)와 모양을 나눈다 | `.status.cancelled` ⊘ 「중단됨」 · 지금 「실행 중으로 기록됨」 유지 + 안내 문구 | 5.5.5 |
 | D9 | 뺀 단계와 그 때문에 실행하지 않은 단계 | 「건너뜀」 배지 + 카드 원인 한 줄(D2와 같은 틀) | 실행하지 않았다는 점은 같고 원인만 다르다. 배지 종류를 늘리지 않는다 | 뺀 단계만 따로 「제외됨」 배지 | 5.1, 5.5.2 |
 | D10 | 일부 입력으로 실행한 단계 | 배지는 그대로 + `.pill` 「일부 입력」 + Inspector 안내 상자와 포트 줄 「빠짐」 | 상태(완료)와 입력 사실을 나눠 보인다. 재사용됨과 함께 붙을 수 있다 | 배지 「완료 · 일부 입력」 · Inspector에만 | 5.5.3 |
-| D11 | 이어한 실행 | eyebrow 끝 붙임 문구 + 결과 화면 요약 줄 + 목록 작은 줄 「Run …에서 이어함」 | 새 실행 기록이 원래 실행과 이어져 있음을 글로 보인다. 지금 있는 자리만 쓴다 | 목록에 `.pill` 「이어함」 · 결과 화면에만 | 5.5.6 |
+| D11 | 이어한 실행 | eyebrow 끝 붙임 문구 + 결과 화면 요약 줄 + 목록 작은 줄 「이어한 실행」(원래 Run 번호 없음). 목록 문구는 2026-12-18에 총괄이 다시 정함: 목록 조회는 원래 실행 번호를 넘기지 않는다(KAN-60) | 새 실행 기록이 원래 실행과 이어져 있음을 글로 보인다. 지금 있는 자리만 쓴다 | 목록에 `.pill` 「이어함」 · 결과 화면에만 · 목록에도 원래 실행 번호를 보임 | 5.5.6 |
 
 ---
 
@@ -542,7 +542,7 @@
 | C5 | 확대 버튼 `title`에 「Option 클릭: 전체 화면」이 OS 구분 없이 적혀 있다(Windows에는 Option 키가 없다) | `components/WindowControls.tsx:40` |
 | C6 | 실행 중 모든 연결이 움직인다(`animated: running`). 상태가 오면 실행 중 단계로 가는 연결만 움직이는 것이 이 명세 기준(5.2) | `components/Graph.tsx:184` |
 | C7 | 단계 상태 계산이 이벤트 값과 다른 이름(`needs_revision`·`needs_review`)을 쓴다. KAN-25에서 5.1의 값으로 맞춘다 | `features/Run.tsx:26-38`, `components/ui.tsx:4-34` |
-| C8 | 화면이 이어하기 기록 필드를 받지 않는다. Rust `workspace_query`의 `Run`은 `id`·`status`·`updated_at`·`steps`·`output`·`error`·`snapshot`만 읽고, 화면 `Run` 형식에도 `resumed_from`·`resume`·`partial`·`node_runs[]`(`status`·`blocked_by`·`skip_reason`·`reused_from`·`attempts[].cause`)가 없다. 그래서 실행 기록 화면은 실패·막힘·뺀 단계를 모두 「미실행」으로 보인다. 5.5의 기록 쪽 표시 전에 필요하다(계약 3.10도 「Rust 쪽 작업 필요」로 적음). KAN-60(#114)에서 다룬다 | `apps/desktop/src-tauri/src/workspace/mod.rs:162-170`, `domain/workspace.ts:22`, `features/Run.tsx:33` |
+| C8 | 화면이 이어하기 기록 필드를 받지 않는다. Rust `workspace_query`의 `Run`은 `id`·`status`·`updated_at`·`steps`·`output`·`error`·`snapshot`만 읽고, 화면 `Run` 형식에도 `resumed_from`·`resume`·`partial`·`node_runs[]`(`status`·`blocked_by`·`skip_reason`·`reused_from`·`attempts[].cause`)가 없다. 그래서 실행 기록 화면은 실패·막힘·뺀 단계를 모두 「미실행」으로 보인다. 5.5의 기록 쪽 표시 전에 필요하다(계약 3.10도 「Rust 쪽 작업 필요」로 적음). KAN-60(#114)에서 다룬다. 그 작업에서 목록 줄(`list_runs`)과 `get_run`이 받는 값이 다르다: 목록 줄은 `resumed`·`hasPartial`만, 나머지는 `get_run`만(5.5 머리) | `apps/desktop/src-tauri/src/workspace/mod.rs:162-170`, `domain/workspace.ts:22`, `features/Run.tsx:33` |
 | C9 | 일부 입력으로 실행한 단계를 가리키는 기록 필드가 없다. Runtime은 이 사실을 단계 프롬프트(`missing_inputs`)에만 넣는다. 화면은 계획 연결과 `node_runs`로 다시 판단해야 해서(5.5.3) Runtime 규칙과 어긋날 수 있다 | `packages/agent-runtime/src/execution/step.ts:83-84`, `packages/agent-runtime/src/execution/partial.ts:36` |
 | C10 | 기록 상태 `running`이 「실행 중으로 기록됨」 + 회전 아이콘이라, 앱이 꺼져 끝나지 못한 기록도 도는 것처럼 보인다(5.5.5) | `components/ui.tsx:9,26,41,49` |
 
