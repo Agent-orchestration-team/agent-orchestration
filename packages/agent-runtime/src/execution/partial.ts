@@ -11,7 +11,7 @@ export type PartialGraph = {
 };
 export interface MissingInput { port: string; source_node: string; reason: 'excluded' | 'blocked' }
 export interface ExclusionPlan {
-  /** Blocked work steps → the excluded steps behind them, in plan order. */
+  /** Blocked work steps → the excluded steps behind them. Both in plan order (the nodes array), whatever the request order. */
   blocked: Map<string, string[]>;
   /** Work steps that run with some inputs missing → those inputs. */
   partial: Map<string, MissingInput[]>;
@@ -39,7 +39,7 @@ export function exclusionPlan(workflow: PartialGraph, exclude: readonly string[]
     }
     const by = new Set<string>();
     for (const e of missing) for (const x of excluded.has(e.source_node) ? [e.source_node] : blocked.get(e.source_node)!) by.add(x);
-    blocked.set(n.id, exclude.filter(x => by.has(x)));
+    blocked.set(n.id, work.filter(x => by.has(x.id)).map(x => x.id));
   }
   const review = work.find(n => n.task?.kind === 'final_review');
   return { blocked, partial, reviewBlocked: !review || excluded.has(review.id) || blocked.has(review.id) };

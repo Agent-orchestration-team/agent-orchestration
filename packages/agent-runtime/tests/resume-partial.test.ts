@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { executeDraft, type ExecutionRecord, type StepCall } from '../src/execution/run.js';
 import { resumeExecution, resumePlan, ResumeError, ResumeExcludeError } from '../src/execution/resume.js';
+import { reviseExecution } from '../src/execution/revise.js';
 import { exclusionPlan } from '../src/execution/partial.js';
 import { DEMO_REQUEST, sampleDraft } from '../src/generator/demo.js';
 import { validateDraft } from '../src/generator/validate.js';
@@ -266,4 +267,114 @@ test('무작위 DAG: 고를 수 있는(canExclude ok) 실패를 빼면 끝까지
     checked++;
   }
   assert.ok(checked >= 20, `${checked}`);
+});
+
+// Review of PR #100 (2026-12-18). Fixed responses; `log` collects the node of every live call.
+type Rule = (p: any, nth: number) => string | 'abort' | null;
+async function call(saved: unknown, rule: Rule, ctrl = new AbortController(), log: string[] = []) {
+  const seen = new Map<string, number>();
+  const events: string[] = [];
+  const record = await executeDraft(saved, INPUTS, async prompt => {
+    const p = JSON.parse(prompt), nth = (seen.get(p.node.id) ?? 0) + 1;
+    seen.set(p.node.id, nth); log.push(p.node.id);
+    const r = rule(p, nth);
+    if (r === 'abort') { ctrl.abort(); throw new Error('aborted'); }
+    return r ?? answer(p, '원래');
+  }, ctrl.signal, { concurrency: 1, retryDelayMs: 0, maxRevisions: 2 }, { onStep: e => events.push(`${e.stepId}:${e.status}${e.reason ? `:${e.reason}` : ''}`) });
+  return { record, events };
+}
+async function resumeWith(old: ExecutionRecord, options: { exclude?: string[]; from?: string[] }, rule: Rule = () => null, ctrl = new AbortController()) {
+  const seen = new Map<string, number>(), live: string[] = [], prompts: any[] = [], events: string[] = [];
+  const record = await resumeExecution(structuredClone(old), async prompt => {
+    const p = JSON.parse(prompt), nth = (seen.get(p.node.id) ?? 0) + 1;
+    seen.set(p.node.id, nth); live.push(p.node.id); prompts.push(p);
+    const r = rule(p, nth);
+    if (r === 'abort') { ctrl.abort(); throw new Error('aborted'); }
+    return r ?? answer(p, '계속');
+  }, ctrl.signal, { onStep: e => events.push(`${e.stepId}:${e.status}${e.reason ? `:${e.reason}` : ''}${e.reused ? ':reused' : ''}`) }, options);
+  return { record, live, prompts, events };
+}
+const reviewAsks = (p: any) => p.task.kind === 'final_review' ? answer(p, '원래', 'needs_revision') : null;
+
+test('리뷰 1: 자동 수정 중 실패한 작성 단계를 빼면 최종 검토는 옛 결과를 쓰지 않고 빠진 입력을 알고 새로 돈다 (첫·두 번째 수정)', async () => {
+  // a→b, (a,b)→review(partial input). b is the only writer; the review always asks for a revision.
+  const saved = plan({ a: [], b: ['a'], review: ['a', 'b'] }, ['review']);
+  for (const failAt of [2, 3]) {
+    const { record: old } = await call(saved, (p, nth) => p.node.id === 'b' && nth === failAt ? 'not json' : reviewAsks(p));
+    assert.equal(old.status, 'failed', `${failAt}`);
+    assert.deepEqual(old.steps.map(s => s.node_id), failAt === 2 ? ['a', 'b', 'review'] : ['a', 'b', 'review', 'b', 'review']);
+    assert.equal(run(old, 'b').status, 'failed');
+    // Preview and run agree: the review runs again; canExclude ok and the run does not throw.
+    assert.deepEqual((await resumePlan(structuredClone(old))).canExclude, [{ node: 'b', ok: true }]);
+    assert.deepEqual(await resumePlan(structuredClone(old), { exclude: ['b'] }), { reuse: ['a'], rerun: ['review'], blocked: [], canExclude: [] });
+    const { record, live, prompts } = await resumeWith(old, { exclude: ['b'] });
+    assert.deepEqual(live, ['review'], `${failAt}`);
+    assert.deepEqual(prompts[0].missing_inputs, [{ port: 'in_b', source_node: 'b', reason: 'excluded' }]);
+    assert.equal(prompts[0].inputs.in_b, undefined);
+    assert.equal(record.status, 'completed');
+    assert.equal(record.output.report, 'review 계속');
+    assert.deepEqual(run(record, 'a').attempts.map(a => `${a.sequence}:${a.cause}`), ['1:reused']);
+    assert.deepEqual(run(record, 'review').attempts.map(a => `${a.sequence}:${a.cause}`), [`${failAt}:initial`]);
+  }
+});
+
+test('리뷰 2: 부분 기록도 이어하기·이 단계부터 다시·사용자 수정에 쓸 수 있고, 뺀 단계는 계속 빠진다', async () => {
+  // a,b→m(partial input)→review. b fails; the partial run leaves it out and m runs without it.
+  const saved = plan({ a: [], b: [], m: ['a', 'b'], review: ['m'] }, ['m']);
+  const old = await original(saved, ['b']);
+  const keep = (r: ExecutionRecord) => { assert.deepEqual(r.partial, { excluded: ['b'] }); assert.deepEqual([run(r, 'b').status, run(r, 'b').skip_reason], ['skipped', 'excluded']); };
+  // The partial run fails at the review, then is resumed: a and m are reused, b stays out, only the review runs.
+  const failed = (await resumeWith(old, { exclude: ['b'] }, p => p.node.id === 'review' ? 'not json' : null)).record;
+  assert.equal(failed.status, 'failed'); keep(failed);
+  // The failed step is the review itself: it can never be left out.
+  assert.deepEqual(await resumePlan(structuredClone(failed)), { reuse: ['a', 'm'], rerun: ['review'], blocked: [], canExclude: [{ node: 'review', ok: false, reason: 'final_review_blocked' }] });
+  const again = await resumeWith(failed, {});
+  assert.equal(again.record.status, 'completed'); keep(again.record);
+  assert.deepEqual(again.live, ['review']);
+  assert.deepEqual(again.record.resume, { kind: 'resume' });
+  assert.deepEqual(again.events, ['b:Skipped:excluded', 'a:Completed:reused', 'm:Completed:reused', 'review:Running', 'review:Completed']);
+  // Cancelled at the review: the left-out step gets no second Skipped (cancelled); resuming it works the same way.
+  const ctrl = new AbortController();
+  const cancelled = await resumeWith(old, { exclude: ['b'] }, p => p.node.id === 'review' ? 'abort' : null, ctrl);
+  assert.equal(cancelled.record.status, 'cancelled'); keep(cancelled.record);
+  assert.equal(cancelled.events.filter(e => e.startsWith('b:')).join(), 'b:Skipped:excluded');
+  assert.deepEqual((await resumeWith(cancelled.record, {})).live, ['review']);
+  // Completed: from m reruns m and the review without b; from b brings b back (it and what follows run again).
+  const done = again.record;
+  const fromM = await resumeWith(done, { from: ['m'] });
+  assert.deepEqual(fromM.live, ['m', 'review']); keep(fromM.record);
+  assert.deepEqual(fromM.prompts[0].missing_inputs, [{ port: 'in_b', source_node: 'b', reason: 'excluded' }]);
+  assert.deepEqual(await resumePlan(structuredClone(done), { from: ['m'] }), { reuse: ['a'], rerun: ['m', 'review'], blocked: [], canExclude: [] });
+  const fromB = await resumeWith(done, { from: ['b'] });
+  assert.deepEqual(fromB.live, ['b', 'm', 'review']);
+  assert.equal(fromB.record.partial, undefined);
+  assert.equal(fromB.prompts[1].missing_inputs, undefined);
+  // needs_review: the user's revision reads it (no ReviewEditError).
+  const review = (await resumeWith(old, { exclude: ['b'] }, p => p.task.kind === 'final_review' ? answer(p, '계속', 'needs_revision') : null)).record;
+  assert.equal(review.status, 'needs_review'); keep(review);
+  const revised = await reviseExecution(structuredClone(review), '더 짧게', async prompt => answer(JSON.parse(prompt), '사용자'), sig());
+  assert.equal(revised.status, 'completed');
+  assert.equal(revised.revised_from, review.id);
+});
+
+test('리뷰 4: 막힘 원인과 첫 이벤트는 요청 순서가 아니라 계획 순서', async () => {
+  // Plan order m, b, c, a, review; a and b fail; the review reads m and c and accepts partial input.
+  const saved = plan({ m: ['a', 'b'], b: [], c: [], a: [], review: ['m', 'c'] }, ['review']);
+  const old = await original(saved, ['a', 'b']);
+  const { record, events } = await continueWithout(old, ['a', 'b']);
+  assert.deepEqual(run(record, 'm').blocked_by, ['b', 'a']);
+  assert.deepEqual(events.slice(0, 3), ['m:Skipped:upstream_failed', 'b:Skipped:excluded', 'a:Skipped:excluded']);
+  assert.deepEqual(record.partial, { excluded: ['b', 'a'] });
+  assert.deepEqual(record.resume, { kind: 'partial', excluded: ['b', 'a'] });
+});
+
+test('리뷰 5: node_runs가 없는 옛 형식 실패 기록도 diagnostic.node_id로 실패 단계를 찾는다', async () => {
+  const saved = plan({ a: [], b: [], review: ['a', 'b'] }, ['review']);
+  const old = await original(saved, ['b']);
+  const legacy: any = structuredClone(old);
+  delete legacy.node_runs; delete legacy.record_version;
+  assert.equal(legacy.diagnostic.node_id, 'b');
+  assert.deepEqual((await resumePlan(structuredClone(legacy))).canExclude, [{ node: 'b', ok: true }]);
+  const { record, live } = await continueWithout(legacy, ['b']);
+  assert.equal(record.status, 'completed'); assert.deepEqual(live, ['review']);
 });

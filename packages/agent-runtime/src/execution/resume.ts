@@ -9,6 +9,10 @@ const checkpointSchema = z.object({
   steps: z.array(stepSchema).max(200),
   // Only what resuming reads: attempt numbers and where completed attempts sit in steps (KAN-45). Other fields are not checked here.
   node_runs: z.array(z.object({ node_id: z.string(), status: z.string().optional(), attempts: z.array(z.object({ sequence: z.number().int().positive(), step_index: z.number().int().min(0).optional() })) })).optional(),
+  // Steps a partial run left out (KAN-49): resuming it keeps them out. An older record without node_runs names its
+  // stopped step only in diagnostic.node_id.
+  partial: z.object({ excluded: z.array(z.string()).max(200) }).optional(),
+  diagnostic: z.object({ node_id: z.string().nullable() }).optional().catch(undefined),
 });
 /** `from` names a node that is not a work step of the run's plan (KAN-47). */
 export class ResumeFromError extends Error {
@@ -50,12 +54,14 @@ function workDeps(generation: unknown): Map<string, string[]> | null {
  * Saved steps must read as a completion order: each node's completed attempts are numbered 1, 2, … in order, and a step
  * comes after at least one completed step of every work step it reads. Any other order was edited or is damaged.
  */
-function consistent(steps: SavedStep[], deps: Map<string, string[]> | null): boolean {
+function consistent(steps: SavedStep[], deps: Map<string, string[]> | null, missing: ReadonlySet<string> = new Set()): boolean {
   const count = new Map<string, number>();
   for (const s of steps) {
     const n = (count.get(s.node_id) ?? 0) + 1;
     if (s.attempt !== n) return false;
-    if (deps && (!deps.has(s.node_id) || deps.get(s.node_id)!.some(d => !count.has(d)))) return false;
+    // A step a partial run left out, or one it blocked, never completes: a step reading it ran without it (KAN-49).
+    if (missing.has(s.node_id)) return false;
+    if (deps && (!deps.has(s.node_id) || deps.get(s.node_id)!.some(d => !count.has(d) && !missing.has(d)))) return false;
     count.set(s.node_id, n);
   }
   return true;
@@ -74,30 +80,42 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
   const parsed = checkpointSchema.safeParse(value);
   if (!parsed.success) throw new ResumeError();
   const old = structuredClone(parsed.data), snapshot = old.snapshot;
-  const deps = workDeps(snapshot.generation);
-  if (!consistent(old.steps, deps)) throw new ResumeError();
+  const deps = workDeps(snapshot.generation), graph = graphOf(snapshot.generation);
+  // A partial record (KAN-49) keeps its left-out steps out when it is resumed, revised or rerun from a step.
+  const inherited = old.partial?.excluded ?? [];
+  if (inherited.length && (!deps || !graph || inherited.some(id => !deps.has(id)))) throw new ResumeError();
+  const missing = inherited.length ? new Set([...inherited, ...exclusionPlan(graph!, inherited).blocked.keys()]) : new Set<string>();
+  if (!consistent(old.steps, deps, missing)) throw new ResumeError();
   // A finished run has nothing to resume: only "from this step" (KAN-47) runs it again.
   const from = options.from ? [...new Set(options.from)] : undefined;
   if (!from && !options.exclude && (old.status === 'completed' || old.status === 'needs_review')) throw new ResumeError();
   if (from && (!deps || !from.length || from.some(id => !deps.has(id)))) throw new ResumeFromError();
   // Continue with what was obtained (KAN-49): only failed work steps of a failed run, never with from.
   const exclude = options.exclude ? [...new Set(options.exclude)] : undefined;
-  const failedSteps = (old.node_runs ?? nodeRunsOf({ status: old.status, steps: old.steps, snapshot: old.snapshot })).filter(r => r.status === 'failed').map(r => r.node_id);
+  // The original attempts per node (an older record without node_runs: rebuilt from steps and diagnostic).
+  const priorRuns = old.node_runs ?? nodeRunsOf({ status: old.status, steps: old.steps, snapshot: old.snapshot, diagnostic: old.diagnostic });
+  const failedSteps = priorRuns.filter(r => r.status === 'failed').map(r => r.node_id);
+  // from on a partial record: a left-out step that is run again (named, or after a named step) is back in the run.
+  const rerun = from && deps ? descendants(from, deps) : new Set<string>();
+  const carried = inherited.filter(id => !rerun.has(id));
   if (exclude) {
     if (from) throw new ResumeExcludeError('with_from');
     if (old.status !== 'failed') throw new ResumeExcludeError('not_failed_run');
     if (!deps || !exclude.length || exclude.some(id => !failedSteps.includes(id))) throw new ResumeExcludeError('not_failed_step');
-    if (exclusionPlan(graphOf(snapshot.generation)!, exclude).reviewBlocked) throw new ResumeExcludeError('final_review_blocked');
+    if (exclusionPlan(graph!, [...carried, ...exclude]).reviewBlocked) throw new ResumeExcludeError('final_review_blocked');
   }
-  // Nodes to run again: the chosen ones and every work step after them. Their saved results are not used. A node kept
+  // Every step left out in the new run, in plan order: those carried from a partial record and those named now.
+  const excludedAll = graph ? graph.nodes.map(n => n.id).filter(id => carried.includes(id) || exclude?.includes(id)) : [];
+  const excludedNow = excludedAll.filter(id => exclude?.includes(id));
+  // Nodes not reused: from's nodes and every work step after them, and everything after a step left out now (KAN-49):
+  // a result made while it was there (a review before a failed revision) is made again without it. A node kept
   // reuses its last result (decision 2026-12-17): if a review had it revised, the user saw the revised text, and that
   // text is what stays. Its first call gets it; a further call (the new review asks again) is a real model call.
-  const rerun = from && deps ? descendants(from, deps) : new Set<string>();
+  const fresh = new Set([...rerun, ...(excludedNow.length && deps ? descendants(excludedNow, deps) : [])]);
+  const lastOnly = !!from || excludedNow.length > 0;
   const lastIndex = new Map(old.steps.map((step, index) => [step.node_id, index] as const));
-  // An excluded step's earlier results (before it failed in a revision) are not used either.
-  const kept = old.steps.map((step, index) => ({ step, index })).filter(({ step, index }) => !rerun.has(step.node_id) && !exclude?.includes(step.node_id) && (!from || lastIndex.get(step.node_id) === index));
-  // The original attempts per node: the sequence of the attempt behind each saved step, and the highest sequence used.
-  const priorRuns = old.node_runs ?? nodeRunsOf({ status: old.status, steps: old.steps, snapshot: old.snapshot });
+  const kept = old.steps.map((step, index) => ({ step, index })).filter(({ step, index }) => !fresh.has(step.node_id) && (!lastOnly || lastIndex.get(step.node_id) === index));
+  // The sequence of the attempt behind each saved step, and the highest sequence used.
   const seqAt = new Map<number, number>(), lastSeq = new Map<string, number>();
   for (const r of priorRuns) {
     lastSeq.set(r.node_id, Math.max(0, ...r.attempts.map(a => a.sequence)));
@@ -109,7 +127,7 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
     for (const item of kept) byNode.set(item.step.node_id, [...(byNode.get(item.step.node_id) ?? []), item]);
     return byNode;
   };
-  const run = { maxRevisions: snapshot.max_revisions, ...(options.concurrency !== undefined ? { concurrency: options.concurrency } : {}), ...(exclude ? { exclude } : {}) };
+  const run = { maxRevisions: snapshot.max_revisions, ...(options.concurrency !== undefined ? { concurrency: options.concurrency } : {}), ...(excludedAll.length ? { exclude: excludedAll } : {}) };
   function replay(live: StepCall | null) {
     const byNode = queues();
     let used = 0, exhausted = false;
@@ -131,7 +149,7 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
   // Marks reused attempts and continues attempt numbers from the original record (on each checkpoint copy and the result).
   const annotate = (record: ExecutionRecord) => {
     record.resumed_from = old.id;
-    record.resume = { ...(from ? { kind: 'from_step' as const, from } : exclude ? { kind: 'partial' as const, excluded: exclude } : { kind: 'resume' as const }), ...(old.status === 'running' ? { recovered_interrupted: true as const } : {}) };
+    record.resume = { ...(from ? { kind: 'from_step' as const, from } : excludedNow.length ? { kind: 'partial' as const, excluded: excludedNow } : { kind: 'resume' as const }), ...(old.status === 'running' ? { recovered_interrupted: true as const } : {}) };
     let reused = 0;
     const byNode = queues();
     for (const r of record.node_runs ?? []) {
@@ -157,7 +175,7 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
   if (!signal.aborted
     // Every saved result kept for reuse must be asked for and accepted (a rejected one is missing from the probe's steps).
     && (probe.used() !== kept.length || checked.steps.length !== kept.length || (!probe.exhausted() && checked.status !== 'completed' && checked.status !== 'needs_review'))) throw new ResumeError();
-  return { snapshot, run, replay, annotate, checked, failedSteps, status: old.status };
+  return { snapshot, run, replay, annotate, checked, failedSteps, status: old.status, excludedAll };
 }
 /** The plan graph of a snapshot, or null when it cannot be read. */
 function graphOf(generation: unknown): PartialGraph | null {
@@ -167,17 +185,17 @@ function graphOf(generation: unknown): PartialGraph | null {
 
 /** What resuming would do, without a model call (KAN-46 `task.resumePlan`). Throws ResumeError when the record cannot resume. */
 export async function resumePlan(value: unknown, options: Pick<ResumeOptions, 'from' | 'exclude'> = {}, signal: AbortSignal = new AbortController().signal): Promise<{ reuse: string[]; rerun: string[]; blocked: string[]; canExclude: CanExclude[] }> {
-  const { checked, snapshot, failedSteps, status } = await prepare(value, signal, options);
+  const { checked, snapshot, failedSteps, status, excludedAll } = await prepare(value, signal, options);
   // The probe replays every saved result: a node it completed is reused as is. Excluded steps (KAN-49) do not run, and
   // the steps they block stay blocked; every other work step (not started, failed, or stopped mid-revision) makes a model call.
   const runs = checked.node_runs ?? [];
   const done = (s: string) => s === 'completed' || s === 'attention';
-  const graph = graphOf(snapshot.generation)!, exclude = options.exclude ?? [];
-  const left = exclusionPlan(graph, exclude);
-  const out = (id: string) => exclude.includes(id) || left.blocked.has(id);
+  const graph = graphOf(snapshot.generation), exclude = options.exclude ?? [];
+  const left = graph ? exclusionPlan(graph, excludedAll) : { blocked: new Map<string, string[]>() };
+  const out = (id: string) => excludedAll.includes(id) || left.blocked.has(id);
   // Which failed steps the person could leave out (each on top of any already excluded): only for a failed run, not with from.
   const canExclude: CanExclude[] = status !== 'failed' || options.from ? [] : failedSteps.filter(id => !exclude.includes(id)).map(id =>
-    exclusionPlan(graph, [...exclude, id]).reviewBlocked ? { node: id, ok: false, reason: 'final_review_blocked' as const } : { node: id, ok: true });
+    exclusionPlan(graph!, [...excludedAll, id]).reviewBlocked ? { node: id, ok: false, reason: 'final_review_blocked' as const } : { node: id, ok: true });
   return { reuse: runs.filter(r => done(r.status)).map(r => r.node_id), rerun: runs.filter(r => !done(r.status) && !out(r.node_id)).map(r => r.node_id),
     blocked: runs.filter(r => left.blocked.has(r.node_id)).map(r => r.node_id), canExclude };
 }

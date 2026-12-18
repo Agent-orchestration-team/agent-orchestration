@@ -134,14 +134,14 @@ run.resume은 동일 Snapshot과 제한 시간으로 미완료 단계부터 새 
 
 ## 앱 실행 이어하기 task.resume·task.resumePlan (KAN-46 추가)
 
-멈춘 앱 실행(`failed`·`cancelled`, `recoverInterrupted: true`일 때 `running`)을 새 실행으로 이어합니다. 끝난 단계의 결과는 모델 호출 없이 재사용합니다. params는 `taskId`, `runId`, 선택 `recoverInterrupted`(기본 false)입니다. KAN-47부터 선택 `from`(작업 단계 노드 ID 배열)을 주면 그 단계와 후손을 끝났더라도 다시 돌리고(완료한 실행도 받음), 기록에 `resume: {kind: "from_step", from}`이 남습니다. 계획의 작업 단계가 아닌 `from`은 OPERATION_FAILED입니다. KAN-49부터 선택 `exclude`(원래 실행에서 실패한 작업 단계 ID 배열, 실패한 실행만)를 주면 그 단계를 빼고 계속합니다. 일부 입력 허용(`partial_input`) 단계는 빠진 포트를 비운 채 돌고, 아닌 단계는 blocked이며, 기록에 `partial`과 `resume: {kind: "partial", excluded}`, 뺀 단계에 `skip_reason: "excluded"`와 이벤트 `Skipped` + `reason: "excluded"`가 남습니다. `task.resumePlan`은 `canExclude`(실패 단계별 `{node, ok, reason?}`)를 돌려줍니다. `from`과 `exclude`를 함께 주면 INVALID_REQUEST, 뺄 수 없는 노드나 최종 검토가 막히는 경우는 OPERATION_FAILED입니다.
+멈춘 앱 실행(`failed`·`cancelled`, `recoverInterrupted: true`일 때 `running`)을 새 실행으로 이어합니다. 끝난 단계의 결과는 모델 호출 없이 재사용합니다. params는 `taskId`, `runId`, 선택 `recoverInterrupted`(기본 false)입니다. KAN-47부터 선택 `from`(작업 단계 노드 ID 배열)을 주면 그 단계와 후손을 끝났더라도 다시 돌리고(완료한 실행도 받음), 기록에 `resume: {kind: "from_step", from}`이 남습니다. 계획의 작업 단계가 아닌 `from`은 OPERATION_FAILED입니다. KAN-49부터 선택 `exclude`(원래 실행에서 실패한 작업 단계 ID 배열, 실패한 실행만)를 주면 그 단계를 빼고 계속합니다. 일부 입력 허용(`partial_input`) 단계는 빠진 포트를 비운 채 돌고, 아닌 단계는 blocked이며, 기록에 `partial`과 `resume: {kind: "partial", excluded}`, 뺀 단계에 `skip_reason: "excluded"`와 이벤트 `Skipped` + `reason: "excluded"`가 남습니다. `task.resumePlan`은 `canExclude`(실패 단계별 `{node, ok, reason?}`)를 돌려줍니다. 확보된 결과로 계속해 만든 기록은 다시 이어할 때도 뺀 단계를 계속 뺍니다(`from`이 그 단계를 다시 돌리면 예외). `from`과 `exclude`를 함께 주면 INVALID_REQUEST, 뺄 수 없는 노드나 최종 검토가 막히는 경우는 OPERATION_FAILED입니다.
 
 ```json
 {"protocolVersion":1,"requestId":"resume-1","method":"task.resume","params":{"taskId":"실제 UUID","runId":"원래 실행 UUID"}}
 {"protocolVersion":1,"requestId":"plan-1","method":"task.resumePlan","params":{"taskId":"실제 UUID","runId":"원래 실행 UUID"}}
 ```
 
-`task.resume`은 실행 메서드이고 응답은 `task.run`과 같은 필드(새 runId)입니다. 재사용한 단계에는 `Completed` 이벤트 하나에 `reused: true`가 붙습니다. `task.resumePlan`은 조회이며 `{taskId, runId, reuse, rerun, blocked}`를 돌려줍니다. 그 계획 아래에 실행 기록이 없으면 RUN_NOT_FOUND, 이어할 수 없는 상태·기록은 OPERATION_FAILED입니다. 한 번 실행 경로(`desktop-cli`)는 `{"action":"resume","taskId":...,"runId":...}`로 같은 함수를 씁니다. 전체 규격은 `docs/architecture/runtime-sidecar-contract.md` 3.11에 있습니다.
+`task.resume`은 실행 메서드이고 응답은 `task.run`과 같은 필드(새 runId)입니다. 재사용한 단계에는 `Completed` 이벤트 하나에 `reused: true`가 붙습니다. `task.resumePlan`은 조회이며 `{taskId, runId, reuse, rerun, blocked, canExclude}`를 돌려줍니다. 그 계획 아래에 실행 기록이 없으면 RUN_NOT_FOUND, 이어할 수 없는 상태·기록은 OPERATION_FAILED입니다. 한 번 실행 경로(`desktop-cli`)는 `{"action":"resume","taskId":...,"runId":...}`로 같은 함수를 씁니다. 전체 규격은 `docs/architecture/runtime-sidecar-contract.md` 3.11에 있습니다.
 
 ## 이벤트와 응답
 

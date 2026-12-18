@@ -130,13 +130,16 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     for (const [id, status, reason] of deferred.splice(0)) emit(id, status, reason);
     if (record.status === 'cancelled') {
       // As before: each step the cancellation stopped (or, between steps, the next one) is Cancelled; the rest that never ran are Skipped.
-      const targets = stopped.length ? order.filter(id => stopped.includes(id)) : order.filter(id => !done.has(id) && !blockedIds().has(id) && !failedIds().has(id)).slice(0, 1);
+      // A step left out (KAN-49) already had its Skipped (excluded) and is never reported again.
+      const ended = (id: string) => done.has(id) || blockedIds().has(id) || failedIds().has(id) || excludedIds().has(id);
+      const targets = stopped.length ? order.filter(id => stopped.includes(id)) : order.filter(id => !ended(id)).slice(0, 1);
       for (const id of targets) emit(id, 'Cancelled');
-      for (const id of order) if (!done.has(id) && !targets.includes(id) && !blockedIds().has(id) && !failedIds().has(id)) emit(id, 'Skipped', 'cancelled');
+      for (const id of order) if (!ended(id) && !targets.includes(id)) emit(id, 'Skipped', 'cancelled');
     }
     return record;
   }
   function blockedIds() { return new Set(record.node_runs?.filter(r => r.status === 'blocked').map(r => r.node_id)); }
+  function excludedIds() { return new Set(record.node_runs?.filter(r => r.skip_reason === 'excluded').map(r => r.node_id)); }
   function failedIds() { return new Set(record.node_runs?.filter(r => r.status === 'failed').map(r => r.node_id)); }
   function closeAttempt(id: string, status: 'failed' | 'cancelled', error: { code: string; phase: string } | null) {
     const item = open.get(id);
@@ -198,8 +201,9 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     // The running record: ready work steps are queued from the start.
     markQueued();
     await persist();
-    // Left-out steps are Skipped (excluded) and the steps they block are Skipped (upstream_failed, as for a failed step).
-    for (const id of order) {
+    // Left-out steps are Skipped (excluded) and the steps they block are Skipped (upstream_failed, as for a failed step),
+    // in plan order (the nodes array), before any other event.
+    for (const { id } of workflow.nodes) {
       if (exclude.includes(id)) emit(id, 'Skipped', 'excluded');
       else if (left.blocked.has(id)) emit(id, 'Skipped', 'upstream_failed');
     }
