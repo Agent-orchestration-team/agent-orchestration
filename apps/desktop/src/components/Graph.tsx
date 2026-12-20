@@ -1,6 +1,12 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import {
   ReactFlow,
+  BaseEdge,
+  EdgeLabelRenderer,
+  getBezierPath,
+  getSmoothStepPath,
+  type EdgeProps,
+  type Connection,
   Handle,
   Position,
   MarkerType,
@@ -11,14 +17,19 @@ import {
   type NodeChange,
   applyNodeChanges,
   useUpdateNodeInternals,
+  useConnection,
 } from "@xyflow/react";
 import { GripVertical, FileInput, Sparkles, FileOutput, ShieldCheck } from "lucide-react";
 import { Status } from "./ui";
-import type { Graph as Plan, GraphNode } from "../domain/workspace";
+import type { Graph as Plan, GraphNode, GraphEdge } from "../domain/workspace";
+import { connectionProblem, edgeId } from "../domain/graphEdit";
+import { useWorkspace } from "../app/store";
 import type { Positions } from "../app/store";
 
 type PortPlacement = { id: string; position: Position };
 type StepData = {
+  editing?: Plan;
+  replacing?: number;
   node: GraphNode;
   status?: string;
   index: number;
@@ -60,7 +71,7 @@ export function nodeSummary(node: GraphNode) {
   return node.task?.purpose ?? (node.type === "input" ? "업무 요청과 실행 자료" : node.type === "output" ? "검토된 결과물 전달" : "");
 }
 
-function portNames(graph: Plan, node: GraphNode, type: "input" | "output") {
+export function portNames(graph: Plan, node: GraphNode, type: "input" | "output") {
   const declared = (type === "input" ? node.input_ports : node.output_ports)?.map(port => port.name) ?? [];
   const linked = graph.edges
     .filter(edge => (type === "input" ? edge.target_node : edge.source_node) === node.id)
@@ -70,6 +81,7 @@ function portNames(graph: Plan, node: GraphNode, type: "input" | "output") {
 
 function Step({ id, data, selected }: NodeProps<Node<StepData>>) {
   const updateNodeInternals = useUpdateNodeInternals();
+  const start = useConnection(connection => connection.fromHandle);
   const portLayout = [...data.inputs, ...data.outputs].map(port => `${port.id}:${port.position}`).join("|");
   useEffect(() => {
     updateNodeInternals(id);
@@ -80,7 +92,15 @@ function Step({ id, data, selected }: NodeProps<Node<StepData>>) {
     return ports.map(port => {
       const sameSide = [...data.inputs, ...data.outputs].filter(other => other.position === port.position);
       const offset = `${((sameSide.indexOf(port) + 1) / (sameSide.length + 1)) * 100}%`;
-      return <Handle key={`${type}:${port.id}`} id={port.id} type={type} position={port.position} style={{ top: offset }} />;
+      let hint = "";
+      if (start && data.editing && start.type !== type) {
+        const edge = type === "source"
+          ? { source_node: id, source_port: port.id, target_node: start.nodeId, target_port: start.id ?? "input" }
+          : { target_node: id, target_port: port.id, source_node: start.nodeId, source_port: start.id ?? "output" };
+        hint = connectionProblem(data.editing, edge, data.replacing) ? "port-blocked" : "port-ready";
+      }
+      return <Handle key={`${type}:${port.id}`} id={port.id} type={type} isConnectable={!!data.editing} className={hint}
+        position={port.position} style={{ top: offset }} />;
     });
   }
   return (
@@ -92,7 +112,7 @@ function Step({ id, data, selected }: NodeProps<Node<StepData>>) {
       </div>
       <div className="step-body">
         <strong>{data.node.name}</strong>
-        <p>{nodeSummary(data.node)}</p>
+        <p>{nodeSummary(data.node) || (data.editing && <span className="subtle">목적을 입력하세요</span>)}</p>
         {data.status && <Status value={data.status} />}
       </div>
       {handles(data.inputs, "target")}
@@ -102,6 +122,27 @@ function Step({ id, data, selected }: NodeProps<Node<StepData>>) {
 }
 const nodeTypes = { step: Step };
 const noStatuses: Record<string, string> = {};
+
+function InsertEdge(props: EdgeProps<Edge<{ insert: () => void; folded: boolean }>>) {
+  const [path, x, y] = props.data?.folded
+    ? getSmoothStepPath({ ...props, borderRadius: 16, offset: 28 })
+    : getBezierPath(props);
+  return (
+    <>
+      <BaseEdge path={path} markerEnd={props.markerEnd} style={props.style} />
+      <EdgeLabelRenderer>
+        <button className="icon-button nodrag nopan insert-step" aria-label="연결 사이에 작업 단계 추가"
+          style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }} onClick={props.data?.insert}>+</button>
+      </EdgeLabelRenderer>
+    </>
+  );
+}
+const edgeTypes = { insert: InsertEdge };
+
+type Editing = {
+  connect(edge: GraphEdge, replacing?: number): string | undefined;
+  insert(index: number): void;
+};
 
 /** Memoized: a parent re-render (for example typing in an input) does not redraw the canvas. */
 export const Graph = memo(function Graph({
@@ -113,7 +154,9 @@ export const Graph = memo(function Graph({
   onSelect,
   onMove,
   list = false,
+  editor,
 }: {
+  editor?: Editing;
   graph: Plan;
   positions: Positions;
   statuses?: Record<string, string>;
@@ -126,6 +169,7 @@ export const Graph = memo(function Graph({
   // Nodes are rebuilt from props, so keep React Flow's measured sizes here; a node
   // without `measured` counts as uninitialized and cannot be dragged (error 015).
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
+  const [replacing, setReplacing] = useState<number>();
   const nodes = useMemo(() => {
     let work = 0;
     return graph.nodes.map(node => {
@@ -133,7 +177,9 @@ export const Graph = memo(function Graph({
       // Face the connected column. Equal-column branches route along the right side,
       // leaving intermediate cards clear in the folded default layout.
       function ports(type: "input" | "output"): PortPlacement[] {
-        return portNames(graph, node, type).map(port => {
+        const names = portNames(graph, node, type);
+        if (editor && !names.length && type !== node.type) names.push(type);
+        return names.map(port => {
           const neighbours = graph.edges
             .filter(edge =>
               type === "input"
@@ -154,6 +200,8 @@ export const Graph = memo(function Graph({
         measured: sizes[node.id],
         selected: selected === node.id,
         data: {
+          editing: editor ? graph : undefined,
+          replacing,
           node,
           index: node.type === "work_step" ? ++work : 0,
           status: statuses[node.id],
@@ -162,11 +210,11 @@ export const Graph = memo(function Graph({
         },
       };
     });
-  }, [graph, positions, statuses, selected, sizes]);
+  }, [graph, positions, statuses, selected, sizes, editor, replacing]);
   const edges = useMemo<Edge[]>(
     () =>
       graph.edges.map((edge, index) => {
-        const id = `${edge.source_node}:${edge.source_port}>${edge.target_node}:${edge.target_port}:${index}`;
+        const id = edgeId(edge, index);
         const isSelected = selected === `edge:${id}`;
         const color = isSelected ? "#7350a6" : "#aaa39a";
         const sourceSide = nodes.find(node => node.id === edge.source_node)?.data.outputs.find(port => port.id === edge.source_port)?.position;
@@ -179,7 +227,8 @@ export const Graph = memo(function Graph({
           sourceHandle: edge.source_port,
           target: edge.target_node,
           targetHandle: edge.target_port,
-          type: sameSide ? "smoothstep" : "default",
+          type: editor && isSelected ? "insert" : sameSide ? "smoothstep" : "default",
+          data: editor && isSelected ? { insert: () => editor.insert(index), folded: sameSide } : undefined,
           pathOptions: sameSide ? { borderRadius: 16, offset: 28 } : { curvature: 0.25 },
           animated: running,
           selected: isSelected,
@@ -193,7 +242,7 @@ export const Graph = memo(function Graph({
           },
         };
       }),
-    [graph.edges, nodes, selected, running],
+    [graph.edges, nodes, selected, running, editor],
   );
   if (list)
     return (
@@ -208,9 +257,27 @@ export const Graph = memo(function Graph({
             {statuses[node.id] && <Status value={statuses[node.id]} />}
           </button>
         ))}
+        {editor && graph.edges.map((edge, i) => {
+          const id = `edge:${edgeId(edge, i)}`;
+          const name = (id: string) => graph.nodes.find(node => node.id === id)?.name;
+          return (
+            <button key={id} className={`list-step ${selected === id ? "active" : ""}`} onClick={() => onSelect(id)}>
+              {name(edge.source_node)} · {edge.source_port} → {name(edge.target_node)} · {edge.target_port}
+            </button>
+          );
+        })}
       </div>
     );
+  function connect(connection: Connection, replacing?: number) {
+    const problem = editor?.connect({
+      source_node: connection.source, source_port: connection.sourceHandle ?? "output",
+      target_node: connection.target, target_port: connection.targetHandle ?? "input",
+    }, replacing);
+    if (problem) useWorkspace.getState().notify(problem);
+  }
   const change = (changes: NodeChange[]) => {
+    const selection = changes.find(item => item.type === "select" && item.selected);
+    if (editor && selection?.type === "select") onSelect(selection.id);
     const measured = changes.flatMap(item => (item.type === "dimensions" && item.dimensions ? [[item.id, item.dimensions] as const] : []));
     if (measured.length)
       setSizes(current =>
@@ -229,12 +296,22 @@ export const Graph = memo(function Graph({
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}
+      edgeTypes={edgeTypes}
       fitView
       fitViewOptions={{ padding: 0.15, maxZoom: 0.88 }}
       minZoom={0.2}
       maxZoom={1.6}
       nodesDraggable={Boolean(onMove)}
-      nodesConnectable={false}
+      nodesConnectable={!!editor}
+      edgesReconnectable={!!editor}
+      onConnect={editor ? connection => connect(connection) : undefined}
+      onReconnectStart={editor ? (_, old) => setReplacing(edges.findIndex(edge => edge.id === old.id)) : undefined}
+      onReconnectEnd={editor ? () => setReplacing(undefined) : undefined}
+      onReconnect={editor ? (old, connection) => connect(connection, edges.findIndex(edge => edge.id === old.id)) : undefined}
+      onEdgesChange={editor ? changes => {
+        const selection = changes.find(item => item.type === "select" && item.selected);
+        if (selection?.type === "select") onSelect(`edge:${selection.id}`);
+      } : undefined}
       onNodesChange={change}
       onNodeClick={(_event, node) => onSelect(node.id)}
       onPaneClick={() => onSelect(undefined)}

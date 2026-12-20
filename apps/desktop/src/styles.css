@@ -1307,6 +1307,50 @@ code {
 .canvas-toolbar .text-button {
   font-size: 9px;
 }
+.editing .canvas-toolbar,
+.editing .edit-actions {
+  flex-wrap: wrap;
+}
+.editing .edit-actions {
+  margin-right: auto;
+}
+.editing .graph-step:has(.port-ready) {
+  box-shadow: 0 0 0 2px var(--node-ring);
+}
+.editing .react-flow__handle.port-blocked {
+  opacity: 0.45;
+}
+.editing .insert-step {
+  position: absolute;
+  pointer-events: all;
+  background: var(--surface);
+  border: 1px solid #7350a6;
+  color: #7350a6;
+  border-radius: 50%;
+}
+.connection-form,
+.connection-form label {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.connection-form select {
+  min-width: 0;
+  color: inherit;
+  background: var(--surface);
+  font: inherit;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.editing .empty-draft {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  pointer-events: none;
+}
 .graph-container {
   flex: 1;
   min-height: 180px;
