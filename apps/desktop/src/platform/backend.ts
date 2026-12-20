@@ -4,6 +4,7 @@ import type { Query } from "../domain/workspace";
 import type { UserInputRequest } from "../domain/userInputRequest";
 import { isDesktop } from "./desktop";
 import { browserDemo } from "./browserDemo";
+import type { StepProgress } from "../domain/stepProgress";
 
 /**
  * The three Rust commands the desktop app exposes. In a plain browser the same calls
@@ -15,10 +16,10 @@ export const backend = {
       ? invoke("agent_task", { payload: { action: "plan", request, mode } })
       : browserDemo.plan(request, mode);
   },
-  run(taskId: string, inputs: Record<string, string>): Promise<unknown> {
+  run(taskId: string, inputs: Record<string, string>, publish: (value: StepProgress) => void): Promise<unknown> {
     return isDesktop()
       ? invoke("agent_task", { payload: { action: "run", taskId, inputs } })
-      : browserDemo.run(taskId, inputs);
+      : browserDemo.run(taskId, inputs, publish);
   },
   query(request: Query): Promise<unknown> {
     return isDesktop() ? invoke("workspace_query", { request }) : browserDemo.query(request);

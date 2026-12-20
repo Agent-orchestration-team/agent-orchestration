@@ -13,7 +13,8 @@ import {
   useUpdateNodeInternals,
 } from "@xyflow/react";
 import { GripVertical, FileInput, Sparkles, FileOutput, ShieldCheck } from "lucide-react";
-import { Status } from "./ui";
+import { Status, StepBadge } from "./ui";
+import type { ActiveStep } from "../domain/stepProgress";
 import type { Graph as Plan, GraphNode } from "../domain/workspace";
 import type { Positions } from "../app/store";
 
@@ -21,6 +22,7 @@ type PortPlacement = { id: string; position: Position };
 type StepData = {
   node: GraphNode;
   status?: string;
+  step?: ActiveStep;
   index: number;
   inputs: PortPlacement[];
   outputs: PortPlacement[];
@@ -84,7 +86,7 @@ function Step({ id, data, selected }: NodeProps<Node<StepData>>) {
     });
   }
   return (
-    <div className={`graph-step ${data.node.type} ${selected ? "selected" : ""}`}>
+    <div className={`graph-step ${data.node.type} ${selected ? "selected" : ""}`} data-status={data.step?.status}>
       <div className="step-head">
         <Icon size={15} />
         <span>{data.index ? `${review ? "REVIEW" : "WORK STEP"} ${String(data.index).padStart(2, "0")}` : data.node.type.toUpperCase()}</span>
@@ -92,8 +94,8 @@ function Step({ id, data, selected }: NodeProps<Node<StepData>>) {
       </div>
       <div className="step-body">
         <strong>{data.node.name}</strong>
-        <p>{nodeSummary(data.node)}</p>
-        {data.status && <Status value={data.status} />}
+        <p>{data.step?.summary ?? nodeSummary(data.node)}</p>
+        {data.step ? <StepBadge step={data.step} /> : data.status && <Status value={data.status} />}
       </div>
       {handles(data.inputs, "target")}
       {handles(data.outputs, "source")}
@@ -108,7 +110,7 @@ export const Graph = memo(function Graph({
   graph,
   positions,
   statuses = noStatuses,
-  running = false,
+  steps,
   selected,
   onSelect,
   onMove,
@@ -117,7 +119,7 @@ export const Graph = memo(function Graph({
   graph: Plan;
   positions: Positions;
   statuses?: Record<string, string>;
-  running?: boolean;
+  steps?: ActiveStep[];
   selected?: string;
   onSelect(id?: string): void;
   onMove?(positions: Positions): void;
@@ -127,6 +129,12 @@ export const Graph = memo(function Graph({
   // without `measured` counts as uninitialized and cannot be dragged (error 015).
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
   const nodes = useMemo(() => {
+    // Input and Output receive no events and never count toward work-step progress.
+    function displayStep(node: GraphNode): ActiveStep | undefined {
+      if (!steps) return undefined;
+      if (node.type === "work_step") return steps.find(step => step.id === node.id);
+      return { id: node.id, name: node.name, review: false, status: node.type === "input" ? "Completed" : "Pending" };
+    }
     let work = 0;
     return graph.nodes.map(node => {
       const position = positions[node.id] ?? { x: 100, y: 100 };
@@ -157,12 +165,13 @@ export const Graph = memo(function Graph({
           node,
           index: node.type === "work_step" ? ++work : 0,
           status: statuses[node.id],
+          step: displayStep(node),
           inputs: ports("input"),
           outputs: ports("output"),
         },
       };
     });
-  }, [graph, positions, statuses, selected, sizes]);
+  }, [graph, positions, statuses, steps, selected, sizes]);
   const edges = useMemo<Edge[]>(
     () =>
       graph.edges.map((edge, index) => {
@@ -181,7 +190,7 @@ export const Graph = memo(function Graph({
           targetHandle: edge.target_port,
           type: sameSide ? "smoothstep" : "default",
           pathOptions: sameSide ? { borderRadius: 16, offset: 28 } : { curvature: 0.25 },
-          animated: running,
+          animated: steps?.some(step => step.id === edge.target_node && step.status === "Running") ?? false,
           selected: isSelected,
           markerEnd: { type: MarkerType.ArrowClosed, color, width: 22, height: 22, markerUnits: "userSpaceOnUse" },
           style: {
@@ -193,21 +202,24 @@ export const Graph = memo(function Graph({
           },
         };
       }),
-    [graph.edges, nodes, selected, running],
+    [graph.edges, nodes, selected, steps],
   );
   if (list)
     return (
       <div className="step-list">
-        {graph.nodes.map((node, i) => (
-          <button key={node.id} className={`list-step ${selected === node.id ? "active" : ""}`} onClick={() => onSelect(node.id)}>
-            <span className="step-index">{String(i + 1).padStart(2, "0")}</span>
-            <div>
-              <strong>{node.name}</strong>
-              <p>{nodeSummary(node) || stepLabel(graph, node)}</p>
-            </div>
-            {statuses[node.id] && <Status value={statuses[node.id]} />}
-          </button>
-        ))}
+        {graph.nodes.map((node, i) => {
+          const step = nodes[i].data.step;
+          return (
+            <button key={node.id} className={`list-step ${selected === node.id ? "active" : ""}`} onClick={() => onSelect(node.id)}>
+              <span className="step-index">{String(i + 1).padStart(2, "0")}</span>
+              <div>
+                <strong>{node.name}</strong>
+                <p>{step?.summary ?? (nodeSummary(node) || stepLabel(graph, node))}</p>
+              </div>
+              {step ? <StepBadge step={step} /> : statuses[node.id] && <Status value={statuses[node.id]} />}
+            </button>
+          );
+        })}
       </div>
     );
   const change = (changes: NodeChange[]) => {

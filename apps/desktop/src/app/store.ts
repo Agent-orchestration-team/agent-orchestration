@@ -3,6 +3,7 @@ import { bridgeFailure, validatePlan, type GeneratedPlan, type PlanMode } from "
 import { validateRun, type RunResult } from "../domain/run";
 import { composeRequest, type Attachment } from "../domain/attachments";
 import { backend } from "../platform/backend";
+import type { StepProgress } from "../domain/stepProgress";
 import { pushLocation, replaceLocation } from "../platform/navigation";
 import { pathOf, routeOf, type Route } from "./routes";
 
@@ -19,6 +20,7 @@ type Workspace = {
   draft: string;
   attachments: Attachment[];
   job?: Job;
+  progress?: StepProgress;
   notice?: HomeNotice;
   error: string;
   revision: number;
@@ -134,15 +136,20 @@ export const useWorkspace = create<Workspace>((set, get) => ({
     const inputs = Object.fromEntries(Object.entries(entered).filter(([, value]) => value.trim()));
     set(state => ({
       job: { kind: "run", title, taskId, startedAt: Date.now() },
+      progress: undefined,
       runErrors: Object.fromEntries(Object.entries(state.runErrors).filter(([id]) => id !== taskId)),
     }));
+    const job = get().job;
     let result: RunResult;
     try {
-      result = validateRun(await backend.run(taskId, inputs), taskId, mode);
+      result = validateRun(await backend.run(taskId, inputs, progress => {
+        if (get().job === job) set({ progress });
+      }), taskId, mode);
     } catch (reason) {
       result = { kind: "failed", message: bridgeFailure(reason).message };
     }
-    set({ job: undefined });
+    if (get().job !== job) return;
+    set({ job: undefined, progress: undefined });
     get().refresh();
     if (result.runId) {
       const runId = result.runId;

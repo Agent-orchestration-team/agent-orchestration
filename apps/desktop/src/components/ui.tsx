@@ -1,5 +1,32 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { X, Check, Circle, LoaderCircle, AlertTriangle, Ban } from 'lucide-react';
+import { X, Check, Circle, LoaderCircle, AlertTriangle, Ban, Minus, RotateCw } from 'lucide-react';
+import type { ActiveStep } from '../domain/stepProgress';
+
+const stepBadges = {
+  Pending: ['대기', 'pending', Circle],
+  Running: ['실행 중', 'running', LoaderCircle],
+  Completed: ['완료', 'completed', Check],
+  Attention: ['확인 필요', 'waiting_approval', AlertTriangle],
+  Failed: ['실패', 'failed', X],
+  Skipped: ['건너뜀', 'pending', Minus],
+  Cancelled: ['취소됨', 'cancelled', Ban],
+} as const;
+
+export function StepBadge({ step }: { step: ActiveStep }) {
+  const [label, kind, Icon] = stepBadges[step.status];
+  return (
+    <span className="step-badges">
+      <span className={`status ${kind}`}>
+        <Icon aria-hidden="true" size={12} className={kind === 'running' ? 'spin' : ''} />
+        {step.requested ? '검토 완료 · 수정 요청' : step.review && step.revision ? '실행 중 · 재검토' : label}
+      </span>
+      {!step.review && step.revision && (
+        <span className="status running"><RotateCw aria-hidden="true" size={12} />수정 {step.revision}</span>
+      )}
+    </span>
+  );
+}
+
 // Saved record states from agent-runtime, plus step states derived for the graph.
 export const statusLabels: Record<string, string> = {
   draft: '계획 준비',
