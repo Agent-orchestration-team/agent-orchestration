@@ -14,16 +14,16 @@ export type ActiveStep = {
 };
 export type StepProgress = {
   requestId: string;
-  runId: string;
+  runId?: string;
   sequence: number;
   steps: ActiveStep[];
   revisions: number;
   failedName?: string;
 };
 
-export function startProgress(graph: Graph, requestId: string, runId: string): StepProgress {
+export function startProgress(graph: Graph, requestId: string): StepProgress {
   return {
-    requestId, runId, sequence: 0, revisions: 0,
+    requestId, sequence: 0, revisions: 0,
     steps: graph.nodes.filter(node => node.type === "work_step").map(node => ({
       id: node.id, name: node.name, review: node.task?.kind === "final_review", status: "Pending",
     })),
@@ -39,7 +39,9 @@ function skipSummary(reason: unknown, failedName?: string) {
 // Only task.run events. A failed step explains the immediately following group of skips.
 export function advanceProgress(state: StepProgress, message: unknown): StepProgress {
   if (!object(message) || message.protocolVersion !== 1 || message.type !== "event" || message.event !== "step.status"
-    || message.requestId !== state.requestId || message.runId !== state.runId || message.sequence !== state.sequence + 1) return state;
+    || message.requestId !== state.requestId || message.sequence !== state.sequence + 1
+    || typeof message.runId !== "string" || !message.runId.trim()
+    || (state.runId !== undefined && message.runId !== state.runId)) return state;
   const status = eventStates.find(value => value === message.status);
   const step = state.steps.find(item => item.id === message.stepId);
   if (!step || !status) return state;
@@ -57,5 +59,5 @@ export function advanceProgress(state: StepProgress, message: unknown): StepProg
     };
   });
   const failedName = status === "Failed" ? step.name : status === "Skipped" ? state.failedName : undefined;
-  return { ...state, sequence: state.sequence + 1, steps, revisions, failedName };
+  return { ...state, runId: message.runId, sequence: state.sequence + 1, steps, revisions, failedName };
 }

@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { executeDraft, type ExecutionRecord, type StepCall } from '../src/execution/run.js';
 import { resumeExecution, resumePlan, ResumeError, ResumeFromError } from '../src/execution/resume.js';
 import { AgentError } from '../src/types.js';
@@ -220,7 +219,7 @@ test('from 거부: 계획에 없는 노드·작업 단계가 아닌 노드·빈 
 
 // Sidecar: task.resumePlan and task.resume with from, on a completed Demo run of the app.
 const line = (requestId: string, method: string, params: unknown) => JSON.stringify({ protocolVersion: 1, requestId, method, params });
-const screenRun = fileURLToPath(new URL('../../../apps/desktop/src/domain/run.ts', import.meta.url));
+const screenRun = new URL('../../../apps/desktop/src/domain/run.ts', import.meta.url).href;
 const validateRun = async (value: unknown, taskId: string, mode: 'demo' | 'live') => (await import(screenRun)).validateRun(value, taskId, mode);
 
 test('sidecar: 완료된 앱 실행을 from으로 다시 돌린다 (미리보기·이벤트·기록·오류)', async () => {

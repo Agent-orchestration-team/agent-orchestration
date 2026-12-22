@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { executeDraft, type ExecutionRecord, type StepCall } from '../src/execution/run.js';
 import { resumeExecution, resumePlan, ResumeError, ResumeExcludeError } from '../src/execution/resume.js';
 import { reviseExecution } from '../src/execution/revise.js';
@@ -169,7 +168,7 @@ test('exclusionPlan: 막힘은 일부 입력을 허용하는 단계에서 멈추
 
 // Sidecar: the app's Demo plan, changed so that the review also reads the first step and accepts partial input.
 const line = (requestId: string, method: string, params: unknown) => JSON.stringify({ protocolVersion: 1, requestId, method, params });
-const screenRun = fileURLToPath(new URL('../../../apps/desktop/src/domain/run.ts', import.meta.url));
+const screenRun = new URL('../../../apps/desktop/src/domain/run.ts', import.meta.url).href;
 const validateRun = async (value: unknown, taskId: string, mode: 'demo' | 'live') => (await import(screenRun)).validateRun(value, taskId, mode);
 
 test('sidecar: 실패한 앱 실행을 exclude로 계속한다 (미리보기·이벤트·기록·validateRun·오류)', async () => {

@@ -2,7 +2,6 @@ import type { PlanMode } from "../domain/plan";
 import type { FileName, Graph, Query, Step } from "../domain/workspace";
 import type { UserInputRequest } from "../domain/userInputRequest";
 import fixture from "./browserDemo.fixture.json";
-import type { StepProgress } from "../domain/stepProgress";
 import { previewProgress } from "./previewProgress";
 
 // Browser preview only. The fixture is copied from the agent-runtime desktop demo output,
@@ -60,10 +59,10 @@ export const browserDemo = {
       error: null, recordPath: `${root}/${task.taskId}/record.json`,
     };
   },
-  async run(taskId: string, inputs: Record<string, string>, publish: (value: StepProgress) => void) {
-    find(taskId);
+  async run(taskId: string, inputs: Record<string, string>, requestId: string, publish: (message: unknown) => void) {
+    if (!load().some(task => task.taskId === taskId)) return { status: "failed", error: "RUNTIME_ERROR" };
     const runId = crypto.randomUUID();
-    await previewProgress(graph, runId, publish);
+    await previewProgress(graph, requestId, runId, publish);
     const tasks = load();
     const task = tasks.find(item => item.taskId === taskId);
     if (!task) return { status: "failed", error: "RUNTIME_ERROR" };

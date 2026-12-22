@@ -1,6 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
+  Plus,
   Play,
   List,
   Network,
@@ -18,6 +19,8 @@ import { useGraphLayout } from "../app/useGraphLayout";
 import { Graph, stepLabel } from "../components/Graph";
 import { Dialog, Empty, Status, StepBadge, statusLabel } from "../components/ui";
 import type { StepProgress } from "../domain/stepProgress";
+import { canRemoveStep, portNames } from "../domain/graphEdit";
+import { useGraphEditor } from "../app/useGraphEditor";
 import MarkdownContent from "../components/markdown/MarkdownContent";
 import { attachmentTypes, readTextFiles } from "../domain/attachments";
 import { inputProblem, inputLimit, type InputField } from "../domain/run";
@@ -34,7 +37,7 @@ export function planInputs(graph: Plan | null | undefined): InputField[] {
 
 function ProgressBar({ progress }: { progress: StepProgress }) {
   const { steps, revisions } = progress;
-  const done = steps.filter(step => step.status === "Completed").length;
+  const done = steps.filter(step => step.status === "Completed" && !step.requested).length;
   const running = steps.filter(step => step.status === "Running").map(step => ` · ‘${step.name}’ 실행 중`).join("");
   const revision = revisions ? ` · 자동 수정 ${revisions}/2` : "";
   return (
@@ -75,8 +78,17 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
   const [retry, setRetry] = useState(0);
   const { page, error } = useQuery({ action: "get_workflow", taskId }, s.revision + retry);
   const workflow = page?.items.find(item => item.kind === "workflow");
-  const graph = workflow?.kind === "workflow" ? workflow.graph : undefined;
-  const layout = useGraphLayout(taskId, graph);
+  const original = workflow?.kind === "workflow" ? workflow.graph : undefined;
+  const layout = useGraphLayout(taskId, original);
+  const editor = useGraphEditor(original, layout.positions);
+  const running = s.job?.kind === "run" && s.job.taskId === taskId;
+  const editProblem = running ? "실행 중에는 편집할 수 없습니다."
+    : workflow?.status !== "draft" ? `${statusLabel(workflow?.status ?? "")} 상태의 계획은 편집할 수 없습니다.`
+    : !original ? "그래프가 없는 계획은 편집할 수 없습니다." : undefined;
+  const draft = editor.editing && !editProblem ? editor.draft : undefined;
+  const graph = draft?.graph ?? original;
+  const selected = draft ? draft.selected : s.selected;
+  const select = draft ? editor.select : s.select;
   // useGraphLayout returns a new move function each render; pass the memoized Graph a stable one
   // that always calls the latest, so typing in an input does not redraw the canvas.
   const latestMove = useRef(layout.move);
@@ -110,12 +122,11 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
     );
   const runs = page.items.filter((item): item is Run => item.kind === "run");
   const session = s.plans;
-  const fields = session?.inputs ?? planInputs(graph);
+  const fields = session?.inputs ?? planInputs(original);
   const blockers = session?.blockers ?? [];
   const values = s.inputs ?? {};
   const mode = workflow.mode;
   const runnable = workflow.status === "draft" && !!graph && mode !== "unknown";
-  const running = s.job?.kind === "run" && s.job.taskId === taskId;
   const busyElsewhere = !!s.job && !running;
   const problem = !runnable
     ? workflow.status !== "draft"
@@ -124,8 +135,9 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
         ? "계획의 실행 모드 기록(session.json)을 읽지 못했습니다."
         : "저장된 Workflow 그래프가 없습니다."
     : inputProblem(fields, blockers, values);
-  const selectedNode = graph?.nodes.find(node => node.id === s.selected);
-  const selectedEdge = s.selected?.startsWith("edge:") ? s.selected.slice(5) : undefined;
+  const selectedNode = graph?.nodes.find(node => node.id === selected);
+  const protectedStep = !!selectedNode && !canRemoveStep(selectedNode);
+  const selectedEdge = selected?.startsWith("edge:") ? selected.slice(5) : undefined;
   const lastError = s.runErrors;
   return (
     <div className="workflow-page">
@@ -135,12 +147,23 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
             <ArrowLeft size={17} />
           </button>
           <div>
-            <div className="eyebrow">WORKFLOW PREVIEW · {mode === "live" ? "LIVE" : mode === "demo" ? "DEMO" : "MODE UNKNOWN"}</div>
+            <div className="eyebrow">
+              WORKFLOW {draft ? "편집본" : "PREVIEW"} · {mode === "live" ? "LIVE" : mode === "demo" ? "DEMO" : "MODE UNKNOWN"}
+              {!draft && editor.draft && " · 편집본 있음"}
+            </div>
             <h1>{workflow.title}</h1>
           </div>
           <Status value={workflow.status} />
         </div>
         <div className="actions">
+          <button className="button secondary" disabled={!!editProblem} onClick={() => {
+            if (draft) {
+              editor.finish();
+              s.select(undefined);
+              setTab("preview");
+              setInspector(true);
+            } else editor.open();
+          }}>{draft ? "편집 마치기" : "편집"}</button>
           <button className="button primary" disabled={!runnable || running || busyElsewhere} onClick={() => setConfirming(true)}>
             {running ? <LoaderCircle size={13} className="spin" /> : <Play size={13} />}
             {running ? "실행 중" : "실행"}
@@ -154,7 +177,14 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
       )}
       <QueryWarnings warnings={page.warnings} />
       <div className={`workspace-grid ${inspector ? "" : "inspector-hidden"}`}>
-        <section className="canvas-side">
+        <section className={`canvas-side ${draft ? "editing" : ""}`} onKeyDown={event => {
+          if (!draft?.selected || protectedStep || event.nativeEvent.isComposing || event.repeat || event.defaultPrevented ||
+              event.ctrlKey || event.metaKey || event.altKey || editor.dialog || confirming ||
+              (event.key !== "Delete" && event.key !== "Backspace")) return;
+          if (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable],[role=textbox],dialog")) return;
+          event.preventDefault();
+          editor.remove();
+        }}>
           <div className="canvas-toolbar">
             <div className="view-tabs">
               <button className={!list ? "active" : ""} aria-pressed={!list} onClick={() => setList(false)}>
@@ -166,28 +196,49 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                 Steps
               </button>
             </div>
+            {draft && (
+              <div className="actions edit-actions">
+                <button className="text-button" onClick={() => editor.setDialog("add")}><Plus size={13} />단계 추가</button>
+                <button className="text-button" onClick={() => editor.setDialog("connect")}>연결 추가</button>
+                {selectedEdge && <button className="text-button" onClick={() => editor.setDialog("replace")}>연결 변경</button>}
+                {selected && (
+                  <button className="text-button danger" disabled={protectedStep} onClick={editor.remove}>
+                    {selectedEdge ? "연결 삭제" : "단계 삭제"}
+                  </button>
+                )}
+              </div>
+            )}
             <div className="actions">
               {graph && !list && (
-                <button className="text-button" onClick={layout.reset}>
+                <button className="text-button" onClick={draft ? editor.reset : layout.reset}>
                   <RotateCcw size={13} />
                   배치 초기화
                 </button>
               )}
+              {draft && <button className="text-button danger" onClick={() => editor.setDialog("discard")}>편집본 버리기</button>}
               <button className="text-button" onClick={() => setInspector(!inspector)}>
                 {inspector ? "패널 접기" : "패널 펼치기"}
               </button>
             </div>
           </div>
-          <div className="graph-container">
+          <div className="graph-container" tabIndex={draft ? -1 : undefined} onClick={event => {
+            // SVG paths and dragged cards don't always receive keyboard focus.
+            if (draft && document.activeElement === document.body) event.currentTarget.focus({ preventScroll: true });
+          }}>
+            {draft && !draft.graph.nodes.some(node => node.type === "work_step" && node.task?.kind !== "final_review") && (
+              <div className="notice small empty-draft">작업 단계가 없습니다. 단계 추가로 작업을 넣으세요.</div>
+            )}
             {graph ? (
               <Graph
+                editor={draft ? editor.canvas : undefined}
                 graph={graph}
-                positions={layout.positions}
+                positions={draft?.positions ?? layout.positions}
+                running={running}
                 steps={progress?.steps}
                 list={list}
-                selected={s.selected}
-                onSelect={s.select}
-                onMove={moveNodes}
+                selected={selected}
+                onSelect={select}
+                onMove={draft ? editor.move : moveNodes}
               />
             ) : (
               <Empty title="그래프가 없는 계획입니다">
@@ -196,7 +247,8 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
             )}
           </div>
           <div className="canvas-caption">
-            {graph
+            {draft && protectedStep && <div className="subtle">Input·Output·최종 검토 단계는 지울 수 없습니다.</div>}
+            {draft ? `${draft.graph.nodes.length}단계 · ${draft.graph.edges.length}개 연결 · 편집본 · 저장된 원본 계획과 실행 기록은 바뀌지 않습니다` : graph
               ? `${graph.nodes.length}단계 · ${graph.edges.length}개 연결 · 드래그로 배치 조정 · 저장된 계획은 바뀌지 않습니다`
               : "읽기 전용 기록"}
           </div>
@@ -208,14 +260,14 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                 className={tab === "preview" && !selectedNode && !selectedEdge ? "active" : ""}
                 onClick={() => {
                   setTab("preview");
-                  s.select(undefined);
+                  select(undefined);
                 }}
               >
                 Preview
               </button>
               <button
                 className={selectedNode || selectedEdge ? "active" : ""}
-                onClick={() => s.select(graph?.nodes.find(node => node.type === "work_step")?.id)}
+                onClick={() => select(graph?.nodes.find(node => node.type === "work_step")?.id)}
                 disabled={!graph}
               >
                 Step
@@ -224,7 +276,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                 className={tab === "plan" && !selectedNode && !selectedEdge ? "active" : ""}
                 onClick={() => {
                   setTab("plan");
-                  s.select(undefined);
+                  select(undefined);
                 }}
               >
                 Plan
@@ -246,6 +298,15 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                 </>
               ) : (
                 <>
+                  {!draft && editor.draft && (
+                    <div className="notice small">
+                      이 계획에는 편집본이 있습니다.
+                      <div className="actions">
+                        <button className="text-button" disabled={!!editProblem} onClick={editor.open}>편집본 열기</button>
+                        <button className="text-button danger" onClick={() => editor.setDialog("discard")}>편집본 버리기</button>
+                      </div>
+                    </div>
+                  )}
                   <div className="eyebrow">WORKFLOW PREVIEW</div>
                   <h2>{workflow.title}</h2>
                   <div className="summary">
@@ -307,6 +368,8 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
               )}
             </div>
             <div className="inspector-footer">
+              {editProblem && <p className="subtle">{editProblem}</p>}
+              {editor.draft && <p className="subtle">편집본은 이 화면에만 유지됩니다. 실행은 저장된 원본 계획으로 진행합니다.</p>}
               {problem && runnable && <p className="subtle">{problem}</p>}
               {!runnable && <p className="subtle">{problem}</p>}
               <button
@@ -321,7 +384,8 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
           </aside>
         )}
       </div>
-      {confirming && graph && (mode === "demo" || mode === "live") && (
+      {editor.dialog && editor.draft && <EditDialog editor={editor} graph={editor.draft.graph} />}
+      {confirming && original && (mode === "demo" || mode === "live") && (
         <Dialog title="실행 전 확인" onClose={() => setConfirming(false)}>
           <div className="validation-title">
             <ShieldCheck size={25} />
@@ -335,6 +399,9 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
             <pre className="artifact-preview">{workflow.request}</pre>
           </details>
           <div className="validation-issues">
+            {editor.draft && (
+              <div className="issue"><span>계획</span><p>저장된 원본 계획으로 실행합니다. 편집본은 반영되지 않습니다.</p></div>
+            )}
             {fields.length === 0 && (
               <div className="issue info">
                 <span>자료</span>
@@ -365,7 +432,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
               disabled={!!problem || !!s.job}
               onClick={() => {
                 setConfirming(false);
-                void s.runPlan(taskId, mode, workflow.title);
+                if (original) void s.runPlan(taskId, mode, workflow.title, original);
               }}
             >
               실행 승인
@@ -498,6 +565,70 @@ export function StepDetail({ graph, node }: { graph: Plan; node: GraphNode }) {
       </div>
       <div className="notice small">단계 ID: {node.id} · 저장된 계획은 읽기 전용입니다.</div>
     </>
+  );
+}
+
+function EditDialog({ editor, graph }: { editor: ReturnType<typeof useGraphEditor>; graph: Plan }) {
+  const [error, setError] = useState<string>();
+  const close = () => editor.setDialog(undefined);
+  const cancel = <button type="button" className="button secondary" onClick={close}>취소</button>;
+  if (editor.dialog === "discard") return (
+    <Dialog title="편집본을 버릴까요?" onClose={close}>
+      <p>저장된 원본 계획으로 돌아갑니다. 이 작업은 되돌릴 수 없습니다.</p>
+      <div className="actions end">
+        {cancel}
+        <button className="button primary" onClick={editor.discard}>편집본 버리기</button>
+      </div>
+    </Dialog>
+  );
+  if (editor.dialog === "add") return (
+    <Dialog title="단계 추가" onClose={close}>
+      <div className="actions">
+        <button className="button secondary" onClick={() => editor.add("input")}>Input</button>
+        <button className="button secondary" onClick={() => editor.add("work_step")}>Work Step</button>
+        <button className="button secondary" onClick={() => editor.add("output")}>Output</button>
+      </div>
+    </Dialog>
+  );
+  const replacing = editor.dialog === "replace" ? editor.edgeIndex : undefined;
+  const edge = replacing === undefined ? undefined : graph.edges[replacing];
+  const title = edge ? "연결 변경" : "연결 추가";
+  function choices(type: "input" | "output") {
+    return graph.nodes.flatMap((node, index) => {
+      return portNames(graph, node, type, true).map(port => ({
+        node: node.id, port, label: `${index + 1}. ${node.name} · ${port}`,
+      }));
+    });
+  }
+  const sources = choices("output");
+  const targets = choices("input");
+  return (
+    <Dialog title={title} onClose={close}>
+      <form className="connection-form" onChange={() => setError(undefined)} onSubmit={event => {
+        event.preventDefault();
+        const values = new FormData(event.currentTarget);
+        const source = sources[Number(values.get("source"))];
+        const target = targets[Number(values.get("target"))];
+        setError(editor.connect({
+          source_node: source.node, source_port: source.port, target_node: target.node, target_port: target.port,
+        }, replacing));
+      }}>
+        <label>출발
+          <select name="source" defaultValue={sources.findIndex(item => item.node === (edge?.source_node ?? editor.draft?.selected) && (!edge || item.port === edge.source_port))}>
+            {sources.map((item, i) => <option value={i} key={i}>{item.label}</option>)}
+          </select>
+        </label>
+        <label>도착
+          <select name="target" defaultValue={targets.findIndex(item => item.node === edge?.target_node && item.port === edge.target_port)}>
+            {targets.map((item, i) => <option value={i} key={i}>{item.label}</option>)}
+          </select>
+        </label>
+        {!sources.length && <p className="subtle">출발할 Input 또는 Work Step을 추가하세요.</p>}
+        {!targets.length && <p className="subtle">도착할 Work Step 또는 Output을 추가하세요.</p>}
+        {error && <p className="notice small error-notice" role="alert">{error}</p>}
+        <div className="actions end">{cancel}<button className="button primary" disabled={!sources.length || !targets.length}>{title}</button></div>
+      </form>
+    </Dialog>
   );
 }
 

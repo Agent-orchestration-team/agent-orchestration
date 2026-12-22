@@ -11,7 +11,7 @@ import { backend } from "../src/platform/backend";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: vi.fn(() => false) }));
 const graph = fixture.graph as Graph;
-const initial = startProgress(graph, "request", "run");
+const initial = startProgress(graph, "request");
 const message = {
   protocolVersion: 1, type: "event", event: "step.status", requestId: "request", runId: "run",
   sequence: 1, stepId: "summarize", status: "Running",
@@ -31,10 +31,13 @@ it("counts work steps only and ignores foreign, malformed and out-of-order event
   expect(initial.steps).toHaveLength(5);
   expect(initial.steps.every(step => step.status === "Pending")).toBe(true);
   for (const change of [
-    { requestId: "old" }, { runId: "old" }, { event: "other" }, { type: "response" }, { protocolVersion: 2 },
+    { requestId: "old" }, { runId: " " }, { runId: undefined }, { runId: 123 }, { event: "other" }, { type: "response" }, { protocolVersion: 2 },
     { stepId: "input" }, { stepId: "output" }, { sequence: 3 }, { status: "Pending" }, { status: "unknown" },
   ]) expect(advanceProgress(initial, { ...message, ...change })).toBe(initial);
+  expect(initial.runId).toBeUndefined();
   const running = advanceProgress(initial, message);
+  expect(running.runId).toBe(message.runId);
+  expect(advanceProgress(running, { ...message, runId: "other", sequence: 2, status: "Completed" })).toBe(running);
   expect(running.steps[0].status).toBe("Running");
   expect(advanceProgress(running, message)).toBe(running);
 });
@@ -77,11 +80,8 @@ it.each([
 
 it("shows Output as pending during revision and re-review without counting it as a work step", async () => {
   vi.useFakeTimers();
-  const taskId = crypto.randomUUID();
-  sessionStorage.setItem("agent-workspace:browser-preview", JSON.stringify([
-    { taskId, request: "기획안 비교", time: new Date().toISOString(), runs: [] },
-  ]));
-  const reviewed = send(send(initial, "write", "Completed"), "review", "Completed");
+  const taskId = saveTask();
+  const reviewed = initial.steps.reduce((state, step) => send(state, step.id, "Completed"), initial);
   const progress = send(reviewed, "write", "Running");
   useWorkspace.setState({ job: { kind: "run", taskId, title: graph.name, startedAt: Date.now() }, progress });
   const { container } = render(<WorkflowPage taskId={taskId} />);
@@ -93,33 +93,96 @@ it("shows Output as pending during revision and re-review without counting it as
   expect(screen.getByRole("button", { name: /기획안과 조건 입력/ })).toHaveTextContent("완료");
   const output = screen.getByRole("button", { name: /검토된 산출물 전달/ });
   expect(output).toHaveTextContent("대기");
-  const rechecking = send(send(progress, "write", "Completed"), "review", "Running");
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "3");
+  const rewritten = send(progress, "write", "Completed");
+  act(() => useWorkspace.setState({ progress: rewritten }));
+  const bar = screen.getByRole("progressbar", { name: "5단계 중 4단계 완료 · 자동 수정 1/2" });
+  expect(bar).toHaveAttribute("aria-valuenow", "4");
+  expect(bar.firstElementChild).toHaveStyle({ width: "80%" });
+  const rechecking = send(rewritten, "review", "Running");
   act(() => useWorkspace.setState({ progress: rechecking }));
   expect(output).toHaveTextContent("대기");
   act(() => useWorkspace.setState({ progress: send(rechecking, "review", "Completed") }));
+  expect(bar).toHaveAttribute("aria-valuenow", "5");
   expect(output).toHaveTextContent("대기");
 });
 
 it("keeps the Tauri payload unchanged and never publishes preview steps", async () => {
   vi.mocked(isTauri).mockReturnValue(true);
   const publish = vi.fn();
-  await backend.run("task", {}, publish);
+  await backend.run("task", {}, "request", publish);
   expect(invoke).toHaveBeenCalledWith("agent_task", { payload: { action: "run", taskId: "task", inputs: {} } });
   expect(publish).not.toHaveBeenCalled();
 });
 
-it("keeps canvas, Steps and Preview synchronized while the browser run continues to its result", async () => {
-  vi.useFakeTimers();
+it("returns a failed response without preview events when the browser task disappeared", async () => {
+  const publish = vi.fn();
+  await expect(backend.run("missing", {}, "request", publish)).resolves.toEqual({ status: "failed", error: "RUNTIME_ERROR" });
+  expect(publish).not.toHaveBeenCalled();
+});
+
+function saveTask() {
   const taskId = crypto.randomUUID();
   sessionStorage.setItem("agent-workspace:browser-preview", JSON.stringify([
     { taskId, request: "기획안 비교", time: new Date().toISOString(), runs: [] },
   ]));
+  return taskId;
+}
+
+it("passes raw preview events with the caller's request ID and the response run ID", async () => {
+  vi.useFakeTimers();
+  const publish = vi.fn();
+  const response = backend.run(saveTask(), {}, message.requestId, publish);
+  await vi.runAllTimersAsync();
+  const first = publish.mock.calls[0][0];
+  expect(first).toEqual({ ...message, runId: expect.any(String) });
+  await expect(response).resolves.toMatchObject({ runId: first.runId });
+  expect(publish).toHaveBeenCalledTimes(10);
+});
+
+function replaceRun() {
+  vi.useFakeTimers();
+  const taskId = saveTask();
+  const pending = useWorkspace.getState().runPlan(taskId, "demo", graph.name, graph);
+  expect(useWorkspace.getState().progress?.sequence).toBe(1);
+  const replacement = { ...useWorkspace.getState().job! };
+  const progress = startProgress(graph, "new-request");
+  useWorkspace.setState({ job: replacement, progress });
+  return { pending, replacement, progress };
+}
+
+it("ignores late step events after another job replaces the same task", async () => {
+  const { pending, progress } = replaceRun();
+  await vi.advanceTimersByTimeAsync(900);
+  expect(useWorkspace.getState().progress).toBe(progress);
+  await vi.runAllTimersAsync();
+  await pending;
+});
+
+it("ignores the late response after another job replaces the same task", async () => {
+  const { pending, replacement } = replaceRun();
+  const revision = useWorkspace.getState().revision;
+  await vi.runAllTimersAsync();
+  await pending;
+  expect(useWorkspace.getState().job).toBe(replacement);
+  expect(useWorkspace.getState().revision).toBe(revision);
+  expect(useWorkspace.getState().runResults).toEqual({});
+});
+
+it("keeps canvas, Steps and Preview synchronized while the browser run continues to its result", async () => {
+  vi.useFakeTimers();
+  const taskId = saveTask();
   useWorkspace.setState({ route: { screen: "workflow", taskId } });
   const { container } = render(<WorkflowPage taskId={taskId} />);
   const tick = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
   await tick(150);
-  fireEvent.click(screen.getByRole("button", { name: "Workflow 실행" }));
+  for (const name of ["편집", "단계 추가", "Work Step", "Preview", "Workflow 실행"]) {
+    fireEvent.click(screen.getByRole("button", { name }));
+  }
+  expect(screen.getByText(/편집본은 반영되지 않습니다/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "실행 승인" }));
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "5");
+  expect(screen.getByRole("button", { name: "편집" })).toBeDisabled();
   expect(container.querySelector('.graph-step[data-status="Running"]')).toHaveTextContent("기획안 정리");
   expect(container.querySelectorAll('.graph-step.work_step[data-status="Pending"]')).toHaveLength(4);
   expect(container.querySelector(".graph-step.input .status")).toHaveTextContent("완료");

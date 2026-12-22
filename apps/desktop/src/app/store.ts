@@ -3,7 +3,8 @@ import { bridgeFailure, validatePlan, type GeneratedPlan, type PlanMode } from "
 import { validateRun, type RunResult } from "../domain/run";
 import { composeRequest, type Attachment } from "../domain/attachments";
 import { backend } from "../platform/backend";
-import type { StepProgress } from "../domain/stepProgress";
+import { advanceProgress, startProgress, type StepProgress } from "../domain/stepProgress";
+import type { Graph } from "../domain/workspace";
 import { pushLocation, replaceLocation } from "../platform/navigation";
 import { pathOf, routeOf, type Route } from "./routes";
 
@@ -43,7 +44,7 @@ type Workspace = {
   notify(message: string): void;
   refresh(): void;
   generatePlan(): Promise<void>;
-  runPlan(taskId: string, mode: PlanMode, title: string): Promise<void>;
+  runPlan(taskId: string, mode: PlanMode, title: string, graph: Graph): Promise<void>;
 };
 
 export function requestProblem(draft: string, attachments: Attachment[] = []) {
@@ -130,20 +131,26 @@ export const useWorkspace = create<Workspace>((set, get) => ({
       if (get().route.screen !== "home") get().notify(reply.message);
     }
   },
-  async runPlan(taskId, mode, title) {
+  async runPlan(taskId, mode, title, graph) {
     if (get().job) return;
     const entered = get().inputs[taskId] ?? {};
     const inputs = Object.fromEntries(Object.entries(entered).filter(([, value]) => value.trim()));
+    const job: Job = { kind: "run", title, taskId, startedAt: Date.now() };
     set(state => ({
-      job: { kind: "run", title, taskId, startedAt: Date.now() },
+      job,
       progress: undefined,
       runErrors: Object.fromEntries(Object.entries(state.runErrors).filter(([id]) => id !== taskId)),
     }));
-    const job = get().job;
     let result: RunResult;
     try {
-      result = validateRun(await backend.run(taskId, inputs, progress => {
-        if (get().job === job) set({ progress });
+      const requestId = crypto.randomUUID();
+      let progress = startProgress(graph, requestId);
+      result = validateRun(await backend.run(taskId, inputs, requestId, message => {
+        if (get().job !== job) return;
+        const next = advanceProgress(progress, message);
+        if (next === progress) return;
+        progress = next;
+        set({ progress });
       }), taskId, mode);
     } catch (reason) {
       result = { kind: "failed", message: bridgeFailure(reason).message };
