@@ -1,8 +1,9 @@
 import { resolveSettings, factchatEndpoint } from '../providers/config.js';
-import { AgentError } from '../types.js';
-import { array, object, text, type Transport } from '../providers/http.js';
+import { AgentError, type Usage } from '../types.js';
+import { array, object, text, usageOf, type Transport } from '../providers/http.js';
 import { responseJsonSchema } from './schema.js';
-export interface Usage { input_tokens: number; output_tokens: number; total_tokens: number }
+export type { Usage };
+// Plan generation still has its own request path and error codes. KAN-16 moves it onto the common Provider contract (types.ts).
 export interface ProviderReply { value: unknown; usage: Usage | null; response_id: string | null }
 export interface GenerationProvider {
   readonly model: string;
@@ -11,12 +12,6 @@ export interface GenerationProvider {
 }
 export class GenerationError extends Error {
   constructor(readonly code: string, message: string, readonly retryable = false, readonly usage: Usage | null = null) { super(message); }
-}
-function usageOf(value: unknown): Usage | null {
-  const v = object(value);
-  const nums = [v.input_tokens, v.output_tokens, v.total_tokens];
-  return nums.every(x => typeof x === 'number' && Number.isSafeInteger(x) && x >= 0)
-    ? { input_tokens: nums[0] as number, output_tokens: nums[1] as number, total_tokens: nums[2] as number } : null;
 }
 async function readBounded(response: Response, signal: AbortSignal): Promise<unknown> {
   const reader = response.body?.getReader();
@@ -68,7 +63,8 @@ export function createOpenAIProvider(settings: { key: string; model: string; gat
         }
         const data = object(await readBounded(response, signal));
         const rawUsage = object(data.usage);
-        const usage = usageOf(gateway ? { input_tokens: rawUsage.prompt_tokens, output_tokens: rawUsage.completion_tokens, total_tokens: rawUsage.total_tokens } : data.usage);
+        const usage = gateway ? usageOf(rawUsage.prompt_tokens, rawUsage.completion_tokens, rawUsage.total_tokens)
+          : usageOf(rawUsage.input_tokens, rawUsage.output_tokens, rawUsage.total_tokens);
         if (gateway) {
           const choice = object(array(data.choices)[0]), message = object(choice.message);
           if (message.refusal) throw new GenerationError('MODEL_REFUSAL', '학교 AI 모델이 생성을 거절했습니다.', false, usage);
