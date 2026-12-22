@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { GeneratorRequestSchema, hitlPolicy, type DraftResponse, type GeneratorRequest } from '../generator/schema.js';
 import { validateDraft } from '../generator/validate.js';
+import type { InputRef } from './node-runs.js';
 import { runStep, stepPrompt, failureOf, STEP_CONTEXT_CHARS, type StepCall, type StepRevision } from './step.js';
 import { stopFailure } from './errors.js';
 import { ReadyQueue, runSlots, saveQueue } from './scheduler.js';
@@ -269,21 +270,21 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     // Approval points (KAN-64, design 3.1): a ready step marked before_run and not approved in this run chain does not run.
     // It waits without an attempt and without a slot; the steps after it stay pending and leave the queue. Other branches
     // run to the end. The record is saved before the Attention (reason approval); there is no Running.
-    // The request keeps the Input node's values (not in steps) and points at the step outputs it would read: the record
-    // already holds those in steps, and copying them made a waiting record outgrow the readers' 2 MB limit (PR #128 review).
+    // The request points at each value the step would read instead of copying it: an Input node port (its value is in
+    // snapshot.inputs) or a step output (steps[step_index]). The record already holds both, and copies made a waiting record
+    // outgrow the readers' 2 MB limit (PR #128 review 1, 3rd round): marking a step now adds only these references.
     const waitFor = async (n: Workflow['nodes'][number], missing: ReturnType<typeof route>['missing']) => {
       const r = nodeRun(n.id)!;
-      const inputs: Record<string, string> = {}, stepInputs: Record<string, { node_id: string; port: string; step_index: number }> = {};
+      const refs: Record<string, InputRef> = {};
       for (const e of workflow.edges.filter(e => e.target_node === n.id)) {
-        const v = results.get(e.source_node)?.[e.source_port];
-        if (v === undefined) continue;
-        if (e.source_node === inputNode.id) { inputs[e.target_port] = v; continue; }
+        if (results.get(e.source_node)?.[e.source_port] === undefined) continue;
+        if (e.source_node === inputNode.id) { refs[e.target_port] = { node_id: e.source_node, port: e.source_port }; continue; }
         let at = record.steps.length - 1;
         while (at >= 0 && record.steps[at]!.node_id !== e.source_node) at--;
-        stepInputs[e.target_port] = { node_id: e.source_node, port: e.source_port, step_index: at };
+        refs[e.target_port] = { node_id: e.source_node, port: e.source_port, step_index: at };
       }
       Object.assign(r, { status: 'waiting_approval', approval_request: { requested_at: now(), reason: n.task!.hitl_reason ?? null,
-        inputs, ...(Object.keys(stepInputs).length ? { step_inputs: stepInputs } : {}), ...(missing.length ? { missing } : {}) } });
+        input_refs: refs, ...(missing.length ? { missing } : {}) } });
       queue.drop([...descendants(n.id)]);
       await persist();
       emit(n.id, 'Attention', 'approval');

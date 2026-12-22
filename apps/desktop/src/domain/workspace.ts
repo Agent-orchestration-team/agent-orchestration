@@ -28,13 +28,16 @@ export type NodeRun = {
   reused_from?: { run_id: string; step_index: number }; approval_request?: ApprovalRequest; attempts: Attempt[];
 };
 // KAN-64: a step waiting for approval (node_runs[].status waiting_approval) and the decisions of the run chain.
-export type ApprovalRequest = { requested_at: string; reason: string | null; inputs: Record<string, string>; missing?: { port: string; source_node: string; reason: string }[] };
+// input_refs: where each input port's value is in the same run (contract 3.10): an Input port (no step_index; the value is
+// in the run's inputs) or a step output in steps[step_index]. Values are not copied into the request.
+export type InputRef = { node_id: string; port: string; step_index?: number };
+export type ApprovalRequest = { requested_at: string; reason: string | null; input_refs: Record<string, InputRef>; missing?: { port: string; source_node: string; reason: string }[] };
 export type Approval = { node_id: string; decision: string; decided_at: string; asked_in: string };
 export type Resume = { kind: string; recovered_interrupted?: boolean; from?: string[]; excluded?: string[]; approved?: string[] };
 export type Run = Summary & {
   kind: "run"; runId: string; hasWorkflow: boolean; files: FileName[]; steps?: Step[]; output?: Record<string, string>; graph?: Graph | null; error?: string | null;
   resumed?: boolean; hasPartial?: boolean; resumed_from?: string; resume?: Resume; partial?: { excluded: string[] }; node_runs?: NodeRun[];
-  approvals?: Approval[];
+  approvals?: Approval[]; inputs?: Record<string, string>;
 };
 export type Artifact = Summary & { kind: "artifact"; runId: string; name: FileName; markdown?: string };
 export type Item = Workflow | Run | Artifact;
@@ -82,11 +85,14 @@ function resumeFields(v: Record<string, unknown>) {
     && optional(v.node_runs, n => Array.isArray(n) && n.every(r => object(r) && string(r.node_id) && string(r.status)
       && optional(r.blocked_by, strings) && optional(r.skip_reason, string)
       && optional(r.reused_from, f => object(f) && string(f.run_id) && index(f.step_index))
-      && optional(r.approval_request, a => object(a) && string(a.requested_at) && nullable(a.reason) && mapping(a.inputs)
+      && optional(r.approval_request, a => object(a) && string(a.requested_at) && nullable(a.reason)
+        && object(a.input_refs) && !Array.isArray(a.input_refs)
+        && Object.values(a.input_refs).every(x => object(x) && string(x.node_id) && string(x.port) && optional(x.step_index, index))
         && optional(a.missing, m => Array.isArray(m) && m.every(x => object(x) && string(x.port) && string(x.source_node) && string(x.reason))))
       && Array.isArray(r.attempts) && r.attempts.every(a => object(a) && index(a.sequence) && a.sequence > 0 && string(a.cause) && string(a.status)
         && optional(a.step_index, index))))
-    && optional(v.approvals, a => Array.isArray(a) && a.every(x => object(x) && string(x.node_id) && string(x.decision) && string(x.decided_at) && string(x.asked_in)));
+    && optional(v.approvals, a => Array.isArray(a) && a.every(x => object(x) && string(x.node_id) && string(x.decision) && string(x.decided_at) && string(x.asked_in)))
+    && optional(v.inputs, mapping);
 }
 function item(v: unknown, q: Query): v is Item {
   if (!object(v) || !id(v.taskId) || !string(v.title) || !string(v.time) || !string(v.status) || !string(v.mode) || !["demo", "live", "unknown"].includes(v.mode)) return false;

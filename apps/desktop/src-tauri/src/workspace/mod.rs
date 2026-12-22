@@ -154,6 +154,9 @@ struct Generation {
 struct Snapshot {
     version: u8,
     generation: Generation,
+    // The run's Input values (contract 3.10): what an approval request's Input references point at (KAN-64).
+    #[serde(default, deserialize_with = "lenient")]
+    inputs: Option<BTreeMap<String, String>>,
 }
 #[derive(Deserialize, Serialize)]
 struct Step {
@@ -216,14 +219,23 @@ struct Approval {
     decided_at: String,
     asked_in: String,
 }
-/// What a step waiting for approval would run with (KAN-64): the plan's reason, its inputs per port, its empty ports.
+/// What a step waiting for approval would run with (KAN-64): the plan's reason, where each input port's value is in the
+/// same run (an Input port in the run's `inputs`, or a step output in `steps`), its empty ports.
 #[derive(Deserialize, Serialize)]
 struct ApprovalRequest {
     requested_at: String,
     reason: Option<String>,
-    inputs: BTreeMap<String, String>,
+    input_refs: BTreeMap<String, InputRef>,
     #[serde(skip_serializing_if = "Option::is_none")]
     missing: Option<Vec<MissingInput>>,
+}
+/// An Input node port (no `step_index`) or a work step's output port in `steps[step_index]`.
+#[derive(Deserialize, Serialize)]
+struct InputRef {
+    node_id: String,
+    port: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    step_index: Option<u32>,
 }
 #[derive(Deserialize, Serialize)]
 struct MissingInput {
@@ -549,6 +561,10 @@ fn visit_run(
                 ("partial", json!(run.partial)),
                 ("node_runs", json!(run.node_runs)),
                 ("approvals", json!(run.approvals)),
+                (
+                    "inputs",
+                    json!(run.snapshot.as_ref().and_then(|s| s.inputs.as_ref())),
+                ),
             ] {
                 if !value.is_null() {
                     row[key] = value;

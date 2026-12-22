@@ -24,6 +24,11 @@ export interface Attempt {
   /** Index in `steps` when completed. Outputs are kept there only. */
   step_index?: number;
 }
+/**
+ * Where a waiting step's input value is in the same record (KAN-64): the Input node's port (snapshot.inputs[port]), or a work
+ * step's output port in steps[step_index]. Values are not copied (PR #128 review).
+ */
+export type InputRef = { node_id: string; port: string; step_index?: number };
 export interface NodeRun {
   node_id: string;
   status: NodeRunStatus;
@@ -34,13 +39,11 @@ export interface NodeRun {
   /** In a resumed run: where the node's latest reused result came from (the original run and its `steps` position, KAN-45). */
   reused_from?: { run_id: string; step_index: number };
   /**
-   * Only on a step waiting for approval (KAN-64, design 4.2): when it was asked, the plan's hitl_reason (or null), the
-   * values it would read from the Input node per port, the ports it would read from work steps (step_inputs), and the
-   * empty ports of a step that runs with partial input (as in KAN-49).
+   * Only on a step waiting for approval (KAN-64, design 4.2): when it was asked, the plan's hitl_reason (or null), where each
+   * input port's value is (input_refs), and the empty ports of a step that runs with partial input (as in KAN-49).
    */
-  approval_request?: { requested_at: string; reason: string | null; inputs: Record<string, string>;
-    /** Ports read from a work step: that step's output in this record's steps (KAN-64 review: not copied). */
-    step_inputs?: Record<string, { node_id: string; port: string; step_index: number }>; missing?: { port: string; source_node: string; reason: 'excluded' | 'blocked' }[] };
+  approval_request?: { requested_at: string; reason: string | null; input_refs: Record<string, InputRef>;
+    missing?: { port: string; source_node: string; reason: 'excluded' | 'blocked' }[] };
   started_at: string | null;
   completed_at: string | null;
   attempts: Attempt[];

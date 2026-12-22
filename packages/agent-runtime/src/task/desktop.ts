@@ -248,10 +248,34 @@ export async function setAside(dir:string,runId:string,judged:JudgedMark){
  */
 export async function claimDecision(dir:string,runId:string,newRunId:string,decidedAt:string,approved:string[]){
  await mkdir(resolve(dir,'approvals'),{recursive:true});
+ await reserve(markPath(dir,runId),{run_id:newRunId,decided_at:decidedAt,approved},'이미 결정한 승인입니다.');
+}
+/** The file opens of the decision files, replaceable by tests to make a write, sync or close fail (PR #128 review 8). */
+export const decisionFiles={open};
+/**
+ * Creates a decision file exclusively and writes it. If the write, sync or close fails (ENOSPC and the like), the request is
+ * alive and knows the file is its own: it removes that file, and only if the path still holds the file it created (device
+ * and inode), so another request's reservation is never removed. The decision is then open again (PR #128 review 8).
+ */
+async function reserve(path:string,content:unknown,taken:string){
  let handle;
- try{handle=await open(resolve(dir,'approvals',`${runId}.json`),'wx',0o600);}
- catch(e){if((e as NodeJS.ErrnoException).code==='EEXIST')throw new ApprovalDecidedError('이미 결정한 승인입니다.');throw e;}
- try{await handle.writeFile(JSON.stringify({run_id:newRunId,decided_at:decidedAt,approved})+'\n','utf8');await handle.sync();}finally{await handle.close();}
+ try{handle=await decisionFiles.open(path,'wx',0o600);}
+ catch(e){if((e as NodeJS.ErrnoException).code==='EEXIST')throw new ApprovalDecidedError(taken);throw e;}
+ let own:{ino:bigint;dev:bigint}|undefined;
+ try{
+  own=await handle.stat({bigint:true});
+  await handle.writeFile(JSON.stringify(content)+'\n','utf8');await handle.sync();
+ }catch(e){
+  await handle.close().catch(()=>{});
+  await release(path,own);
+  throw e;
+ }
+ try{await handle.close();}catch(e){await release(path,own);throw e;}
+}
+async function release(path:string,own:{ino:bigint;dev:bigint}|undefined){
+ if(!own)return;
+ try{const now=await stat(path,{bigint:true});if(now.ino===own.ino&&now.dev===own.dev)await rm(path,{force:true});}
+ catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
 }
 /**
  * Commits the new run's first save (PR #128 review): the mark must still name this run, then approvals/<waiting run>.commit.json
@@ -261,10 +285,7 @@ export async function claimDecision(dir:string,runId:string,newRunId:string,deci
  */
 export async function commitDecision(dir:string,runId:string,newRunId:string){
  if((await readMark(dir,runId))?.run_id!==newRunId)throw new ApprovalDecidedError('이 결정은 다른 요청이 이어받았습니다.');
- let handle;
- try{handle=await open(commitPath(dir,runId),'wx',0o600);}
- catch(e){if((e as NodeJS.ErrnoException).code==='EEXIST')throw new ApprovalDecidedError('이미 결정한 승인입니다.');throw e;}
- try{await handle.writeFile(JSON.stringify({run_id:newRunId})+'\n','utf8');await handle.sync();}finally{await handle.close();}
+ await reserve(commitPath(dir,runId),{run_id:newRunId},'이미 결정한 승인입니다.');
 }
 /** What task.resume would reuse and run again, without a model call (KAN-46 task.resumePlan). Same checks as resume. */
 export async function desktopResumePlan(raw:unknown,options:{root?:string}={}){

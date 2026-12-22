@@ -11,6 +11,7 @@ import { planInputs } from "../src/features/Workflow";
 import fixture from "../src/platform/browserDemo.fixture.json";
 import type { Graph, Query, Run } from "../src/domain/workspace";
 import replies from "./fixtures/workspace-resume.json";
+import approvalReplies from "./fixtures/approval-waiting-reply.json";
 
 const taskId = "11111111-aaaa-4aaa-8aaa-111111111111";
 const runId = "33333333-aaaa-4aaa-8aaa-333333333333";
@@ -161,13 +162,13 @@ describe("workspace query", () => {
   });
   it("reads a run waiting for approval and its approval fields without error (KAN-64)", () => {
     const q = { action: "get_run", taskId, runId } as const;
-    const detail = { ...run, steps: [], graph: null, output: {}, error: null };
+    const detail = { ...run, steps: [{ node_id: "draft", attempt: 1, outputs: { result: "초안" }, issues: [], verdict: null }], graph: null, output: {}, error: null };
     const waiting = {
-      ...detail, status: "waiting_approval", resumed: true, resumed_from: taskId, resume: { kind: "approval", approved: ["write"] },
+      ...detail, status: "waiting_approval", inputs: { source: "원본" }, resumed: true, resumed_from: taskId, resume: { kind: "approval", approved: ["write"] },
       approvals: [{ node_id: "write", decision: "approved", decided_at: "2026-12-18T00:00:00.000Z", asked_in: taskId }],
       node_runs: [
         { node_id: "write", status: "waiting_approval", attempts: [], approval_request: { requested_at: "2026-12-18T00:00:01.000Z",
-          reason: "보내기 전에 확인", inputs: { source: "원본" }, missing: [{ port: "extra", source_node: "draft", reason: "excluded" }] } },
+          reason: "보내기 전에 확인", input_refs: { source: { node_id: "input", port: "source" }, draft: { node_id: "draft", port: "result", step_index: 0 } }, missing: [{ port: "extra", source_node: "draft", reason: "excluded" }] } },
         { node_id: "review", status: "pending", attempts: [] },
       ],
       graph: { name: "계획", nodes: [{ id: "write", name: "작성", type: "work_step", task: { kind: "work", hitl_policy: "before_run", hitl_reason: "보내기 전에 확인" } }], edges: [] },
@@ -181,7 +182,10 @@ describe("workspace query", () => {
       node_runs: [{ ...waiting.node_runs[0], approval_request: { ...waiting.node_runs[0].approval_request, kind: "step" } }] }), q).items).toHaveLength(1);
     const request = waiting.node_runs[0].approval_request;
     for (const bad of [{ resume: { kind: "approval", approved: "write" } }, { approvals: {} }, { approvals: [{ node_id: "write" }] },
-      { node_runs: [{ ...waiting.node_runs[0], approval_request: { ...request, inputs: { source: 1 } } }] },
+      { node_runs: [{ ...waiting.node_runs[0], approval_request: { ...request, input_refs: { source: "원본" } } }] },
+      { node_runs: [{ ...waiting.node_runs[0], approval_request: { ...request, input_refs: { draft: { node_id: "draft", port: "result", step_index: -1 } } } }] },
+      { node_runs: [{ ...waiting.node_runs[0], approval_request: { ...request, input_refs: undefined } }] },
+      { inputs: { source: 1 } },
       { node_runs: [{ ...waiting.node_runs[0], approval_request: { ...request, reason: 3 } }] },
       { node_runs: [{ ...waiting.node_runs[0], approval_request: { ...request, missing: [{ port: "x" }] } }] },
       { graph: { ...waiting.graph, nodes: [{ ...waiting.graph.nodes[0], task: { hitl_policy: true } }] } }])
@@ -193,6 +197,24 @@ describe("workspace query", () => {
     expect(validateRun({ ...waiting, error: "X" }, taskId, "demo").kind).toBe("failed");
     expect(validateRun({ ...waiting, markdown: "x" }, taskId, "demo")).toMatchObject({ kind: "failed", message: expect.stringContaining("형식") });
     expect(validateRun({ ...waiting, draft: "초안", artifacts: [{ name: "draft.md", path: folder + "draft.md" }] }, taskId, "demo").message).toContain("형식");
+  });
+  it("decodes the Rust reader's reply for a waiting record the Runtime wrote, and resolves its input references (KAN-64)", () => {
+    // Last link of the chain: approval-waiting-record.json (written by packages/agent-runtime/tests/approval-wait.test.ts)
+    // → registered workspace_query (src-tauri/tests/workspace_ipc.rs) → approval-waiting-reply.json → decode() here.
+    const [list, detail] = approvalReplies as { name: string; query: Query; reply: unknown }[];
+    expect(decode(list!.reply, list!.query).items).toHaveLength(1);
+    const run = decode(detail!.reply, detail!.query).items[0] as Run;
+    expect(run.status).toBe("waiting_approval");
+    const waiting = run.node_runs!.find(n => n.status === "waiting_approval")!;
+    expect(waiting.approval_request!.reason).toBe("보내기 전에 확인");
+    // Each reference points at a value the same reply carries: the run's inputs or one of its steps.
+    const values = Object.fromEntries(Object.entries(waiting.approval_request!.input_refs).map(([port, ref]) => {
+      if (ref.step_index === undefined) return [port, run.inputs![ref.port]];
+      const step = run.steps![ref.step_index]!;
+      expect(step.node_id).toBe(ref.node_id);
+      return [port, step.outputs[ref.port]];
+    }));
+    expect(values).toEqual({ in_a: "a 결과", in_input: "원본 자료" });
   });
   it("decodes the Rust reader's own replies, including the malformed records it reads leniently", () => {
     // Written by src-tauri/tests/workspace_ipc.rs from records with sequence 0, a missing attempts list
