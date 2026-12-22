@@ -444,7 +444,7 @@ StepResult
 
 - **Tool 계약은 Agent / AI와 코어가 함께 정합니다**(기획 07. 팀 역할의 공동 설계 영역). Agent Loop는 모델의 도구 호출을 기획의 `ToolRequest`(`tool_id`·`action`·`arguments`·`permission_context`·`execution_context`)로 바꿔 Tool Registry에 넘깁니다. `ToolResult`(`success`·`output`·`error`·`artifacts[]`·`metadata`)를 모델에 돌려줍니다.
 - **로컬에 영향을 주는 도구는 반드시 Rust Tool Gateway를 거칩니다.** 정책 판정(ALLOW·ASK·DENY)과 승인 대기는 코어와 Runtime이 맡습니다. 단계 내부는 ASK를 "승인 대기 결과"로 받아 루프를 멈추고 Runtime에 돌려줍니다. 기다리는 동안 모델 호출을 붙잡지 않습니다.
-- **`text_stats`처럼 순수 계산만 하는 내부 도구를 Gateway 밖에 둘지는 정하지 않았습니다.** D8은 "Gateway가 정해질 때까지 앱 경로에서 도구를 막는다"만 정했습니다. Tool 계약을 정할 때 함께 정합니다.
+- **`text_stats`처럼 순수 계산만 하는 내부 도구는 명시적으로 등록된 `effect: "none"` 도구일 때만 Gateway 밖(Runtime)에서 실행합니다.** 미등록 이름은 Gateway로 보내 정책 DENY와 감사 기록 대상으로 둡니다([보안·권한 설계](security-design.md) 3.2). D8은 그대로이고, 앱 경로의 도구는 호스트가 Gateway 지원을 알린 뒤에만 켜집니다(같은 문서 3.4·11장).
 - **Provider 호출의 Outbound Policy와 `secret_ref`는 코어의 정책 작업이 생긴 뒤 Provider 공통 계약에 자리만 둡니다.** 예를 들어 요청 전 검사 hook, 키를 `secret_ref`로 받는 설정이 그 자리입니다. 이 문서는 그 정책 내용을 정하지 않습니다.
 - 보안·권한 설계(Tool Gateway, 정책, 허가, Secret, 외부 전송 검사, 감사 기록)는 [보안·권한 설계](security-design.md)(KAN-67)에서 정했습니다.
 
