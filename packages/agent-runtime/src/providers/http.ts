@@ -7,6 +7,18 @@ export const text = (x: unknown): string => typeof x === "string" ? x : "";
 // 계획 생성(generator/provider.ts)의 응답 한도와 같은 값. 출력 한도(최대 16,384 토큰)의 JSON 응답보다 충분히 크다.
 export const MAX_RESPONSE_BYTES = 1_000_000;
 const TOO_LARGE = "API 응답 크기 한도(1MB)를 초과했습니다. 출력 한도 설정을 확인하세요.";
+// Retry-After (RFC 9110): delta-seconds or HTTP-date. Unparseable values mean "no server wait".
+export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
+  const raw = value?.trim();
+  if (!raw) return undefined;
+  if (/^\d+$/.test(raw)) {
+    const ms = Number(raw) * 1000;
+    return Number.isSafeInteger(ms) ? ms : undefined;
+  }
+  if (!/[a-z]/i.test(raw)) return undefined;
+  const at = Date.parse(raw);
+  return Number.isFinite(at) ? Math.max(0, at - now) : undefined;
+}
 
 async function readJson(response: Response, signal: AbortSignal): Promise<unknown> {
   if (Number(response.headers.get("content-length")) > MAX_RESPONSE_BYTES) {
@@ -48,7 +60,8 @@ export async function post(url: string, headers: Record<string, string>, body: u
         : response.status === 429 ? "요청 한도 또는 API 사용 잔액을 확인하세요."
         : response.status === 400 || response.status === 404 ? "모델 ID와 해당 API 지원 여부를 확인하세요."
         : "공급자 서비스 상태를 확인하세요.";
-      throw new AgentError(`API HTTP ${response.status}: ${hint}`);
+      // Message format is matched by execution/errors.ts; the wait travels as a field.
+      throw new AgentError(`API HTTP ${response.status}: ${hint}`, parseRetryAfter(response.headers.get("retry-after")));
     }
     return object(await readJson(response, signal));
   } catch (error) {

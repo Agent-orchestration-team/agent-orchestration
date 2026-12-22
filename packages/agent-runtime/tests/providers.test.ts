@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runModel } from '../src/run.js';
-import { MAX_RESPONSE_BYTES, type Transport } from '../src/providers/http.js';
+import { MAX_RESPONSE_BYTES, parseRetryAfter, type Transport } from '../src/providers/http.js';
+import { AgentError } from '../src/types.js';
 import { modelFailure } from '../src/execution/errors.js';
 import { createOpenAIProvider, GenerationError } from '../src/generator/provider.js';
 const failureCode=async(p:Promise<unknown>)=>{try{await p;}catch(e){return modelFailure(e).code;} assert.fail('오류가 나야 합니다');};
@@ -85,4 +86,23 @@ test('계획 생성: 본문 취소가 실패해도 HTTP 상태 오류 유지',as
  const provider=createOpenAIProvider({key:'k',model:'m'},async()=>broken);
  await assert.rejects(provider.generate({system:'s',context:'c',maxOutputTokens:10,signal:new AbortController().signal}),
   e=>e instanceof GenerationError && e.code==='HTTP_401' && e.retryable===false);
+});
+test('Retry-After는 초와 HTTP-date를 밀리초로 바꾸고 읽을 수 없으면 대기 시간이 없다',()=>{
+ const now=Date.parse('2026-12-22T00:00:00Z');
+ assert.equal(parseRetryAfter('3',now),3000);
+ assert.equal(parseRetryAfter(' 0 ',now),0);
+ assert.equal(parseRetryAfter('Tue, 22 Dec 2026 00:00:05 GMT',now),5000);
+ assert.equal(parseRetryAfter('Mon, 21 Dec 2026 23:59:00 GMT',now),0);
+ for(const bad of [null,'','-1','1.5','soon','2026-12-22',`${'9'.repeat(30)}`]) assert.equal(parseRetryAfter(bad,now),undefined,String(bad));
+});
+test('429·5xx 오류는 서버 대기 시간을 담고 기존 API_HTTP 분류를 유지한다',async()=>{
+ const cases:[number,Record<string,string>,number|undefined][]=[[429,{'retry-after':'7'},7000],[503,{'Retry-After':'2'},2000],[500,{},undefined],[429,{'retry-after':'later'},undefined]];
+ for(const [status,headers,wait] of cases){
+  let calls=0;
+  const transport:Transport=async()=>{calls++;return new Response('SECRET RAW ERROR',{status,headers});};
+  const error=await runModel('openai','hi',env,transport).then(()=>assert.fail('오류가 나야 합니다'),e=>e);
+  assert.ok(error instanceof AgentError); assert.equal(error.retryAfterMs,wait);
+  assert.equal(modelFailure(error).code,`API_HTTP_${status}`); assert.doesNotMatch(error.message,/SECRET/);
+  assert.equal(calls,1,'Provider 계층은 스스로 재시도하지 않는다');
+ }
 });

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { executeDraft, type StepCall } from '../src/execution/run.js';
+import { executeDraft, MAX_RETRY_AFTER_MS, type ExecutionRecord, type StepCall } from '../src/execution/run.js';
+import { runModel } from '../src/run.js';
+import type { Transport } from '../src/providers/http.js';
 import { DEMO_REQUEST, sampleDraft } from '../src/generator/demo.js';
 const saved = () => ({ outcome: 'draft', request: DEMO_REQUEST, response: sampleDraft() });
 const inputs = { proposals: '원본 A: 짧은 개발 기간. B: 높은 사용자 가치. C: 차별 기능.', requirements: '첨부 자료만 사용' };
@@ -216,4 +218,108 @@ test('모델 응답 크기 초과는 실행 기록에 MODEL_RESPONSE_TOO_LARGE�
   const r = await executeDraft(saved(), inputs, async (prompt, sig) => (await runModel('openai', prompt, env, async () => big(), { signal: sig })).text, signal());
   assert.equal(r.status, 'failed'); assert.equal(r.error, 'MODEL_RESPONSE_TOO_LARGE');
   assert.equal(r.diagnostic?.phase, 'model_call'); assert.match(r.diagnostic!.message, /크기 한도\(1MB\)/);
+});
+
+// KAN-54: 429·5xx 재시도. 실제 네트워크 없이 고정 HTTP 응답을 순서대로 돌려주는 Transport를 쓴다.
+const retryEnv = { OPENAI_API_KEY: 'fake', OPENAI_MODEL: 'test-gpt' };
+function scripted(failures: Response[]): { transport: Transport; calls: () => number } {
+  let calls = 0;
+  const transport: Transport = async (_url, init) => {
+    calls++;
+    const failure = failures.shift();
+    if (failure) return failure;
+    const p = JSON.parse(JSON.parse(String(init?.body)).input);
+    const review = p.task.kind === 'final_review';
+    const text = JSON.stringify({ outputs: Object.fromEntries(p.output_ports.map((x: any) => [x.name, '단계 결과'])), verdict: review ? 'pass' : null, issues: [] });
+    return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }] });
+  };
+  return { transport, calls: () => calls };
+}
+const viaHttp = (transport: Transport): StepCall => async (prompt, sig, responseSchema) =>
+  (await runModel('openai', prompt, retryEnv, transport, { signal: sig, ...(responseSchema ? { responseSchema } : {}) })).text;
+const status = (code: number, headers: Record<string, string> = {}) => new Response('upstream', { status: code, headers });
+function recordingSleep() {
+  const waits: number[] = [];
+  return { waits, sleep: async (ms: number) => { waits.push(ms); } };
+}
+
+test('429에 Retry-After가 있으면 그 값만 기다리고 재시도 기록에 cause: retry를 남긴다', async () => {
+  const http = scripted([status(429, { 'retry-after': '3' })]);
+  const { waits, sleep } = recordingSleep();
+  const r = await executeDraft(saved(), inputs, viaHttp(http.transport), signal(), {}, { sleep });
+  assert.equal(r.status, 'completed');
+  assert.deepEqual(waits, [3000], '지수 백오프 대신 서버 값만 쓴다');
+  assert.equal(http.calls(), r.steps.length + 1); // 모델 단계마다 1회 + 재시도 1회
+  assert.equal(r.retries?.length, 1);
+  assert.deepEqual({ ...r.retries![0], at: undefined }, { cause: 'retry', node_id: r.steps[0]!.node_id, retry: 1, error: 'API_HTTP_429', delay_ms: 3000, delay_source: 'retry_after', at: undefined });
+});
+
+test('서버 대기 시간이 없는 5xx는 지수 백오프로 최대 2회 재시도한 뒤 성공한다', async () => {
+  const http = scripted([status(503), status(502)]);
+  const { waits, sleep } = recordingSleep();
+  const r = await executeDraft(saved(), inputs, viaHttp(http.transport), signal(), {}, { sleep });
+  assert.equal(r.status, 'completed');
+  assert.deepEqual(waits, [1000, 2000]);
+  assert.deepEqual(r.retries?.map(x => [x.cause, x.retry, x.error, x.delay_source]), [['retry', 1, 'API_HTTP_503', 'backoff'], ['retry', 2, 'API_HTTP_502', 'backoff']]);
+});
+
+test('2회 재시도 뒤에도 5xx면 더 부르지 않고 최종 실패와 재시도 기록을 남긴다', async () => {
+  const http = scripted([status(500), status(500, { 'retry-after': '1' }), status(500), status(500)]);
+  const { waits, sleep } = recordingSleep();
+  const r = await executeDraft(saved(), inputs, viaHttp(http.transport), signal(), {}, { sleep });
+  assert.equal(r.status, 'failed'); assert.equal(r.error, 'API_HTTP_500');
+  assert.equal(r.diagnostic?.phase, 'model_call');
+  assert.equal(http.calls(), 3, '최초 1회 + 재시도 2회');
+  assert.deepEqual(waits, [1000, 1000]);
+  assert.deepEqual(r.retries?.map(x => x.delay_source), ['backoff', 'retry_after']);
+  assert.equal(r.steps.length, 0);
+});
+
+test('400·401·403·404는 재시도하지 않고 즉시 실패한다', async () => {
+  for (const code of [400, 401, 403, 404]) {
+    const http = scripted([status(code, { 'retry-after': '1' })]);
+    const { waits, sleep } = recordingSleep();
+    const r = await executeDraft(saved(), inputs, viaHttp(http.transport), signal(), {}, { sleep });
+    assert.equal(r.status, 'failed'); assert.equal(r.error, `API_HTTP_${code}`);
+    assert.equal(http.calls(), 1); assert.deepEqual(waits, []); assert.equal(r.retries, undefined);
+  }
+});
+
+test('응답 형식 오류처럼 HTTP 상태가 아닌 실패는 재시도하지 않는다', async () => {
+  let calls = 0;
+  const { waits, sleep } = recordingSleep();
+  const r = await executeDraft(saved(), inputs, async () => { calls++; return '산문 답변'; }, signal(), {}, { sleep });
+  assert.equal(r.error, 'MODEL_INVALID_JSON'); assert.equal(calls, 1); assert.deepEqual(waits, []);
+});
+
+test('상한을 넘는 Retry-After는 짧게 기다리지 않고 원래 분류로 즉시 실패한다', async () => {
+  const http = scripted([status(429, { 'retry-after': String(MAX_RETRY_AFTER_MS / 1000 + 1) })]);
+  const { waits, sleep } = recordingSleep();
+  const r = await executeDraft(saved(), inputs, viaHttp(http.transport), signal(), {}, { sleep });
+  assert.equal(r.status, 'failed'); assert.equal(r.error, 'API_HTTP_429');
+  assert.equal(http.calls(), 1); assert.deepEqual(waits, []);
+});
+
+test('재시도 기록은 대기 전에 저장되고 대기 중 취소하면 다시 부르지 않고 취소로 끝난다', async () => {
+  const http = scripted([status(503)]);
+  const controller = new AbortController();
+  const saves: ExecutionRecord[] = [];
+  const r = await executeDraft(saved(), inputs, viaHttp(http.transport), controller.signal, {}, {
+    checkpoint: async rec => { saves.push(rec); },
+    sleep: async (_ms, sig) => {
+      assert.equal(saves.at(-1)?.retries?.[0]?.cause, 'retry', '대기 전에 재시도 시도가 저장되어야 한다');
+      controller.abort(); sig.throwIfAborted();
+    },
+  });
+  assert.equal(r.status, 'cancelled'); assert.equal(r.error, 'CANCELLED_OR_TIMEOUT');
+  assert.equal(http.calls(), 1); assert.equal(r.retries?.length, 1);
+});
+
+test('전체 실행 제한 시간이 서버 대기 시간보다 먼저 끝나면 실제 대기를 중단한다', async () => {
+  const http = scripted([status(429, { 'retry-after': '30' })]);
+  const started = Date.now();
+  const r = await executeDraft(saved(), inputs, viaHttp(http.transport), AbortSignal.timeout(100));
+  assert.equal(r.status, 'cancelled'); assert.equal(r.error, 'CANCELLED_OR_TIMEOUT');
+  assert.equal(http.calls(), 1);
+  assert.ok(Date.now() - started < 5000, '30초 대기를 끝까지 기다리지 않는다');
 });

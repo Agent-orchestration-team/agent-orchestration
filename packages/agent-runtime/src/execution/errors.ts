@@ -15,6 +15,10 @@ export function modelFailure(error: unknown): { code: string; message: string } 
   if (error.message.includes('.env') || error.message.includes('FACTCHAT_BASE_URL') || error.message.includes('AI_BACKEND')) return { code: 'MODEL_CONFIG_ERROR', message: '.env의 공급자·키·모델·Gateway 주소 설정을 확인하세요.' };
   return { code: 'MODEL_CONNECTION_ERROR', message: '네트워크 또는 공급자 응답 형식을 확인하세요.' };
 }
+// Rate limit and server-side failures are transient; other HTTP codes (400·401·403·404…) are not.
+export function isRetryableModelFailure(code: string): boolean {
+  return /^API_HTTP_(429|5\d\d)$/.test(code);
+}
 export function parseModelJson(raw: string): unknown {
   const trimmed = raw.trim();
   // Accept exactly one wrapping JSON fence; never extract arbitrary braces from prose.

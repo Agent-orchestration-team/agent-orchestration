@@ -4,7 +4,9 @@ import { stepResponseSchema } from './schema.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { GeneratorRequestSchema } from '../generator/schema.js';
-import { modelFailure, parseModelJson } from './errors.js';
+import { isRetryableModelFailure, modelFailure, parseModelJson } from './errors.js';
+import { AgentError } from '../types.js';
+import { setTimeout as delay } from 'node:timers/promises';
 import { validateDraft } from '../generator/validate.js';
 
 export type StepCall = (prompt: string, signal: AbortSignal, responseSchema?: Record<string, unknown>) => Promise<string>;
@@ -15,6 +17,15 @@ export const STEP_CONTEXT_CHARS = 40_000;
 // Reserve the remaining space for original inputs, task instructions and JSON framing.
 const INTERMEDIATE_OUTPUT_CHARS = STEP_CONTEXT_CHARS * 0.6;
 
+// Model-call retry policy for 429·5xx (KAN-54). A server Retry-After wins; otherwise
+// exponential backoff RETRY_BASE_DELAY_MS * 2^(retry-1). A server wait above the cap is
+// not honoured by waiting less: the call fails with its original classification instead.
+export const MODEL_CALL_RETRIES = 2;
+export const RETRY_BASE_DELAY_MS = 1_000;
+export const MAX_RETRY_AFTER_MS = 60_000;
+export interface RetryRecord { cause: 'retry'; node_id: string; retry: number; error: string; delay_ms: number; delay_source: 'retry_after' | 'backoff'; at: string }
+export type Sleep = (ms: number, signal: AbortSignal) => Promise<void>;
+const sleep: Sleep = (ms, signal) => delay(ms, undefined, { signal });
 export const ExecutionInput = z.record(z.string(), z.string().min(1).max(20000));
 export const RevisionOptions = z.object({ maxRevisions: z.number().int().min(0).max(3).default(2) }).strict();
 export interface ExecutionRecord {
@@ -29,11 +40,13 @@ export interface ExecutionRecord {
   current_node: string | null;
   updated_at: string;
   steps: { attempt: number; node_id: string; outputs: Record<string, string>; verdict: string | null; issues: string[] }[];
+  // Present only after a retried model call; one entry per retry (cause: 'retry').
+  retries?: RetryRecord[];
   output: Record<string, string>; error: string | null;
   diagnostic?: { node_id: string | null; phase: string; message: string; fields: string[] };
 }
 // Only text ports and LLM steps are supported; reject unsupported graphs before any call.
-export async function executeDraft(saved: unknown, rawInputs: unknown, call: StepCall, signal: AbortSignal, options: { maxRevisions?: number } = {}, hooks: { checkpoint?: (record: ExecutionRecord) => Promise<void>; checkOnly?: boolean } = {}): Promise<ExecutionRecord> {
+export async function executeDraft(saved: unknown, rawInputs: unknown, call: StepCall, signal: AbortSignal, options: { maxRevisions?: number } = {}, hooks: { checkpoint?: (record: ExecutionRecord) => Promise<void>; checkOnly?: boolean; sleep?: Sleep } = {}): Promise<ExecutionRecord> {
   const record: ExecutionRecord = { id: randomUUID(), status: 'failed', current_node: null, updated_at: new Date().toISOString(), revisions: 0, steps: [], output: {}, error: null };
   const persist = async () => {
     record.updated_at = new Date().toISOString();
@@ -110,7 +123,24 @@ export async function executeDraft(saved: unknown, rawInputs: unknown, call: Ste
       await persist();
       signal.throwIfAborted();
       phase = 'model_call';
-      const raw = await call(prompt, signal, stepResponseSchema(n.output_ports, isReview));
+      const schema = stepResponseSchema(n.output_ports, isReview);
+      let raw: string;
+      for (let retry = 0; ; retry++) {
+        signal.throwIfAborted();
+        try { raw = await call(prompt, signal, schema); break; } catch (e) {
+          if (signal.aborted || retry >= MODEL_CALL_RETRIES) throw e;
+          const code = modelFailure(e).code;
+          if (!isRetryableModelFailure(code)) throw e;
+          const server = e instanceof AgentError ? e.retryAfterMs : undefined;
+          if (server !== undefined && server > MAX_RETRY_AFTER_MS) throw e;
+          const delayMs = server ?? RETRY_BASE_DELAY_MS * 2 ** retry;
+          (record.retries ??= []).push({ cause: 'retry', node_id: n.id, retry: retry + 1, error: code, delay_ms: delayMs,
+            delay_source: server === undefined ? 'backoff' : 'retry_after', at: new Date().toISOString() });
+          await persist();
+          // Rejects on cancellation or the run deadline; the catch below records it as cancelled.
+          await (hooks.sleep ?? sleep)(delayMs, signal);
+        }
+      }
       signal.throwIfAborted();
       phase = 'json_parse';
       const parsed = parseModelJson(raw);
