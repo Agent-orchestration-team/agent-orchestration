@@ -73,18 +73,19 @@ mod tests {
         use tauri::Manager;
         let app = tauri::test::mock_app();
         let handle = app.handle();
-        let key = "AGENT_WORKSPACE_DATA_DIR";
+        const KEY: &str = "AGENT_WORKSPACE_DATA_DIR";
+        let dir = std::env::temp_dir().join("agent-workspace-override");
+        let original = std::env::var_os(KEY);
         // Only this test reads or writes the variable.
-        unsafe { std::env::set_var(key, "/tmp/agent-workspace-override") };
-        assert_eq!(
-            super::data_root(handle).unwrap(),
-            std::path::PathBuf::from("/tmp/agent-workspace-override")
-        );
-        unsafe { std::env::remove_var(key) };
-        assert_eq!(
-            super::data_root(handle).unwrap(),
-            handle.path().app_data_dir().unwrap()
-        );
+        unsafe { std::env::set_var(KEY, &dir) };
+        let overridden = super::data_root(handle);
+        unsafe { std::env::remove_var(KEY) };
+        let fallback = super::data_root(handle);
+        if let Some(value) = original {
+            unsafe { std::env::set_var(KEY, value) };
+        }
+        assert_eq!(overridden.unwrap(), dir);
+        assert_eq!(fallback.unwrap(), handle.path().app_data_dir().unwrap());
     }
 
     #[test]
