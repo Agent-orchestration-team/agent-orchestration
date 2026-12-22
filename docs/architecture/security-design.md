@@ -286,7 +286,7 @@ Runtime → 호스트 (응답)
 - 모델은 한 차례에 도구 호출을 여럿 낼 수 있고, 공급자는 그 호출마다 같은 ID의 결과를 받아야 다음으로 넘어갑니다(1.1). 그래서 **한 차례의 호출 전체를 "묶음" 하나로 판정·승인·실행합니다.** [제안]
 - 순서:
   0. 순서의 앞 조건: 실행 등록(5.3, 첫 `step.status`·응답의 `runId`) → 시도 등록(`step.attempt`) → 그 시도의 첫 호스트 요청. Rust는 이 순서가 아닌 요청을 `CONTEXT_MISMATCH`로 거부합니다.
-  1. Runtime이 `effect: "none"`이 아닌 호출을 모두 `tool.check { batch_id, permission_context, items: [ToolRequest…] }`로 보냅니다. 계산 도구 호출은 묶음에 넣지 않고, 묶음 실행이 끝난 뒤 Runtime이 실행합니다.
+  1. Runtime이 `effect: "none"`이 아닌 호출을 모두 `tool.check { permission_context, parent_batch_id?, items: [ToolRequest…] }`로 보냅니다. `batch_id`는 Rust가 만들어 응답 `{ batch_id, items: [{ item_id, decision, reason_code }] }`로 돌려주고, `tool.wait`·`tool.execute`는 그 값을 씁니다. 계산 도구 호출은 묶음에 넣지 않고, 묶음 실행이 끝난 뒤 Runtime이 실행합니다.
   2. Rust가 항목마다 판정합니다. 이 단계에서는 아무것도 실행하지 않습니다.
   3. 묶음의 결과:
      - 하나라도 DENY → 묶음 전체를 실행하지 않습니다. 단계를 실패로 끝냅니다.
@@ -294,7 +294,7 @@ Runtime → 호스트 (응답)
      - 모두 ALLOW → 바로 4번
   4. Runtime이 `tool.execute { batch_id, permission_context }`를 보냅니다. Rust는 항목을 모델이 낸 순서대로 실행하고, 각 항목은 실행 직전에 다시 확인합니다(8.3).
   5. 실행 중 한 항목이 `STATE_CHANGED`·`TOOL_FAILED`로 끝나면 그 뒤 항목은 실행하지 않습니다. 앞에서 끝난 항목은 되돌리지 않습니다(결과와 감사 기록에 남음). `STATE_CHANGED`의 처리는 4.3.1입니다. `TOOL_FAILED`면 묶음은 `done`(끝난 항목의 결과만 기록)으로 닫히고, 모델을 다시 부르지 않고 단계가 `TOOL_FAILED`(phase `tool_execute`)로 실패합니다. [제안]
-  6. Runtime은 그 차례의 **모든 호출 ID가 최종 결과를 가진 뒤에만** 결과를 한 번에 모델에 돌려줍니다.
+  6. Runtime은 그 차례의 **모든 호출 ID가 최종 결과를 가진 뒤에만** 결과를 한 번에 모델에 돌려줍니다. 기준은 모델이 그 차례에 낸 호출 목록입니다. 파일 도구·계산 도구·다시 판정한 묶음의 결과를 원래 호출 순서로 다시 놓고, 호출의 ID와 이름을 그대로 써서 `next(results)`를 한 번 부릅니다(`src/providers/tool-session.ts:19-27`).
 - **판정 결과와 처리:**
 
 | 묶음 결과 | 단계 | 기록 |
@@ -310,8 +310,8 @@ Runtime → 호스트 (응답)
 | 보장 | 안 되면 | 확인 |
 | --- | --- | --- |
 | 한 번 끝난 항목은 다시 실행하지 않는다 | 같은 묶음에 두 번째 `tool.execute`가 오면 실행하지 않고 거부합니다(아래 상태 규칙). 끝난 항목의 결과는 Rust가 묶음 기록에 두고, 다시 판정할 때 그 결과를 씁니다 | S5: 같은 묶음에 `tool.execute`를 두 번 보냄 → 두 번째는 거부, 파일 효과는 한 번 |
-| 바뀐 항목과 그 뒤 항목만 다시 판정한다 | 항목 k에서 `STATE_CHANGED`가 나면, k와 그 뒤의 실행하지 않은 항목을 **같은 호출 ID 그대로** 새 묶음(`parent_batch_id` = 원래 묶음)으로 만들어 지금 상태로 판정합니다. k 앞의 `done` 항목은 새 묶음에 넣지 않고 원래 결과를 씁니다 | S5: 3개 중 2번째에서 상태가 바뀜 → 1번째는 한 번만 실행, 2·3번째만 다시 판정 |
-| 모델에는 호출 ID마다 최종 결과를 한 번만 돌려준다 | 새 묶음이 모두 ALLOW면 실행하고, ASK면 기다리고(6장), DENY·거부면 단계를 실패로 끝냅니다(이때 모델에 돌려주지 않음). `NOT_EXECUTED`는 중간 상태이고 모델에 보내지 않습니다. 원래 묶음의 `done` 결과와 새 묶음의 결과가 모두 모여야 `next(results)`를 부릅니다 | S5·S6: 2번째 항목이 다시 ASK가 된 경우, 승인 뒤 모델이 받는 결과가 3개 ID 각각 하나 |
+| 바뀐 항목과 그 뒤 항목만 다시 판정한다 | 항목 k에서 `STATE_CHANGED`가 나면, k와 그 뒤의 실행하지 않은 항목을 **같은 호출 ID 그대로** 새 묶음으로 판정합니다. Runtime은 `tool.check`에 `parent_batch_id`(원래 묶음)를 넣고, Rust는 그 묶음이 같은 문맥이고 `STATE_CHANGED`로 멈춘 묶음인지 확인합니다(아니면 `CONTEXT_MISMATCH`). k 앞의 `done` 항목은 새 묶음에 넣지 않고 원래 결과를 씁니다 | S5: 3개 중 2번째에서 상태가 바뀜 → 1번째는 한 번만 실행, 2·3번째만 다시 판정 |
+| 모델에는 호출 ID마다 최종 결과를 한 번만 돌려준다 | 새 묶음이 모두 ALLOW면 실행하고, ASK면 기다리고(6장), DENY·거부면 단계를 실패로 끝냅니다(이때 모델에 돌려주지 않음). `NOT_EXECUTED`는 중간 상태이고 모델에 보내지 않습니다. 원래 묶음의 `done` 결과와 새 묶음의 결과가 모두 모여야 4.3의 6번대로(원래 호출 순서·ID·이름) `next(results)`를 부릅니다 | S5·S6: 2번째 항목이 다시 ASK가 된 경우, 승인 뒤 모델이 받는 결과가 3개 ID 각각 하나 |
 | 다시 판정은 끝이 있다 | 한 차례에서 다시 판정은 2번까지입니다. 세 번째 `STATE_CHANGED`면 단계를 실패(`TOOL_FAILED`, phase `tool_execute`)로 끝냅니다 | S5: 대상을 계속 바꾸는 가짜 파일 시스템 |
 
 - 같은 차례의 호출 ID는 Runtime이 차례마다 하나씩만 씁니다. 공급자가 같은 ID를 두 번 내면 그 차례를 `INVALID_TOOL_INPUT`로 보고 실행하지 않습니다. [제안]
@@ -399,12 +399,12 @@ host_runs[host_request_id] = {
 ```
 
 - 화면에 보이는 `step.status`는 바꾸지 않습니다(재시도에 `Running`을 다시 보내지 않는 지금 규칙 유지).
-- **묶음은 만들 때의 문맥에 묶입니다.** `tool.check`를 받으면 Rust는 묶음에 `{host_request_id, run_id, node_id, attempt}`를 저장합니다. `tool.execute`·`tool.wait`는 `batch_id`와 함께 같은 `permission_context`를 보내고, Rust는 다음을 모두 확인합니다.
+- **묶음은 만들 때의 문맥에 묶입니다.** `tool.check`를 받으면 Rust는 `batch_id`를 만들어 응답으로 돌려주고, 묶음에 `{host_request_id, run_id, node_id, attempt}`를 저장합니다. `tool.execute`·`tool.wait`는 `batch_id`와 함께 같은 `permission_context`를 보내고, Rust는 다음을 모두 확인합니다.
   - 요청의 문맥이 묶음에 저장된 문맥과 같다
   - 그 단계가 아직 `running_nodes`에 있고, 그 값이 묶음의 `attempt`와 같다
 - 그 단계에 새 `step.attempt`가 오거나 끝 상태(`Completed`·`Failed`·`Cancelled` 등)가 오면, Rust는 옛 시도의 열린 묶음을 모두 `cancelled`로 바꿉니다. 그 뒤의 `tool.execute`·`tool.wait`는 `CONTEXT_MISMATCH`로 거부합니다.
 - 이 이벤트를 보내지 않는 Runtime(기능이 꺼진 조합)에서는 도구가 켜지지 않습니다(3.4).
-- 확인: S3(두 번째 시도의 `step.attempt`가 오고 옛 시도의 묶음이 거부됨, 단계가 끝난 뒤 묶음 거부), S4(다른 단계·실행의 `batch_id`로 `tool.execute` → 거부).
+- 확인: S3(첫 시도와 재시도의 첫 `tool.check`가 각각 `batch_id`를 받고 이어지는 `tool.wait`·`tool.execute`가 같은 ID를 씀, 두 번째 시도의 `step.attempt`가 오고 옛 시도의 묶음이 거부됨, 단계가 끝난 뒤 묶음 거부), S4(다른 단계·실행의 `batch_id`로 `tool.execute` → 거부).
 
 - `execution.json`의 `resumed_from`은 Runtime이 쓰는 값이라 사슬의 기준으로 쓰지 않습니다.
 - 앱 데이터 폴더의 기존 실행(이 표가 생기기 전)은 사슬이 없으므로 허가가 이어지지 않습니다. 다시 묻는 쪽으로 안전합니다.
@@ -436,7 +436,7 @@ host_runs[host_request_id] = {
 ### 6.2 기본: 같은 실행이 기다렸다가 계속합니다
 
 - **상주 sidecar에서 같은 실행이 기다립니다(기획대로).** 순서는 다음과 같습니다. [제안]
-  1. `tool.check`의 결과에 ASK가 있으면 Rust가 묶음을 `waiting`으로 두고, 항목의 요약(action, target, 대상 상태, `request_hash`)을 허가 저장소에 적습니다(6.3에 씀).
+  1. `tool.check`의 결과에 ASK가 있으면 Rust가 만든 `batch_id`의 묶음을 `waiting`으로 두고, 항목의 요약(action, target, 대상 상태, `request_hash`)을 허가 저장소에 적습니다(6.3에 씀).
   2. Runtime이 단계를 `waiting_approval`로 두고 `approval_request`를 적어 기록을 저장한 뒤 `Attention` + `reason: "approval"`을 보냅니다.
   3. Runtime이 `tool.wait { batch_id, permission_context }`를 보내고 기다립니다. 도구 루프의 대화 이력은 Runtime 메모리에만 있고 파일에 쓰지 않습니다.
   4. 사용자가 결정하면 Rust가 묶음을 `decided`(또는 `rejected`)로 바꾸고 허가를 저장한 뒤 `tool.wait`에 결정을 돌려줍니다. 감사 기록을 남깁니다.
@@ -462,10 +462,10 @@ host_runs[host_request_id] = {
 - 이 기록은 중단된 실행(KAN-52)으로 보입니다. 이 경우에만 실행 중 승인 설계의 방식(끝내고 새 실행으로 잇기)을 씁니다. [제안]
   - **결정의 기준은 실행 중 승인 설계 3.4와 같이 Runtime의 결정 표식 한 곳입니다.** Rust 묶음·허가는 그 표식을 따라가는 기록이고, 표식과 어긋나면 허가를 만들지 않는 쪽으로 갑니다.
   - 쓰는 순서:
-    1. 호스트가 원래 실행 프로세스가 끝났음을 확인합니다(`recoverInterrupted`와 같은 조건, 계약 3.11).
+    1. 호스트가 원래 실행 프로세스가 끝났음을 확인합니다(`recoverInterrupted`와 같은 조건, 계약 3.11). 원본은 `running`으로 남아 있으므로, `task.approve`에 선택 필드 `recoverInterrupted`(기본 `false`)를 더합니다. 뜻은 `task.resume`과 같고, 원본이 `running`이며 `approval_request.kind: "tool"`인 `waiting_approval` 단계가 있을 때만 받습니다. `true`가 아니거나 그런 단계가 없으면 지금처럼 거부합니다. 단계 승인(`kind: "step"`)의 `task.approve`는 바뀌지 않습니다.
     2. Rust가 새 결정 ID(`tool_decision_id`, UUID)를 만들고, 묶음을 `waiting` → `deciding`으로 바꾸며 그 ID와 사용자가 고른 결정(항목별 범위·거부)을 묶음 기록에 적습니다. 이 단계에서는 허가를 만들지 않습니다.
-    3. 호스트가 `tool_decision_id`를 넣은 `task.approve`를 보냅니다. Runtime이 결정 표식(`approvals/<대기 실행 ID>.json`)을 배타 생성하고 첫 저장 커밋(`<대기 실행 ID>.commit.json`)을 만든 뒤 새 실행을 저장합니다(실행 중 승인 설계 3.4, PR #128의 계약 3.12). 표식 내용은 PR #128이 구현한 `{run_id, decided_at, approved}`에 **`tool_decision_id` 하나를 더한 것**입니다(더하기만, 기존 필드와 커밋 파일은 그대로).
-    4. Rust는 그 요청의 첫 이벤트·응답에서 새 `runId`를 등록할 때(5.3), 커밋 파일과 표식을 읽기 전용으로 엽니다. **승자는 커밋의 `run_id`가 가리키는 표식이고, 그 표식의 `tool_decision_id`와 같은 ID를 가진 Rust 묶음만 이깁니다.** 커밋의 `run_id`, 표식의 `run_id`, 등록한 `runId`가 같고 `tool_decision_id`도 같을 때만 묶음을 `decided`로 바꾸고 허가를 만듭니다. 하나라도 다르면 그 묶음은 `superseded`이고 허가는 없습니다. 두 인스턴스가 다른 결정을 적어도 표식에 들어간 ID는 하나이므로, 진 쪽의 결정은 허가가 되지 않습니다.
+    3. 호스트가 `tool_decision_id`와 `recoverInterrupted: true`를 넣은 `task.approve`를 보냅니다. Runtime이 결정 표식(`approvals/<대기 실행 ID>.json`)을 배타 생성하고, 첫 저장 직전에 커밋(`<대기 실행 ID>.commit.json`, 내용 `{run_id}`)을 배타 생성한 뒤 새 실행을 저장합니다(실행 중 승인 설계 3.4, PR #128 74b9671의 계약 3.12). 표식 내용은 PR #128이 구현한 `{run_id, decided_at, approved}`에 **`tool_decision_id` 하나를 더한 것**입니다. 커밋 파일은 바꾸지 않습니다.
+    4. Rust는 그 요청의 첫 이벤트·응답에서 새 `runId`를 등록할 때(5.3), 커밋 파일과 표식을 읽기 전용으로 엽니다. **승자는 커밋의 `run_id`가 가리키는 표식이고, 그 표식의 `tool_decision_id`와 같은 ID를 가진 Rust 묶음만 이깁니다.** 커밋의 `run_id`, 표식의 `run_id`, 등록한 `runId`가 같고 `tool_decision_id`도 같을 때만 묶음을 `decided`로 바꾸고 허가를 만듭니다. 하나라도 다르거나 확인할 수 없으면(파일이 없음, 옛 표식처럼 `tool_decision_id`가 없음) 그 묶음은 `superseded`이고 허가는 없습니다. **승자 조건은 여기 한 곳이고, 아래 복구 표는 모두 이 조건을 씁니다.** 두 인스턴스가 다른 결정을 적어도 표식에 들어간 ID는 하나이므로, 진 쪽의 결정은 허가가 되지 않습니다.
        - `decided`와 그 허가는 한 번에 씁니다(허가 저장소의 한 트랜잭션 또는 파일 하나의 원자적 교체). 중간에 멈춰 `decided`가 없으면 허가 없음으로 보고, 다시 켤 때 이 4번을 다시 합니다.
     5. 새 실행이 그 단계를 처음부터 다시 돌립니다. Rust는 실행 ID를 등록하기 전에는 그 실행의 `tool.check`를 받지 않으므로(5.3), **첫 도구 판정은 4번이 끝난 뒤**에만 일어납니다.
     6. Rust가 만드는 허가는 사용자가 고른 범위입니다.
@@ -477,12 +477,12 @@ host_runs[host_request_id] = {
 | 멈춘 자리 | 남은 것 | 복구 | 안전한 쪽 |
 | --- | --- | --- | --- |
 | 2번 뒤, 3번 전 | Rust `deciding`, 표식 없음 | 묶음을 `waiting`으로 되돌림. 사용자가 다시 결정 | 결정이 없던 것으로 봄 |
-| 3번의 표식 뒤, 새 실행 기록 전 | 표식 있음, 새 기록 없음, Rust `deciding` | 실행 중 승인 설계 3.4대로 그 대기 기록에 `from`으로 다시 시작. Rust는 표식의 `run_id`로 기록을 찾지 못하므로 묶음을 `superseded`로 두고 허가를 만들지 않음 | 새 실행의 도구는 다시 물음 |
-| 새 실행 기록 뒤, 4번 전 | 표식·새 기록 있음, Rust `deciding` | 새 실행은 중단된 실행(KAN-52)으로 보임. Rust가 그 실행의 이어하기를 보낼 때, 이어받는 실행 ID가 표식의 `run_id`와 같으면 `decided`·허가 생성 | 맞지 않으면 허가 없음 |
-| 다른 앱 인스턴스가 먼저 표식을 만듦 | 표식의 `tool_decision_id`·`run_id`가 이 Rust의 묶음과 다름 | 이 Rust의 `deciding`은 `superseded`, 허가 없음 | 다시 물음 |
+| 3번의 표식 뒤, 새 실행 기록 전 | 표식 있음, 새 기록 없음, Rust `deciding` | 실행 중 승인 설계 3.4·계약 3.12대로 다시 시작. 새로 이어받는 실행은 4번의 승자 조건(커밋·표식의 `run_id`)에 맞지 않으므로 `superseded`, 허가 없음 | 새 실행의 도구는 다시 물음 |
+| 새 실행 기록 뒤, 4번 전 | 표식·커밋·새 기록 있음, Rust `deciding` | 새 실행은 중단된 실행(KAN-52)으로 보임. Rust가 그 실행의 이어하기를 보낼 때 4번의 승자 조건을 그대로 확인해, 모두 맞을 때만 `decided`·허가 생성 | 하나라도 확인할 수 없으면 `superseded`, 허가 없음 |
+| 다른 앱 인스턴스가 먼저 표식을 만듦 | 4번의 승자 조건에 맞지 않음 | 이 Rust의 `deciding`은 `superseded`, 허가 없음 | 다시 물음 |
 
   - 결과: 결정은 표식 하나로 정해지고, Rust 허가는 표식과 맞을 때만 생깁니다. 어긋나면 도구를 다시 묻게 될 뿐, 승인하지 않은 실행이 허가를 얻는 일은 없습니다. 거부 결정은 `task.approve`의 값으로 Runtime이 단계에 적용하므로(6.5) Rust 기록과 무관하게 지켜집니다.
-  - 확인(S6b): 위 네 자리와 4번의 `decided`·허가 쓰기 도중에 프로세스를 멈추는 테스트 각각, 같은 기록에 두 인스턴스가 **서로 다른** 결정을 하는 테스트(진 쪽 결정의 허가가 없음). `tool_decision_id`가 없는 PR #128 형식의 표식도 읽힘. 각 경우 표식이 하나뿐이고, 허가는 표식과 맞을 때만 있으며, 새 실행의 첫 `tool.check`가 4번보다 먼저 처리되지 않는지 봅니다.
+  - 확인(S6b): 위 네 자리와 4번의 `decided`·허가 쓰기 도중에 프로세스를 멈추는 테스트 각각, 정상·복구 두 경로에서 두 인스턴스가 **서로 다른** 결정을 하는 테스트(진 쪽 결정의 허가가 없음). `tool_decision_id`가 없는 PR #128 형식의 표식 → 읽히지만 허가 없음. `recoverInterrupted` 없이 `running` 원본에 `task.approve` → 거부. 각 경우 표식이 하나뿐이고, 허가는 표식과 맞을 때만 있으며, 새 실행의 첫 `tool.check`가 4번보다 먼저 처리되지 않는지 봅니다.
 - 이 예외 경로에서 다루지 않는 것:
   - **모델이 같은 호출을 다시 낸다는 보장이 없습니다.** 긴 파일 본문이 바이트까지 같을 가능성은 낮습니다. 다르면 다시 묻습니다. [추정] 인수를 빼고 (action, target)만 맞추면 승인과 다른 내용으로 덮어써도 통과하므로 1회 허가에서는 그렇게 하지 않습니다.
   - **승인 전에 같은 단계에서 이미 실행된 동작이 다시 실행될 수 있습니다.** 예를 들어 자동 허용으로 만든 파일은 두 번째에 "이미 있음"이 되어 `file.overwrite`(HIGH)로 다시 묻게 될 수 있습니다. 이미 성공한 호출을 건너뛰는 규칙은 넣지 않습니다. 같은 인수가 다시 온다는 보장이 없어 효과가 작기 때문입니다. [추정]
@@ -522,7 +522,7 @@ approvals[] 항목 = { kind: "tool", node_id, batch_id, items: [{ item_id, decis
 
 - 화면이 도구 승인 대기를 보이는 데 필요한 값은 위 `approval_request`가 전부입니다. 항목마다 기획의 승인 화면 최소 정보(Tool, Action, Target, 요청 이유, Risk, 영향 범위)가 있습니다. [기획]
 - 같은 실행이 기다리는 동안의 결정은 호스트가 받아 Rust가 처리합니다(6.2). 결정 값은 `{ batch_id, items: { [item_id]: "once" | "run" | "workflow" | "reject" } }`입니다.
-- 앱이 꺼진 뒤의 결정은 `task.approve`에 선택 필드 `tools?: { [nodeId]: { [itemId]: "once" | "run" | "workflow" | "reject" } }`를 더해 보냅니다.
+- 앱이 꺼진 뒤의 결정은 `task.approve`에 선택 필드 `tools?: { [nodeId]: { [itemId]: "once" | "run" | "workflow" | "reject" } }`, `toolDecisionId?`(Rust가 만든 `tool_decision_id`, 표식에 씀), `recoverInterrupted?`(6.3의 1번)를 더해 보냅니다.
   - 그 단계 묶음의 모든 `item_id`가 있어야 합니다. 빠지거나 모르는 `item_id`면 `OPERATION_FAILED`입니다.
   - HIGH 항목에 `"run"`·`"workflow"`를 주면 `OPERATION_FAILED`입니다.
 - `request_hash`와 대상 상태는 Rust 허가 저장소에만 둡니다. 실행 기록에는 두지 않습니다.
@@ -713,7 +713,7 @@ approvals[] 항목 = { kind: "tool", node_id, batch_id, items: [{ item_id, decis
 
 - **지금 코드:** 실행 기록의 `snapshot.inputs`는 모델 호출 전에, 계획 기록의 `request`는 생성이 실패해도 저장됩니다(1.5). 그대로 두면 막은 값이 로컬 기록에 원문으로 남습니다.
 - **정한 방식: 막을 값은 디스크에 쓰기 전에 검사해, 처음부터 원문으로 쓰지 않습니다.** 마지막 저장에서만 가리면, 그 전에 쓴 체크포인트에 원문이 남고 그 사이 멈추면 지울 기회가 없기 때문입니다.
-  - **쓰기 전 검사 대상: Runtime이 디스크에 쓰는 모든 필드입니다.** 9.3의 검출과 등록 키 값 검사를 `atomicWrite`에 넘기기 전 기록 전체(`record.json`·`execution.json`·결과 파일)에 적용합니다. 필드를 하나씩 고르지 않으므로 새 필드가 생겨도 빠지지 않습니다. 아래 표는 예시이고, 앞 회차에서 빠졌던 `steps[].issues`, `node_runs[].approval_request.items[].reason`, 계획 생성 후보(`attempts[].candidate`)와 정규화한 응답도 같은 규칙에 들어갑니다.
+  - **쓰기 전 검사 대상: 앱 경로에서 디스크에 쓰는 모든 필드입니다.** 앱 경로는 Rust가 부르는 `desktop-cli`(`apps/desktop/src-tauri/src/agent_task.rs:38`)의 계획·실행·이어하기·승인입니다. 그 기록과 결과 파일(`record.json`·`execution.json`·결과 파일)을 `atomicWrite`에 넘기기 전 전체에 9.3의 검출과 등록 키 값 검사를 적용합니다. 앱이 부르지 않는 개발용 CLI(`src/generator/cli.ts`, `src/execution/prepare-cli.ts`)는 범위에 넣지 않고 지금의 키 값 가리기를 그대로 둡니다. 필드를 하나씩 고르지 않으므로 새 필드가 생겨도 빠지지 않습니다. 아래 표는 예시이고, 앞 회차에서 빠졌던 `steps[].issues`, `node_runs[].approval_request.items[].reason`, 계획 생성 후보(`attempts[].candidate`)와 정규화한 응답도 같은 규칙에 들어갑니다.
 
 | 값 | 처음 쓰이는 자리(지금 코드) | 검사 시점 |
 | --- | --- | --- |
@@ -729,7 +729,7 @@ approvals[] 항목 = { kind: "tool", node_id, batch_id, items: [{ item_id, decis
   - **멈췄을 때:** 원문은 디스크에 쓰인 적이 없으므로 지울 것이 없습니다. 검출 뒤 첫 저장 전에 멈추면 그 기록에는 검출 전 상태(원문 없음)만 남고, 중단된 실행(KAN-52)으로 보입니다. 이어하면 같은 값을 다시 검사해 같은 결과가 됩니다. `atomicWrite`의 임시 파일도 가린 내용으로만 만들어집니다.
   - 보장 범위: 9.3·등록 키 값 검사에 걸리는 값만입니다. 검출 목록에 없는 모양은 지금처럼 원문이 저장됩니다.
   - 이유: 기획은 Secret 원문을 Run·Log·Artifact에 남기지 않습니다. [기획] 막았다는 것은 그 값이 Secret이라고 판단했다는 뜻이므로 같은 규칙을 씁니다.
-  - 확인(S9): 합성 Secret(가짜 값)을 실행 입력, 계획 요청, 가짜 모델의 단계 결과·검토 지적, 가짜 계획 응답(후보·정규화 결과), 도구 승인 사유에 각각 넣고, `atomicWrite`가 쓰는 **모든 쓰기(중간 체크포인트·임시 파일 포함)와 최종 파일**에 원문이 없는지 봅니다. 검출 직후 프로세스를 멈춘 경우도 같은 검사를 합니다.
+  - 확인(S9): 합성 Secret(가짜 값)을 실행 입력, 계획 요청, 가짜 모델의 단계 결과·검토 지적, 가짜 계획 응답(후보·정규화 결과), 도구 승인 사유에 각각 넣고, 앱 경로(`desktop-cli`)에서 실제로 만들어진 **모든 쓰기(중간 체크포인트·임시 파일 포함)와 최종 파일**에 원문이 없는지 봅니다. 검출 직후 프로세스를 멈춘 경우도 같은 검사를 합니다. 개발용 CLI의 지금 가리기는 기존 테스트로 그대로인지 봅니다.
 - 고르지 않은 것: 로컬 기록에는 원문을 그대로 둠. 사용자 자신의 로컬 자료이고 이어하기가 그대로 되지만, 기획의 Secret 원문 규칙과 어긋납니다.
 
 #### 실행 기록과 응답에 더하는 값
@@ -738,7 +738,7 @@ approvals[] 항목 = { kind: "tool", node_id, batch_id, items: [{ item_id, decis
 execution.json (실행) 또는 record.json (계획)
 security: {
   redacted: true,
-  blocked: [{ block_id,                    // Runtime이 막을 때마다 만든 UUID. 감사 중복 제거 키
+  blocked: [{ block_id,                    // Runtime이 막을 때마다 만든 UUID. 감사 event_id로 그대로 씀
               reason_code: "SECRET_OUTBOUND" | "OUTBOUND_BLOCKED",
               node_id | null,               // 계획 생성·모델 목록이면 null
               where: "run_input" | "step_output" | "step_prompt" | "tool_result" | "plan_request" | "plan_response" | "models",
@@ -781,11 +781,12 @@ security: { blocked: [위와 같은 항목] } | 없음
 | 진입점 | Rust가 받는 경로 | 감사 기록 |
 | --- | --- | --- |
 | 한 번 실행 경로(`agent_task`) | 응답의 `security.blocked` | 항목마다 한 건 |
-| 상주 sidecar, `tool_gateway.v1` 켜짐 | `security.report`(막는 즉시). 응답의 `security.blocked`에도 같은 항목이 옴 | `security.report`를 기준으로 씁니다. 응답에서 같은 `block_id`가 오면 쓰지 않습니다. `security.report`가 오지 않은 `block_id`(예: 보내기 전 프로세스 종료)는 응답에서 씁니다 |
+| 상주 sidecar, `tool_gateway.v1` 켜짐 | `security.report`(막는 즉시). 응답의 `security.blocked`에도 같은 항목이 옴 | `security.report`를 기준으로 씁니다. 응답에서 같은 `block_id`가 오면 쓰지 않습니다. 통지 없이 응답만 도착한 `block_id`는 응답으로 한 건 씁니다 |
 | 상주 sidecar, 기능 꺼짐 | 응답의 `security.blocked` | 항목마다 한 건 |
 | 모델 목록 CLI(`src/models-cli.ts:1-7`, 지금) | 없음. Rust를 거치지 않는 개발용 CLI입니다 | **남기지 않습니다.** 막힌 사실은 CLI 오류 문구로만 보입니다. 앱에 Rust를 거치는 모델 목록 경로가 생기면 위 응답 규칙을 따릅니다 |
 
-- **한 건의 기준:** Rust는 `block_id`마다 감사 기록을 한 번만 씁니다. 이미 쓴 `block_id`는 다시 쓰지 않습니다(허가 저장소와 같은 자리에 쓴 ID를 둠). [제안]
+- **한 건의 기준:** 외부 전송 차단의 감사 `event_id`는 `block_id`를 그대로 씁니다. 처리한 ID를 따로 저장하지 않고, Rust가 켜질 때 감사 JSONL에서 이미 쓴 `event_id`를 다시 읽어 같은 ID를 쓰지 않습니다. 끝이 잘린 마지막 줄은 없는 것으로 봅니다. SQLite(KAN-21)로 옮긴 뒤에는 `event_id`가 유일 키입니다. [제안]
+- 알려진 한계: 통지도 응답도 오기 전에 프로세스가 끝나면 감사 기록이 남지 않을 수 있습니다. 전송은 이미 막혀 나가지 않았습니다.
 - 확인(S10): 가짜 sidecar로 같은 차단을 `security.report`와 응답 양쪽으로 보냄 → 감사 한 건. `security.report` 없이 응답만 → 한 건. 모델 목록 CLI를 가짜 transport로 막음 → 오류 문구만, 감사 파일 없음.
 
 #### S10보다 S9가 먼저 들어갈 때
@@ -803,7 +804,7 @@ security: { blocked: [위와 같은 항목] } | 없음
 
 ```
 SecurityEvent
-├─ event_id, timestamp
+├─ event_id, timestamp     외부 전송 차단은 event_id = block_id(9.4)
 ├─ scope                 "run" | "plan" | "models"
 ├─ task_id, run_id, chain_root_run_id, node_id, attempt   없으면 null
 ├─ request_id, batch_id  ToolRequest·묶음과 잇는 키
@@ -858,14 +859,14 @@ SecurityEvent
 | S2 | 정책 엔진(4장). Rust 순수 함수, 이유 코드, 계층, 단계 정책, 문맥 보정 두 개 | 코어 | S1 | 2~3일 | 전체 조합 테스트(Rust). 실험 2에 없던 단계 정책·문맥 보정·허가 소모를 포함하고, 합성 입력과 재현 방법을 `docs/validation/`에 남김 |
 | S3 | 기능 협상과 Runtime → 호스트 요청(3.4). `session.configure`, `host_request`·`host_response`, 시도 이벤트 `step.attempt`(5.3) | 총괄 쪽 + 코어 | KAN-19 | 1~2일 | 구·신 다섯 조합, 모르는 메시지 종류, 기다리지 않는 `hostRequestId`, 실행 뒤 `session.configure`. API 재시도·검토 수정·이어하기마다 `step.attempt`가 오고 옛 시도의 묶음이 `cancelled`, 끝난 단계의 묶음 거부 |
 | S4 | Gateway와 파일 도구(8장). 소유 확인(5.3), 작업 폴더, 실행 직전 다시 확인, 기존 항목을 덮지 않는 새로 만들기, 덮어쓰기·삭제, 크기 한도 | 코어 | S1, S2, S3 | 3~5일 | 8.3의 S4 테스트 기준(macOS, Windows CI). 덮어쓰기·삭제의 격리 이동·확인·커밋 각 사이에 대상이 바뀌는 경우, 지원하지 않는 파일 시스템 거부. 소유 불일치·미등록 실행 거부, 다른 단계·끝난 시도의 `batch_id` 거부 |
-| S5 | 앱 경로의 도구 루프. 묶음 판정·실행(4.3), 루프 끝은 출력 계약 | AI + 총괄 쪽 | S1, S3, S4, KAN-16 | 3~4일 | 가짜 호스트 + 가짜 transport 도구 세션(실험 3 방식). DENY 섞인 묶음이 하나도 실행되지 않음, 결과 ID 대응. 3개 묶음의 2번째에서 `STATE_CHANGED` → 1번째는 한 번만 실행, 2·3번째만 다시 판정, 모델이 받는 결과는 ID마다 하나(4.3.1). 같은 묶음에 두 번째 `tool.execute` → 거부, 효과 한 번. `TOOL_FAILED` 묶음 → 단계 실패, 모델 재호출 없음. 도구 효과 뒤 429 → 자동 재시도 없음(4.3). 다시 판정 세 번째에서 실패. 한 차례 안의 같은 호출 ID 거부 |
+| S5 | 앱 경로의 도구 루프. 묶음 판정·실행(4.3), 루프 끝은 출력 계약 | AI + 총괄 쪽 | S1, S3, S4, KAN-16 | 3~4일 | 가짜 호스트 + 가짜 transport 도구 세션(실험 3 방식). DENY 섞인 묶음이 하나도 실행되지 않음, 결과 ID 대응. 3개 묶음의 2번째에서 `STATE_CHANGED` → 1번째는 한 번만 실행, 2·3번째만 다시 판정, 모델이 받는 결과는 ID마다 하나(4.3.1). 같은 묶음에 두 번째 `tool.execute` → 거부, 효과 한 번. `TOOL_FAILED` 묶음 → 단계 실패, 모델 재호출 없음. 도구 효과 뒤 429 → 자동 재시도 없음(4.3). 파일→계산→파일 순서의 호출에서 뒤 파일이 `STATE_CHANGED`로 다시 판정됨 → 모델이 받는 결과의 순서·ID·이름이 원래 호출과 같음. 첫 시도와 재시도의 첫 `tool.check`가 각각 `batch_id`를 받고 다시 판정의 `parent_batch_id`가 다른 문맥이면 거부. 다시 판정 세 번째에서 실패. 한 차례 안의 같은 호출 ID 거부 |
 | S6 | 도구 승인 대기(6.2). `tool.wait`, 묶음 결정, 대기 중 제한 시간 멈춤, 자리 반납, 거부·취소, 결정 한 번만. **사용자 결정을 Rust로 돌려보내는 명령**(묶음 ID·항목별 결정을 받는 Tauri 명령과 `backend.ts`·`domain/` 검증. 화면의 조작 방식은 정하지 않음) | 총괄 쪽 + 코어 + 프런트(명령 연결) | S5, S7, KAN-64(R1) | 2~3일 | 가짜 호스트로 ASK → 전부 승인·일부 거부·취소, 대기 중 다른 갈래 진행, 대기 시간이 제한에 들어가지 않음, 두 번째 결정 거부. 결정 명령의 형식 검증(모르는 묶음·빠진 항목·HIGH에 범위 → 거부). 상태가 바뀐 묶음이 다시 ASK가 된 뒤의 결정(4.3.1) |
-| S6b | 앱이 꺼진 뒤 잇기(6.3). `task.approve`의 `tools`, 결정 표식과 Rust 묶음 상태, 고른 범위의 허가 | 총괄 쪽 + 코어 | S6, KAN-52 | 1~2일 | 고정 응답으로 같은 호출 → 바로 실행, 다른 호출 → 다시 판정, 일부 항목만 결정 → 거부. 6.3 표의 네 저장 경계 각각에서 멈춘 뒤 다시 켬 → 표식 하나, 허가는 표식과 맞을 때만, 새 실행의 첫 `tool.check`가 허가 준비 전에 처리되지 않음. 두 인스턴스가 같은 기록을 결정 → 하나만. 구 기록(도구 필드 없음)과 새 기록을 같은 조회·검증 경로로 읽음 |
+| S6b | 앱이 꺼진 뒤 잇기(6.3). `task.approve`의 `tools`·`toolDecisionId`·`recoverInterrupted`, 표식의 `tool_decision_id`, Rust 묶음 상태, 고른 범위의 허가 | 총괄 쪽 + 코어 | S6, KAN-52 | 1~2일 | 고정 응답으로 같은 호출 → 바로 실행, 다른 호출 → 다시 판정, 일부 항목만 결정 → 거부. 정상·복구 두 경로에서 서로 다른 결정 → 진 쪽 허가 없음, 표식에 ID 없음 → 허가 없음, `recoverInterrupted` 없이 `running` 원본 → 거부. 6.3 표의 네 저장 경계 각각에서 멈춘 뒤 다시 켬 → 표식 하나, 허가는 표식과 맞을 때만, 새 실행의 첫 `tool.check`가 허가 준비 전에 처리되지 않음. 두 인스턴스가 같은 기록을 결정 → 하나만. 구 기록(도구 필드 없음)과 새 기록을 같은 조회·검증 경로로 읽음 |
 | S7 | Rust 허가 저장소(5장). 허가·묶음·사슬, 실행 문맥, `from` 때 지우기 | 코어 | S2 | 2~3일 | Rust 단위 테스트(만들기·찾기·소모·지우기, HIGH는 1회만, 표에 없는 실행, 상태가 바뀐 대상) |
 | S8 | Secret(7장). OS 보안 저장소(트레이트 + 모의 구현), 키 하나에 항목 하나, 환경 변수 허용 목록, 배포본에서 `.env` 인자 빼기, `AGENT_SECRET_NAMES`, 가리기 확장 | 코어 + AI | 없음 | 2~3일 | Rust: 모의 저장소, 자식 환경 변수 목록. Runtime: 가리기(escape 포함). macOS·Windows 실기 1회씩 |
 | S8b | `secret.resolve`로 바꾸기(7.2) | AI + 코어 | S3, S8 | 1일 | 가짜 호스트로 키 받기, 환경 변수에 키가 없음, 기능이 꺼진 조합은 환경 변수 방식 |
-| S9 | 외부 전송 검사(9장). `send` 한 자리, 목적지 허용 목록, 등록 키 값, 개인키·토큰 모양 검출, 기록 가리기, `security` 필드(Runtime·Rust·화면 검증), `fetch` 사용처 테스트 | AI + 코어 + 프런트 | S8 | 3~4일 | 가짜 transport로 허용·거부, 검출 목록의 양성·음성 예시(가짜 값). 합성 Secret을 입력·계획 요청·단계 결과·검토 지적·계획 후보·승인 사유에 넣고, `atomicWrite`가 받는 **모든 기록(중간 체크포인트·임시 파일 포함)과 최종 산출물의 모든 필드**에 원문이 없음(검출 직후 멈춘 경우 포함, 9.4). 가린 기록에 이어하기·`from`·`exclude`·`task.approve` 거부. Rust·화면의 응답 검증 테스트, 기존 Provider 테스트 |
-| S10 | 감사 기록(10장). Rust JSONL 쓰기, 필드, 남기지 않는 것, 실행·단계 없는 기록 | 코어 | S9(외부 전송 부분), S4(도구 부분) | 1~2일 | Rust 단위 테스트, Secret·내용 미포함 검사. 같은 `block_id`를 `security.report`와 응답으로 받음 → 한 건, 응답만 → 한 건, 모델 목록 CLI 차단 → 감사 없음(9.4). 완료 기준에 더함: 감사 JSONL 쓰기와 처리한 `block_id` 저장 사이에 멈춘 뒤 다시 켜도 한 건(저장 순서와 복구 방법은 S10에서 정함) |
+| S9 | 외부 전송 검사(9장). `send` 한 자리, 목적지 허용 목록, 등록 키 값, 개인키·토큰 모양 검출, 기록 가리기, `security` 필드(Runtime·Rust·화면 검증), `fetch` 사용처 테스트 | AI + 코어 + 프런트 | S8 | 3~4일 | 가짜 transport로 허용·거부, 검출 목록의 양성·음성 예시(가짜 값). 합성 Secret을 입력·계획 요청·단계 결과·검토 지적·계획 후보·승인 사유에 넣고, 앱 경로(`desktop-cli`)에서 만들어진 **모든 기록(중간 체크포인트·임시 파일 포함)과 최종 산출물의 모든 필드**에 원문이 없음, 개발용 CLI 가리기는 기존 테스트 그대로(검출 직후 멈춘 경우 포함, 9.4). 가린 기록에 이어하기·`from`·`exclude`·`task.approve` 거부. Rust·화면의 응답 검증 테스트, 기존 Provider 테스트 |
+| S10 | 감사 기록(10장). Rust JSONL 쓰기, 필드, 남기지 않는 것, 실행·단계 없는 기록 | 코어 | S9(외부 전송 부분), S4(도구 부분) | 1~2일 | Rust 단위 테스트, Secret·내용 미포함 검사. 같은 `block_id`를 `security.report`와 응답으로 받음 → 한 건, 통지 없이 응답만 → 한 건, 모델 목록 CLI 차단 → 감사 없음(9.4). 완료 기준에 더함: `event_id = block_id`, 마지막 줄이 잘린 감사 JSONL로 다시 켜도 같은 차단이 한 건(다시 읽기로 중복 제거) |
 | S11 | 화면의 도구 승인 대기 표시와 결정 입력(S6의 결정 명령을 부름). 앱이 꺼진 뒤 남은 도구 대기의 표시와 `task.approve` 연결(S6b). 조작 방식은 디자인 명세에서 정함 | 프런트 | S6, S6b | 프런트가 판단 | 화면 테스트(고정 응답): 대기 표시, 결정 명령 호출, 중단된 대기 표시 |
 
 - 순서:
@@ -896,7 +897,8 @@ SecurityEvent
   - `record.json`: `security` 필드
   - sidecar: `session.configure`, `host_request`·`host_response`, Runtime → 호스트 메서드 5개, 이벤트 `step.attempt`, 응답 `security` 필드(`block_id` 포함)
   - `agent_task` 응답: `security` 필드
-  - `task.approve`: `tools`
+  - `task.approve`: `tools`·`toolDecisionId`·`recoverInterrupted`
+  - 결정 표식(`approvals/<대기 실행 ID>.json`): `tool_decision_id`(커밋 파일은 그대로)
   - 새 실행 상태 값은 없습니다. 단계 상태 `waiting_approval`은 실행 중 승인 설계와 같이 씁니다.
 
 ### 11.2 다음 범위 (앞 조건 있음)
@@ -969,7 +971,7 @@ SecurityEvent
 - 한 차례의 호출은 묶음으로 판정·승인·실행합니다(4.3).
 - Gateway는 호스트가 시작한 실행 문맥과 맞는 요청만 받고, 모르는 실행은 거부합니다(5.3).
 - 승인 뒤에도 실행 직전에 대상 상태를 다시 확인하고, 새로 만들기는 기존 항목을 덮지 않습니다(8.3).
-- 외부 전송에서 막을 값은 디스크에 쓰기 전에 검사해 원문으로 저장하지 않고, 가린 기록은 이어하기·`from`을 받지 않습니다(9.4).
+- 외부 전송에서 막을 값은 앱 경로에서 디스크에 쓰기 전에 검사해 원문으로 저장하지 않고, 가린 기록은 이어하기·`from`을 받지 않습니다(9.4).
 
 2차 리뷰를 반영하며 정한 세부(모두 [제안]). 각 줄의 "안 되면"은 안전한 쪽으로 거부하는 규칙입니다.
 
@@ -979,7 +981,7 @@ SecurityEvent
 | 앱이 꺼진 뒤 결정은 Runtime 표식 한 곳이 기준, Rust 허가는 표식과 맞을 때만(6.3) | 허가 없이 다시 물음 | S6b |
 | 호스트는 `step.attempt`로 시도를 알고, 묶음은 만든 시도에 묶임(5.3) | 옛 시도의 묶음은 `CONTEXT_MISMATCH` | S3, S4 |
 | 덮어쓰기·삭제는 격리 이동 뒤 확인(8.3) | 지원하지 않는 파일 시스템·하드 링크는 거부, 다르면 되돌림 | S4 |
-| 막을 값은 처음 쓰기 전에 검사(9.4) | 가린 기록은 이어하기·`from` 거부 | S9 |
+| 앱 경로에서 막을 값은 처음 쓰기 전에 검사(9.4) | 가린 기록은 이어하기·`from` 거부 | S9 |
 | 차단 감사는 `block_id`로 한 건(9.4) | 모델 목록 CLI는 감사 없음 | S10 |
 | 도구를 켜는 조건에 사용자 결정 왕복·화면·복구 또는 안전한 끝내기를 넣음(11.1) | 그 전에는 `tool_gateway.v1`을 보내지 않음 | S3, S6 |
 
@@ -992,7 +994,7 @@ SecurityEvent
 - 4.2 `approvals[]`: 도구 허가의 기준은 Rust 저장소이고 `approvals[]`는 이력·표시용입니다(5.2). 단계 승인의 `approvals[]` 쓰임은 바뀌지 않습니다.
 - 7장 "승인 범위"의 "Workflow 단위 허용은 도구 승인·정책 작업에서 정합니다": 5장에서 정했습니다.
 - 실행 상태 `waiting_approval`: 같은 실행이 도구 승인을 기다리는 동안은 쓰지 않습니다(6.2·6.4).
-- 3.4 결정 표식: 앱이 꺼진 뒤 도구 승인에서도 표식 한 곳이 기준입니다. PR #128이 구현한 표식 `{run_id, decided_at, approved}`와 커밋 파일에 `tool_decision_id` 필드 하나만 더합니다(6.3, S6b에서 함께 고침). 표식 뒤 새 기록 전에 멈춰 `from`으로 다시 시작한 경우, 도구 허가는 만들지 않고 다시 묻습니다.
+- 3.4 결정 표식: 앱이 꺼진 뒤 도구 승인에서도 표식 한 곳이 기준입니다. PR #128이 구현한 표식 `{run_id, decided_at, approved}`에만 `tool_decision_id` 필드 하나를 더하고, 커밋 파일 `{run_id}`는 바꾸지 않습니다. `task.approve`에는 `recoverInterrupted`를 더합니다(6.3, S6b에서 함께 고침). 표식 뒤 새 기록 전에 멈춰 `from`으로 다시 시작한 경우, 도구 허가는 만들지 않고 다시 묻습니다.
 
 ## 15. 확인하지 못한 것
 
