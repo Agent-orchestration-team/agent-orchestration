@@ -41,8 +41,14 @@ test('스키마 미지원 모델의 HTTP 400을 일반 출력으로 자동 재�
   await assert.rejects(runModel('openai', '작업', { AI_BACKEND: 'factchat', FACTCHAT_API_KEY: 'secret', OPENAI_MODEL: 'test' }, async () => { calls++; return new Response('', { status: 400 }); }, { responseSchema: schema }), /HTTP 400/);
   assert.equal(calls, 1);
 });
-test('본사 Gemini 구조화 실행은 호출 전에 명시적으로 차단', async () => {
-  let calls = 0;
-  await assert.rejects(runModel('gemini', '작업', { AI_BACKEND: 'direct', GEMINI_API_KEY: 'secret', GEMINI_MODEL: 'test' }, async () => { calls++; return Response.json({}); }, { responseSchema: schema }), /구조화 실행/);
-  assert.equal(calls, 0);
+test('본사 Gemini 직접 연결로 구조화 실행 전체 완료, 차단 종류는 진단 문구에만 기록', async () => {
+  const run = (reply: (review: boolean, ports: string[]) => unknown) => executeDraft({ outcome: 'draft', request: DEMO_REQUEST, response: sampleDraft() }, { proposals: 'A/B/C 자료', requirements: '첨부만 사용' },
+    async (prompt, signal, responseSchema) => (await runModel('gemini', prompt, { AI_BACKEND: 'direct', GEMINI_API_KEY: 'secret', GEMINI_MODEL: 'test' }, async (_url, init) => {
+      const wire = JSON.parse(String(init?.body)).generationConfig.responseFormat.text.schema;
+      return Response.json(reply(wire.properties.verdict.type === 'string', wire.properties.outputs.required));
+    }, { signal, responseSchema: responseSchema! })).text, new AbortController().signal);
+  const done = await run((review, ports) => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ outputs: Object.fromEntries(ports.map(p => [p, '결과'])), verdict: review ? 'pass' : null, issues: [] }) }] } }] }));
+  assert.equal(done.status, 'completed', JSON.stringify(done.diagnostic));
+  const blocked = await run(() => ({ candidates: [{ finishReason: 'SAFETY' }] }));
+  assert.equal(blocked.status, 'failed'); assert.equal(blocked.error, 'MODEL_REFUSAL'); assert.match(blocked.diagnostic!.message, /차단: SAFETY/);
 });

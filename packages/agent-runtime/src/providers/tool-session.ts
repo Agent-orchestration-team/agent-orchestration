@@ -1,5 +1,6 @@
 import { providerId, resolveSettings } from './config.js';
 import { factchatToolSession } from './factchat.js';
+import { geminiCandidate } from './gemini.js';
 import { AgentError } from '../types.js';
 import type { ToolSession } from '../tool-loop.js';
 import { toolDefinitions, type ToolCall } from '../tools/registry.js';
@@ -53,8 +54,7 @@ export function createToolSession(provider: string, prompt: string, system: stri
       generationConfig: { maxOutputTokens: 4096 },
       tools: [{ functionDeclarations: toolDefinitions.map(t => ({ name: t.name, description: t.description, parametersJsonSchema: t.parameters })) }],
     }, transport, signal);
-    const candidate = object(array(data.candidates)[0]);
-    if (candidate.finishReason !== 'STOP') throw new AgentError('Gemini 도구 요청이 정상 완료되지 않았습니다.');
+    const candidate = geminiCandidate(data);
     const content = object(candidate.content), parts = array(content.parts);
     providerIds = new Map();
     const calls = parts.filter(p => object(p).functionCall !== undefined).map((p, i) => {

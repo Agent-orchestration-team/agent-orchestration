@@ -2,7 +2,7 @@
 
 생성기뿐 아니라 실행기의 각 작업도 API에 JSON Schema를 전달합니다. 스키마는 현재 노드의 output_ports에서 생성합니다. outputs에 실제 포트 이름과 문자열 타입을 정의하고 추가 필드를 금지합니다. 일반 작업 verdict는 null, 최종 검토 verdict는 pass/needs_revision만 요청합니다. 로컬 Zod 검증 및 검토 보류·수정 상한은 유지합니다.
 
-학교 Gateway의 OpenAI/Gemini/Claude 요청 모두 Chat Completions response_format.json_schema(strict=true)를 사용합니다. OpenAI 본사 경로는 Responses text.format을 사용합니다. 본사 Gemini 구조화 실행은 아직 미지원이며 API 호출 전에 명시적으로 실패합니다. 일반 채팅은 기존 동작을 유지합니다.
+학교 Gateway의 OpenAI/Gemini/Claude 요청 모두 Chat Completions response_format.json_schema(strict=true)를 사용합니다. OpenAI 본사 경로는 Responses text.format을 사용합니다. 본사 Gemini 경로는 generateContent의 generationConfig.responseFormat.text를 사용합니다. Gemini가 강제하지 않는 minLength·maxLength는 요청에서 빼고, 응답을 원본 스키마 전체로 로컬에서 검증합니다. 옮길 수 없는 키워드가 있으면 API 호출 전에 STRUCTURED_OUTPUT_UNSUPPORTED로 실패합니다. 일반 채팅은 기존 동작을 유지합니다.
 
 ## 설치 및 실행
 기존 agent-runtime 폴더에 내용을 덮어쓰고 .env와 node_modules를 유지합니다. 새 의존성은 없습니다. 새 폴더라면 npm.cmd ci 후 .env를 준비합니다.

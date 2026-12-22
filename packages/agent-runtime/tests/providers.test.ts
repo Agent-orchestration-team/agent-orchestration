@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runModel } from '../src/run.js';
+import { stepResponseSchema } from '../src/execution/schema.js';
+import { createToolSession } from '../src/providers/tool-session.js';
 import { MAX_RESPONSE_BYTES, type Transport } from '../src/providers/http.js';
 import { modelFailure } from '../src/execution/errors.js';
 import { createOpenAIProvider, GenerationError } from '../src/generator/provider.js';
@@ -85,4 +87,64 @@ test('계획 생성: 본문 취소가 실패해도 HTTP 상태 오류 유지',as
  const provider=createOpenAIProvider({key:'k',model:'m'},async()=>broken);
  await assert.rejects(provider.generate({system:'s',context:'c',maxOutputTokens:10,signal:new AbortController().signal}),
   e=>e instanceof GenerationError && e.code==='HTTP_401' && e.retryable===false);
+});
+const geminiText=(...texts:string[])=>({candidates:[{finishReason:'STOP',content:{parts:texts.map(text=>({text}))}}]});
+const stepSchema=stepResponseSchema([{name:'report',required:true},{name:'note',required:false}],true);
+const validStep={outputs:{report:'결과',note:''},verdict:'pass',issues:[]};
+test('Gemini 구조화 요청: responseFormat으로 스키마 전달, 응답은 원본 스키마로 검증',async()=>{
+ const before=structuredClone(stepSchema);let body:any;
+ const raw=JSON.stringify(validStep),cut=raw.indexOf('결과')+1;
+ // 문자열 값 중간에서 part가 나뉘어도 JSON이 깨지지 않는다.
+ const result=await runModel('gemini','작업',env,async(_url,init)=>{body=JSON.parse(String(init?.body));return Response.json(geminiText(raw.slice(0,cut),raw.slice(cut)));},{responseSchema:stepSchema});
+ assert.deepEqual(JSON.parse(result.text),validStep);
+ assert.deepEqual(body.generationConfig,{maxOutputTokens:4096,responseFormat:{text:{mimeType:'APPLICATION_JSON',schema:{
+  type:'object',additionalProperties:false,
+  properties:{
+   outputs:{type:'object',additionalProperties:false,properties:{report:{type:'string'},note:{type:'string'}},required:['report','note']},
+   verdict:{type:'string',enum:['pass','needs_revision']},
+   issues:{type:'array',items:{type:'string'},maxItems:30},
+  },required:['outputs','verdict','issues'],
+ }}}});
+ assert.deepEqual(stepSchema,before);
+ // 구조화 요청이 아니면 기존 요청 형식을 유지한다.
+ await runModel('gemini','작업',env,async(_url,init)=>{body=JSON.parse(String(init?.body));return Response.json(outputs.gemini);});
+ assert.deepEqual(body.generationConfig,{maxOutputTokens:4096});
+});
+test('Gemini 구조화 응답: JSON 오류와 스키마 위반을 기존 코드로 분류',async()=>{
+ const code=(raw:string)=>failureCode(runModel('gemini','작업',env,async()=>Response.json(geminiText(raw)),{responseSchema:stepSchema}));
+ assert.equal(await code('설명 '+JSON.stringify(validStep)),'MODEL_INVALID_JSON');
+ for(const bad of [
+  {...validStep,extra:1},{...validStep,verdict:'approved'},{outputs:validStep.outputs,verdict:'pass'},
+  {...validStep,outputs:{report:'',note:''}},{...validStep,outputs:{report:'x'.repeat(20001),note:''}},{...validStep,issues:Array(31).fill('x')},
+ ]) assert.equal(await code(JSON.stringify(bad)),'MODEL_OUTPUT_SCHEMA_INVALID',JSON.stringify(bad).slice(0,80));
+});
+test('Gemini로 옮길 수 없는 스키마는 호출 전에 STRUCTURED_OUTPUT_UNSUPPORTED',async()=>{
+ let calls=0;const transport:Transport=async()=>{calls++;return Response.json(geminiText('{}'));};
+ const nested=(child:unknown)=>({type:'object',properties:{a:child},required:['a']});
+ for(const responseSchema of [
+  {},{type:'date'},{type:[]},nested({type:'string',pattern:'^a'}),nested({$ref:'#/$defs/a'}),nested({type:'array',items:{type:'string',not:{}}}),
+  nested({allOf:[{type:'string'}]}),{type:'object',additionalProperties:{type:'string'}},
+ ]) assert.equal(await failureCode(runModel('gemini','작업',env,transport,{responseSchema})),'STRUCTURED_OUTPUT_UNSUPPORTED',JSON.stringify(responseSchema));
+ assert.equal(calls,0);
+});
+test('Gemini 차단·출력 한도: 일반·구조화 호출과 도구 루프가 같은 분류',async()=>{
+ const partial={parts:[{text:'잘린 답'},{functionCall:{name:'text_stats',args:{text:'x'}}}]};
+ const stopped=(finishReason:string)=>({candidates:[{finishReason,content:partial}]});
+ const cases:[unknown,string,RegExp][]=[
+  ...['SAFETY','RECITATION','BLOCKLIST','PROHIBITED_CONTENT','SPII'].map((r):[unknown,string,RegExp]=>[stopped(r),'MODEL_REFUSAL',new RegExp('차단: '+r+'\\)')]),
+  [{promptFeedback:{blockReason:'SAFETY'}},'MODEL_REFUSAL',/차단: PROMPT_SAFETY\)/],
+  [{promptFeedback:{blockReason:'SECRET raw'}},'MODEL_REFUSAL',/차단: PROMPT_UNKNOWN\)/],
+  [stopped('MAX_TOKENS'),'MODEL_INCOMPLETE',/출력 한도/],
+  [stopped('OTHER'),'MODEL_INCOMPLETE',/정상 종료/],
+  [{},'MODEL_INCOMPLETE',/정상 종료/],
+ ];
+ for(const [data,code,message] of cases) {
+  const transport:Transport=async()=>Response.json(data);
+  for(const call of [()=>runModel('gemini','hi',env,transport),()=>runModel('gemini','hi',env,transport,{responseSchema:stepSchema}),()=>createToolSession('gemini','hi','지시문',env,transport).next([])]) {
+   const error=await call().then(()=>assert.fail('오류가 나야 합니다'),(e:unknown)=>e);
+   const failure=modelFailure(error);
+   assert.equal(failure.code,code,JSON.stringify(data));assert.match(failure.message,message);
+   assert.ok(error instanceof Error && !error.message.includes('SECRET'));
+  }
+ }
 });
