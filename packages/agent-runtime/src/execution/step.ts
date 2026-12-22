@@ -25,7 +25,9 @@ export interface StepRequest {
   /** Automatic revisions so far in this run. */
   reviewRound: number;
   /** Inputs this step runs without (KAN-49): the step accepts partial input and these sources have no output. */
-  missing?: { port: string; source_node: string; reason: 'excluded' | 'blocked' }[];
+  missing?: { port: string; source_node: string; reason: 'excluded' | 'blocked' | 'rejected' }[];
+  /** Some of those inputs are missing because the person rejected a step (KAN-72): the source itself, or one behind a blocked source. */
+  rejection?: boolean;
   limits: {
     /** Whole step prompt limit. */
     contextChars: number;
@@ -82,7 +84,7 @@ export function stepPrompt(request: Omit<StepRequest, 'signal' | 'beforeCall'>):
       revision: revision?.node_id === n.id ? revision : null,
       review_round: request.reviewRound,
       ...(request.missing?.length ? { missing_inputs: request.missing,
-        missing_rules: '일부 입력 없이 실행한다. missing_inputs의 포트는 앞 단계가 실패해 사용자가 빼고 계속하기로 했거나(excluded) 그 때문에 실행되지 않아(blocked) 비어 있다. 빠진 갈래의 내용을 추측해 채우지 않고, 결과에 어떤 갈래가 빠졌는지와 그 한계를 밝힌다.' } : {}),
+        missing_rules: '일부 입력 없이 실행한다. missing_inputs의 포트는 앞 단계가 실패해 사용자가 빼고 계속하기로 했거나(excluded) ' + (request.rejection ? '사용자가 앞 단계의 실행을 거절했거나(rejected) ' : '') + '그 때문에 실행되지 않아(blocked) 비어 있다. 빠진 갈래의 내용을 추측해 채우지 않고, 결과에 어떤 갈래가 빠졌는지와 그 한계를 밝힌다.' } : {}),
       revision_rules: 'revision이 있으면 이전 산출물을 원본과 대조하고 issues를 반영한 전체 수정본을 반환한다. 수정 계획이나 답변만 반환하지 않는다. 기존 사용자 조건을 유지하며 원본에 없는 사실은 만들지 않는다. 해결할 수 없는 자료 부족은 한계 또는 판단 유보로 명시한다.',
       output_ports: n.output_ports,
       ...(Object.keys(outputLengthTargets).length ? { target_output_chars: outputLengthTargets,

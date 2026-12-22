@@ -24,13 +24,13 @@ const ResumeParams={taskId:z.string().uuid(),runId:z.string().uuid(),recoverInte
  exclude:z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/)).min(1).max(200).optional()};
 const bothSteps=(p:{from?:string[]|undefined;exclude?:string[]|undefined})=>!(p.from&&p.exclude);
 // task.approve (KAN-64, design 4.4): at least one decision; a node in both lists is a contradiction, refused as a bad request.
-// reject is read for its shape only: rejecting (R2) is not supported yet and fails as OPERATION_FAILED.
+// reject (KAN-72): the step is left out and the run goes on with what was obtained, or ends when the final review cannot run.
 const Nodes=z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/)).min(1).max(200);
 export const ApproveFields={taskId:z.string().uuid(),runId:z.string().uuid(),approve:Nodes.optional(),reject:Nodes.optional()};
 type Decision={approve?:string[]|undefined;reject?:string[]|undefined};
 export const someDecision=(p:Decision)=>!!(p.approve||p.reject);
 export const noBothSides=(p:Decision)=>!(p.approve&&p.reject&&p.approve.some(id=>p.reject!.includes(id)));
-/** A second decision on the same waiting run (KAN-64, design 3.4), or reject before R2. OPERATION_FAILED. */
+/** A second decision on the same waiting run (KAN-64, design 3.4). OPERATION_FAILED. */
 export class ApprovalDecidedError extends Error {}
 /** The run to resume does not exist under this plan (sidecar RUN_NOT_FOUND). */
 export class RunNotFoundError extends Error { constructor(){super('실행 ID를 찾을 수 없습니다.');} }
@@ -104,8 +104,7 @@ export async function desktopTask(raw:unknown,options:{root?:string;env?:NodeJS.
  }else if(req.action==='approve'){
   const p=req;
   const original=await decidableRun(dir,p.runId);
-  if(p.reject)throw new ApprovalDecidedError('거절은 아직 지원하지 않습니다. 승인(approve)만 보낼 수 있습니다.');
-  const id=randomUUID(),decidedAt=new Date().toISOString(),approved=[...new Set(p.approve!)];
+  const id=randomUUID(),decidedAt=new Date().toISOString(),approved=[...new Set(p.approve??[])],rejected=[...new Set(p.reject??[])];
   let claimed=false,committed=false,saved=false;
   // The first save is committed first (commitDecision): only one request per waiting run passes it, whatever the marks did.
   const checkpoint=async(record:ExecutionRecord)=>{
@@ -113,8 +112,8 @@ export async function desktopTask(raw:unknown,options:{root?:string;env?:NodeJS.
    await hooks.checkpoint(record);saved=true;
   };
   try{
-   result=await resumeExecution(original,call,signal,{...hooks,checkpoint,id,beforeRun:async()=>{await claimDecision(dir,p.runId,id,decidedAt,approved);claimed=true;}},
-    {concurrency:envConcurrency(env),approve:{nodes:approved,decidedAt}});
+   result=await resumeExecution(original,call,signal,{...hooks,checkpoint,id,beforeRun:async()=>{await claimDecision(dir,p.runId,id,decidedAt,approved,rejected);claimed=true;}},
+    {concurrency:envConcurrency(env),decide:{approve:approved,reject:rejected,decidedAt}});
   }catch(e){
    // Nothing was saved for this decision (the first save failed or was refused): give the decision back so it can be made again.
    // The commit goes first: while this request's mark stays, no other request can reach a commit of its own.
@@ -189,7 +188,7 @@ export const STALE_MARK_MS=360_000;
 const PENDING='결정을 처리하는 중입니다. 잠시 뒤 실행 기록을 다시 확인하세요.';
 const markPath=(dir:string,runId:string)=>resolve(dir,'approvals',`${runId}.json`);
 const commitPath=(dir:string,runId:string)=>resolve(dir,'approvals',`${runId}.commit.json`);
-type Mark={run_id:string;decided_at:string;approved?:string[]};
+type Mark={run_id:string;decided_at:string;approved?:string[];rejected?:string[]};
 async function readMark(dir:string,runId:string,path=markPath):Promise<Mark|null>{
  let text:string;
  try{text=await readFile(path(dir,runId),'utf8');}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return null;throw e;}
@@ -246,9 +245,9 @@ export async function setAside(dir:string,runId:string,judged:JudgedMark){
  * Claims the decision before the new run's first save (KAN-64, design 3.4): the mark is created exclusively, so of two
  * processes deciding on the same waiting run at once only one goes on. The waiting run's own folder is never written.
  */
-export async function claimDecision(dir:string,runId:string,newRunId:string,decidedAt:string,approved:string[]){
+export async function claimDecision(dir:string,runId:string,newRunId:string,decidedAt:string,approved:string[],rejected:string[]=[]){
  await mkdir(resolve(dir,'approvals'),{recursive:true});
- await reserve(markPath(dir,runId),{run_id:newRunId,decided_at:decidedAt,approved},'이미 결정한 승인입니다.');
+ await reserve(markPath(dir,runId),{run_id:newRunId,decided_at:decidedAt,approved,...(rejected.length?{rejected}:{})},'이미 결정한 승인입니다.');
 }
 /** The file opens of the decision files, replaceable by tests to make a write, sync or close fail (PR #128 review 8). */
 export const decisionFiles={open};

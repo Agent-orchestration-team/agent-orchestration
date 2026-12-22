@@ -67,7 +67,7 @@ async function first(saved: unknown, options: { concurrency?: number; reviews?: 
 }
 async function approve(old: ExecutionRecord, nodes: string[], reviews: string[] = []) {
   const r = recorder(reviews);
-  const record = await resumeExecution(structuredClone(old), r.call, sig(), { onStep: r.onStep }, { approve: { nodes, decidedAt: '2026-12-18T00:00:00.000Z' } });
+  const record = await resumeExecution(structuredClone(old), r.call, sig(), { onStep: r.onStep }, { decide: { approve: nodes, decidedAt: '2026-12-18T00:00:00.000Z' } });
   return { record, calls: r.calls, events: r.events };
 }
 const nodeRun = (r: ExecutionRecord, id: string) => r.node_runs!.find(n => n.node_id === id)!;
@@ -327,7 +327,9 @@ test('task.approve 결정 유효성: 형식은 INVALID_REQUEST, 찾을 수 없�
     ['no-run', { taskId, runId: missing, approve: ['compare'] }, 'RUN_NOT_FOUND'],
     ['not-waiting-step', { taskId, runId, approve: ['summarize'] }, 'OPERATION_FAILED'],
     ['some-not-waiting', { taskId, runId, approve: ['compare', 'write'] }, 'OPERATION_FAILED'],
-    ['reject', { taskId, runId, reject: ['compare'] }, 'OPERATION_FAILED'],
+    ['reject-not-waiting', { taskId, runId, reject: ['summarize'] }, 'OPERATION_FAILED'],
+    ['approve-ok-reject-not', { taskId, runId, approve: ['compare'], reject: ['write'] }, 'OPERATION_FAILED'],
+    ['reject-empty', { taskId, runId, reject: [] }, 'INVALID_REQUEST'],
   ];
   for (const [id, params, code] of cases) {
     await handle(line(id, 'task.approve', params));
@@ -701,7 +703,7 @@ test('경계값(리뷰 재현: 승인 지점 3개가 같은 15,000자 원본을 
   assert.ok(added < 3 * 1_000, `늘어난 크기 ${added}바이트`);
   assert.ok(bytes + copied > 2_000_000, `복사했다면 ${bytes + copied}바이트`);
   // Approving all three ends like the unmarked plan (whose final review, reading 21 large outputs, does not fit its context).
-  const a = await resumeExecution(structuredClone(record), boundaryCall, sig(), {}, { approve: { nodes: ['g1', 'g2', 'g3'], decidedAt: '2026-12-22T00:00:00.000Z' } });
+  const a = await resumeExecution(structuredClone(record), boundaryCall, sig(), {}, { decide: { approve: ['g1', 'g2', 'g3'], decidedAt: '2026-12-22T00:00:00.000Z' } });
   assert.deepEqual([a.status, a.error, shape(a).map(x => x.slice(0, 2))], [unmarked.status, unmarked.error, shape(unmarked).map(x => x.slice(0, 2))]);
 });
 

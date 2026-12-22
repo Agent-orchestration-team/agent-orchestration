@@ -650,3 +650,141 @@ fn waiting_approval_runs_read_without_error_and_carry_the_approval_fields() {
     assert!(run.get("node_runs").is_none());
     assert_eq!(run["status"], "waiting_approval");
 }
+#[test]
+fn waiting_runs_say_whether_they_are_decided() {
+    // KAN-72: the waiting record never changes; a run that continues it by approval is its decision (contract 3.12).
+    let f = Fixture::new();
+    f.populate();
+    let third = "00000000-0000-4000-8000-0000000000aa";
+    let write = |id: &str, extra: Value| {
+        let dir = f.run(id);
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut exec = json!({"id":id,"status":"waiting_approval","updated_at":"2026-12-22T00:00:00Z","steps":[],"output":{},"error":null,"snapshot":null});
+        for (k, v) in extra.as_object().unwrap() {
+            exec[k] = v.clone();
+        }
+        fs::write(dir.join("execution.json"), exec.to_string()).unwrap();
+    };
+    let row = |id: &str| f.list("list_runs")["items"].as_array().unwrap().iter().find(|r| r["runId"] == id).cloned();
+    let detail = |id: &str| f.ask(json!({"action":"get_run","taskId":TASK,"runId":id})).unwrap()["items"][0].clone();
+    write(OTHER, json!({}));
+    // No run continues it. A decision mark alone is not read, and other kinds of resume are not decisions.
+    let approvals = f.task().join("approvals");
+    fs::create_dir_all(&approvals).unwrap();
+    fs::write(approvals.join(format!("{OTHER}.json")), r#"{"run_id":"x","decided_at":"t","approved":["a"]}"#).unwrap();
+    for extra in [
+        json!({"status":"cancelled"}),
+        json!({"status":"cancelled","resumed_from":OTHER,"resume":{"kind":"from_step","from":["a"]}}),
+        json!({"status":"cancelled","resumed_from":RUN,"resume":{"kind":"approval","approved":["a"]}}),
+        json!({"status":"cancelled","resumed_from":7,"resume":{"kind":"approval"}}),
+    ] {
+        write(third, extra.clone());
+        assert!(row(OTHER).unwrap().get("approvalDecided").is_none(), "{extra}");
+        assert!(detail(OTHER).get("approvalDecided").is_none(), "{extra}");
+    }
+    // Approved or rejected, whatever became of the new run, in the list, the run and the plan's own query.
+    for extra in [
+        json!({"status":"cancelled","error":"APPROVAL_REJECTED","resumed_from":OTHER,"resume":{"kind":"approval","rejected":["a"]}}),
+        json!({"status":"running","resumed_from":OTHER,"resume":{"kind":"approval","approved":["a"]}}),
+        json!({"resumed_from":OTHER,"resume":{"kind":"approval","approved":["a"]}}),
+        // Refused as a run (its row is missing, with a warning), still a decision for the Runtime.
+        json!({"status":"later","resumed_from":OTHER,"resume":{"kind":"approval"}}),
+        json!({"steps":7,"resumed_from":OTHER,"resume":{"kind":"approval"}}),
+        // A resume this reader drops for its other fields.
+        json!({"resumed_from":OTHER,"resume":{"kind":"approval","approved":7}}),
+    ] {
+        write(third, extra.clone());
+        assert_eq!(row(OTHER).unwrap()["approvalDecided"], json!(true), "{extra}");
+        assert_eq!(detail(OTHER)["approvalDecided"], json!(true), "{extra}");
+        let flow = f.ask(json!({"action":"get_workflow","taskId":TASK})).unwrap();
+        assert!(flow["items"].as_array().unwrap().iter().any(|r| r["runId"] == OTHER && r["approvalDecided"] == true), "{extra}");
+        // The deciding run itself is not marked, even when it waits again.
+        assert!(row(third).is_none_or(|r| r.get("approvalDecided").is_none()), "{extra}");
+    }
+}
+#[test]
+fn a_decision_counts_only_in_its_own_plan() {
+    let f = Fixture::new();
+    f.populate();
+    let run = |id: &str, status: &str| json!({"id":id,"status":status,"updated_at":"t","steps":[],"output":{},"error":null,"snapshot":null});
+    fs::write(f.run(OTHER).join("execution.json"), run(OTHER, "waiting_approval").to_string()).unwrap();
+    // Another plan, read before this one, with a run that names the waiting run.
+    let mut other = run(RUN, "completed");
+    other["resumed_from"] = json!(OTHER);
+    other["resume"] = json!({"kind":"approval","approved":["a"]});
+    let dir = f.0.join("desktop-tasks/00000000-0000-4000-8000-000000000000/runs").join(RUN);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("execution.json"), other.to_string()).unwrap();
+    let list = f.list("list_runs");
+    let row = list["items"].as_array().unwrap().iter().find(|r| r["runId"] == OTHER).unwrap();
+    assert!(row.get("approvalDecided").is_none());
+}
+#[test]
+fn decision_reads_count_toward_the_read_limit() {
+    // KAN-72: get_run reads the plan's other runs only until it finds the decision, within the 4,096 reads of one query.
+    let f = Fixture::new();
+    f.populate();
+    let write = |id: &str, extra: Value| {
+        let mut exec = json!({"id":id,"status":"waiting_approval","updated_at":"t","steps":[],"output":{},"error":null,"snapshot":null});
+        for (k, v) in extra.as_object().unwrap() {
+            exec[k] = v.clone();
+        }
+        fs::create_dir_all(f.run(id)).unwrap();
+        fs::write(f.run(id).join("execution.json"), exec.to_string()).unwrap();
+    };
+    let get = || f.ask(json!({"action":"get_run","taskId":TASK,"runId":OTHER})).map(|r| r["items"][0].get("approvalDecided").cloned());
+    let filler = |n: usize| format!("00000000-0000-4000-8000-1{n:011x}");
+    write(OTHER, json!({}));
+    // RUN, OTHER and 4,093 empty folders: with the plan itself, exactly 4,096 reads.
+    for n in 0..4093 {
+        fs::create_dir(f.run(&filler(n))).unwrap();
+    }
+    assert_eq!(get(), Ok(None));
+    // The list reads each run once, waiting rows or not.
+    assert!(f.ask(json!({"action":"list_runs"})).is_ok());
+    // One more run is over the limit: refused as any other query that reads too much, not answered as undecided.
+    fs::create_dir(f.run(&filler(4093))).unwrap();
+    assert_eq!(get(), Err("ENTRY_LIMIT"));
+    assert_eq!(f.ask(json!({"action":"list_runs"})), Err("ENTRY_LIMIT"));
+    // A decision found on the way ends the reading, so the rest does not count.
+    let decided = json!({"resumed_from":OTHER,"resume":{"kind":"approval","approved":["a"]}});
+    write(RUN, decided.clone());
+    assert_eq!(get(), Ok(Some(json!(true))));
+    // The last run is past the limit even when it is the decision.
+    write(RUN, json!({}));
+    write(&filler(4093), decided);
+    assert_eq!(get(), Err("ENTRY_LIMIT"));
+}
+#[test]
+fn rejection_fields_are_passed_on() {
+    // KAN-72: resume.rejected, partial.rejected and reject_impact keep the record's names; a broken impact drops node_runs only.
+    let f = Fixture::new();
+    f.populate();
+    let path = f.run(RUN).join("execution.json");
+    let mut exec: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let impact = json!({"blocked":["c"],"partial":["m"],"final_review_blocked":false});
+    exec["resumed_from"] = json!(OTHER);
+    exec["resume"] = json!({"kind":"approval","rejected":["a"]});
+    exec["partial"] = json!({"excluded":[],"rejected":["a"]});
+    exec["approvals"] = json!([{"node_id":"a","decision":"rejected","decided_at":"t","asked_in":OTHER}]);
+    exec["node_runs"] = json!([
+        {"node_id":"a","status":"skipped","skip_reason":"rejected","attempts":[]},
+        {"node_id":"b","status":"waiting_approval","attempts":[],"approval_request":{"requested_at":"t","reason":null,"input_refs":{},"reject_impact":impact}},
+    ]);
+    let ask = |exec: &Value| {
+        fs::write(&path, exec.to_string()).unwrap();
+        f.ask(json!({"action":"get_run","taskId":TASK,"runId":RUN})).unwrap()["items"][0].clone()
+    };
+    let run = ask(&exec);
+    assert_eq!(run["hasPartial"], json!(true));
+    for key in ["resume", "partial", "approvals"] {
+        assert_eq!(run[key], exec[key], "{key}");
+    }
+    assert_eq!(run["node_runs"][0]["skip_reason"], "rejected");
+    assert_eq!(run["node_runs"][1]["approval_request"]["reject_impact"], impact);
+    exec["node_runs"][1]["approval_request"]["reject_impact"] = json!({"blocked":"c"});
+    let run = ask(&exec);
+    assert!(run.get("node_runs").is_none());
+    assert_eq!(run["resume"], exec["resume"]);
+}

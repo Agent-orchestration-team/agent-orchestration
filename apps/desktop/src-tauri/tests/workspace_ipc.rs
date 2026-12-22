@@ -256,3 +256,73 @@ fn approval_fields_child() {
         std::fs::write(&output, replies.to_string()).unwrap();
     });
 }
+
+// KAN-72: the same chain for rejecting. approval-rejected-records.json (packages/agent-runtime/tests/approval-reject.test.ts)
+// holds two waiting runs and the runs that rejected in them (one with a result, one ended by the rejection).
+const REJECTED_OUTPUT: &str = "WORKSPACE_IPC_REJECTED_OUTPUT";
+const REJECTED_TASK: &str = "00000000-0000-4000-8000-000000000030";
+const REJECTED_RUNS: [&str; 4] = [
+    "00000000-0000-4000-8000-000000000031",
+    "00000000-0000-4000-8000-000000000032",
+    "00000000-0000-4000-8000-000000000033",
+    "00000000-0000-4000-8000-000000000034",
+];
+#[test]
+fn registered_reader_passes_rejections_to_the_screen() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
+    let records: Vec<Value> = serde_json::from_slice(&std::fs::read(fixtures.join("approval-rejected-records.json")).unwrap()).unwrap();
+    let root = std::env::temp_dir().join(format!("agent-wdi-rejected-{}", std::process::id()));
+    let dir = root.join("desktop-tasks").join(REJECTED_TASK);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("record.json"), json!({"request":{"request":"합성 요청"},"response":null,"outcome":"failed","started_at":"2026-11-01T00:00:00Z"}).to_string()).unwrap();
+    std::fs::write(dir.join("session.json"), r#"{"mode":"demo"}"#).unwrap();
+    for (record, id) in records.iter().zip(REJECTED_RUNS) {
+        assert_eq!(record["id"], id);
+        let run = dir.join("runs").join(id);
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::write(run.join("execution.json"), record.to_string()).unwrap();
+        // The files the Runtime writes beside these records.
+        match record["status"].as_str().unwrap() {
+            "completed" => std::fs::write(run.join("answer.md"), "결과").unwrap(),
+            "cancelled" => std::fs::write(run.join("draft.md"), "초안").unwrap(),
+            _ => (),
+        }
+    }
+    let output = root.join("replies.json");
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "rejection_fields_child", "--test-threads=1"])
+        .env("AGENT_WORKSPACE_DATA_DIR", &root)
+        .env(REJECTED_OUTPUT, &output)
+        .env_remove("WDI_VERIFY_EXISTING")
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let replies: Value = serde_json::from_slice(&std::fs::read(&output).unwrap()).unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    let fixture = fixtures.join("approval-rejected-reply.json");
+    if std::env::var_os("UPDATE_WORKSPACE_FIXTURE").is_some() {
+        std::fs::write(&fixture, serde_json::to_string_pretty(&replies).unwrap() + "\n").unwrap();
+    }
+    let kept: Value = serde_json::from_slice(&std::fs::read(&fixture).unwrap()).unwrap();
+    assert_eq!(replies, kept, "the reply changed: check it, then rerun with UPDATE_WORKSPACE_FIXTURE=1");
+    // No warnings; both waiting runs are decided and the two others are not marked.
+    assert_eq!(replies[0]["reply"]["warnings"], json!([]));
+    for row in replies[0]["reply"]["items"].as_array().unwrap() {
+        assert_eq!(row.get("approvalDecided").is_some(), row["status"] == "waiting_approval", "{row}");
+    }
+}
+#[test]
+fn rejection_fields_child() {
+    let Some(output) = std::env::var_os(REJECTED_OUTPUT) else {
+        return;
+    };
+    with_app(|call| {
+        let list = json!({"action":"list_runs"});
+        let mut replies = vec![json!({"name":"list","query":list,"reply":call(list.clone()).unwrap()})];
+        for run in REJECTED_RUNS {
+            let get = json!({"action":"get_run","taskId":REJECTED_TASK,"runId":run});
+            replies.push(json!({"name":run,"query":get,"reply":call(get.clone()).unwrap()}));
+        }
+        std::fs::write(&output, Value::Array(replies).to_string()).unwrap();
+    });
+}

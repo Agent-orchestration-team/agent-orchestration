@@ -190,6 +190,11 @@ develop f3c94c1의 코드를 그대로 불러, 고정 응답으로만 돌렸습�
   - 화면 `validateRun`은 `cancelled` + 오류 코드를 지금도 받습니다(실험 3).
 - 그 기록을 다시 그냥 이어해도 거절은 이어받습니다. KAN-49의 "뺀 단계는 이어받음"과 같습니다.
 - 거절은 KAN-49 `exclude`로 바로 보내지 않습니다. `exclude`는 실패한 단계만 받기 때문입니다(`resume.ts:105-106`). 새 이유 `rejected`로 더하고 막힘 계산만 같은 함수를 씁니다.
+- R2(KAN-72)에서 정한 것(자세한 규칙은 계약 3.10 「거절」):
+  - 최종 검토까지 막히면 함께 승인한 단계와 결정하지 않은 단계도 돌지 않고, 다시 묻지 않고 끝냅니다. 끝난 단계의 결과는 새 기록에 남습니다.
+  - `from`과 `exclude`에서 거절을 지우는 규칙은 승인과 같습니다(3.2 표). 다시 도는 단계의 거절만 지우고 다시 묻습니다.
+  - 거절한 단계를 빼고 이어 간 실행은 `partial.rejected`를 남깁니다. `APPROVAL_REJECTED`로 끝난 실행은 결과가 없으므로 남기지 않습니다.
+  - 기다리는 단계마다 그 단계만 거절했을 때의 영향을 `approval_request.reject_impact`에 남깁니다. 여러 단계를 함께 거절한 영향은 넘기지 않습니다.
 
 ### 3.4 두 번째 결정과 다른 명령
 
@@ -203,7 +208,7 @@ develop f3c94c1의 코드를 그대로 불러, 고정 응답으로만 돌렸습�
   - 위치: `desktop-tasks/<taskId>/approvals/<대기 실행 ID>.json`
   - `task.approve`는 결정 유효성 검사(4.4)와 재사용 검사(모델 호출 없음)를 통과한 뒤, 새 실행 기록을 만들기 **전에** 이 파일을 배타 생성합니다(`open(…, 'wx')`, 이미 있으면 실패). Runtime은 실행 기록 임시 파일에 이미 같은 방식을 씁니다(`src/execution/store.ts:13`).
   - 파일이 이미 있으면 `OPERATION_FAILED` "이미 결정한 승인입니다"(360초 안이면 "결정을 처리하는 중입니다", 아래)입니다. 실행 기록 조회(위)는 표식이 없는 옛 방식의 확인으로 함께 둡니다.
-  - 내용은 `{run_id, decided_at, approved}`입니다. `run_id`는 이 결정으로 만들 새 실행 ID, `approved`는 승인한 노드 ID입니다(R1에서 `approved`를 더함).
+  - 내용은 `{run_id, decided_at, approved, rejected?}`입니다. `run_id`는 이 결정으로 만들 새 실행 ID, `approved`는 승인한 노드 ID입니다(R1에서 `approved`를, R2에서 거절한 노드 ID `rejected`를 더함).
   - **첫 저장 커밋(R1, PR #128 리뷰):** 새 실행은 첫 저장 직전에 표식이 아직 자기 `run_id`인지 확인하고 `approvals/<대기 실행 ID>.commit.json`(`{run_id}`)을 배타 생성한 뒤에야 저장합니다. 표식은 아래 복구로 바뀔 수 있어도 커밋은 대기 기록마다 하나만 생기므로, 이어지는 기록은 하나입니다. 커밋이 있으면 기록이 아직 없어도 결정한 것으로 봅니다.
   - 배타 생성은 같은 컴퓨터의 로컬 폴더에서 원자적으로 동작합니다. 네트워크 폴더에서의 보장은 확인하지 않았습니다. [추정]
 - 이 방식이 "원래 기록은 고치지 않는다"(3.2)와 어긋나지 않는 이유:
@@ -259,10 +264,11 @@ develop f3c94c1의 코드를 그대로 불러, 고정 응답으로만 돌렸습�
 | --- | --- |
 | `status: "waiting_approval"` | 새 값. 승인을 기다리며 끝난 실행 |
 | `node_runs[].status: "waiting_approval"` | 새 값. 승인을 기다리는 단계. 시도(`attempts`)는 빈 배열 |
-| `node_runs[].approval_request` | 대기 단계에만 둡니다. `{requested_at, reason, input_refs, missing?}`. `reason`은 계획의 `hitl_reason`(없으면 `null`)입니다. `input_refs`는 그 단계가 승인 뒤 받을 포트마다 값이 같은 기록의 어디에 있는지입니다(4.4): `{node_id, port}`(Input 노드의 포트, 값은 `snapshot.inputs[port]`) 또는 `{node_id, port, step_index}`(작업 단계의 출력, 값은 `steps[step_index].outputs[port]`). 값은 복사하지 않습니다(R1, PR #128 리뷰). `missing`은 일부 입력으로 도는 단계의 빈 포트 `{port, source_node, reason}`입니다(KAN-49 `missing_inputs`와 같은 모양) |
+| `node_runs[].approval_request` | 대기 단계에만 둡니다. `{requested_at, reason, input_refs, missing?, reject_impact?}`(`reject_impact`는 R2, 3.3). `reason`은 계획의 `hitl_reason`(없으면 `null`)입니다. `input_refs`는 그 단계가 승인 뒤 받을 포트마다 값이 같은 기록의 어디에 있는지입니다(4.4): `{node_id, port}`(Input 노드의 포트, 값은 `snapshot.inputs[port]`) 또는 `{node_id, port, step_index}`(작업 단계의 출력, 값은 `steps[step_index].outputs[port]`). 값은 복사하지 않습니다(R1, PR #128 리뷰). `missing`은 일부 입력으로 도는 단계의 빈 포트 `{port, source_node, reason}`입니다(KAN-49 `missing_inputs`와 같은 모양) |
 | `node_runs[].skip_reason: "rejected"` | 새 값. 거절한 단계(`status: skipped`) |
 | `approvals[]` | 이 실행 사슬의 결정 `{node_id, decision: "approved" \| "rejected", decided_at, asked_in}`. `asked_in`은 그 단계가 기다리던 실행 ID입니다. 이어받은 것과 이번에 한 것을 함께 적습니다. 나중에 도구 승인과 구분할 `kind: "step"`(도구는 `"tool"`) 자리를 둡니다 |
-| `resume.kind: "approval"`, `resume.approved[]`, `resume.rejected[]` | 승인으로 만든 실행과 이번 결정. `resumed_from`은 기다리던 실행 ID입니다 |
+| `partial.rejected[]` | 거절한 단계를 빼고 이어 간 실행의 거절한 단계(R2, 3.3) |
+| `resume.kind: "approval"`, `resume.approved[]`, `resume.rejected[]` | 승인으로 만든 실행과 이번 결정(고른 것이 있는 쪽만). `resumed_from`은 기다리던 실행 ID입니다 |
 
 ### 4.3 이벤트 `step.status`
 
@@ -302,7 +308,7 @@ develop f3c94c1의 코드를 그대로 불러, 고정 응답으로만 돌렸습�
   - 포트 조합은 계획의 연결(`source_port` → `target_port`)로 정해집니다(`run.ts:252-257`).
   - 일부 입력으로 도는 단계는 빈 포트가 있습니다(`run.ts:259-260`).
   - 그래서 Runtime이 대기로 둘 때 같은 조합 코드로 포트마다 값의 자리를 찾아 `approval_request.input_refs`에 저장합니다. Rust와 화면이 연결 규칙을 다시 구현하지 않게 하기 위해서입니다. 값은 같은 기록의 `snapshot.inputs`와 `steps`에 이미 있으므로 가리키기만 합니다.
-  - 처음 설계는 값을 복사했습니다. R1 리뷰에서 승인 지점 3개가 같은 원본과 앞 단계 출력을 읽는 계획의 대기 기록이 읽는 쪽 한도 2,000,000바이트를 넘어 목록·상세에서 사라지는 것을 재현해, 참조로 바꿨습니다. 이제 승인 표시로 늘어나는 크기는 단계마다 수백 바이트입니다(승인 지점 3개에 1,458바이트, 계약 3.10). 승인 표시가 없는 같은 계획의 기록이 읽히면 대기 기록도 읽힙니다.
+  - 처음 설계는 값을 복사했습니다. R1 리뷰에서 승인 지점 3개가 같은 원본과 앞 단계 출력을 읽는 계획의 대기 기록이 읽는 쪽 한도 2,000,000바이트를 넘어 목록·상세에서 사라지는 것을 재현해, 참조로 바꿨습니다. 이제 승인 표시로 늘어나는 크기는 단계마다 수백 바이트입니다(승인 지점 3개에 R1 1,458바이트, `reject_impact`를 더한 R2 1,935바이트, 계약 3.10). 승인 표시가 없는 같은 계획의 기록에 이 정도 여유가 있으면 대기 기록도 읽힙니다.
   - Rust `get_run`은 참조와 함께 그 실행의 Input 값(`inputs`)과 `steps`를 넘기므로, 화면은 같은 응답 안에서 값을 찾습니다(4.5).
 
 ### 4.5 protocol v1 "더하기만"과 읽는 쪽
@@ -318,7 +324,7 @@ develop f3c94c1의 코드를 그대로 불러, 고정 응답으로만 돌렸습�
   - `approvals[]`, `resume.kind: "approval"`, `resume.approved`·`rejected`도 넘깁니다.
   - 계획 그래프의 `task`에 `hitl_policy`·`hitl_reason`을 넘깁니다. 지금 Rust `Task`는 `kind`·`purpose`·`instructions`·`partial_input`만 넘깁니다(`workspace/mod.rs:89-100`).
   - 화면 `decode`가 이 필드들을 검사합니다. 승인 대기를 **보여 주는** 일은 프런트 작업(F1)입니다. 이 작업은 "오류 없이 읽힌다"까지입니다.
-- R2(거절)가 새로 내는 값은 `skip_reason: "rejected"`(Rust·화면 모두 문자열로 받음, `workspace/mod.rs:214`, `workspace.ts:77`)와 `cancelled` + `APPROVAL_REJECTED`(지금도 받음, 실험 3)입니다. 읽는 쪽 수정은 필요 없을 것으로 봅니다. 그래도 R2 작업이 네 곳의 테스트로 확인합니다.
+- R2(거절)가 새로 내는 값은 `skip_reason: "rejected"`(Rust·화면 모두 문자열로 받음, `workspace/mod.rs:214`, `workspace.ts:77`)와 `cancelled` + `APPROVAL_REJECTED`(지금도 받음, 실험 3)입니다. 읽는 쪽 수정은 필요 없을 것으로 봅니다. 그래도 R2 작업이 네 곳의 테스트로 확인합니다. → R2(KAN-72)에서 확인했습니다. 이 두 값은 고치지 않고 읽혔습니다. 다만 `workspace_query`와 화면 `decode`에는 `resume.rejected`·`partial.rejected`·`reject_impact`와, 대기 기록이 이미 결정됐는지 알리는 `approvalDecided`를 더했습니다(화면 명세 KAN-70의 C13·C14).
 
 ### 4.6 승인 지점이 실제로 켜지는 조건
 
@@ -342,7 +348,7 @@ develop f3c94c1의 코드를 그대로 불러, 고정 응답으로만 돌렸습�
 | --- | --- | --- | --- | --- | --- |
 | 1 | A1 계획 형식 표시(KAN-63, PR #122) | dev-ai | `task.hitl_policy`·`hitl_reason`을 계획 스키마(`DraftResponseSchema`)와 계획 검사(4.1의 세 규칙)에 더하고 `hitlPolicy()`로 읽습니다. **생성 경로는 표시를 뺀 `GeneratedDraftSchema`를 응답 스키마로 보내고, 모델 응답도 이 스키마로 검사해 필드가 있으면 `SCHEMA_INVALID`로 거부합니다**(4.6). 생성 프롬프트와 단계 모델 프롬프트에는 싣지 않습니다. 실행은 아직 이 필드를 쓰지 않습니다 | 없음 | 0.5일(KAN-48과 같은 크기) |
 | 2 | R1 승인 대기·승인과 읽는 쪽 | dev-runtime 한 명(Runtime·Rust·화면 검증을 함께 고침) | Runtime: 엔진의 대기(3.1), `approval_request`, 이어하기의 `waiting_approval` 받기와 승인 이어받기(3.2), `approvals[]`·`resume.kind`, `desktopTask` `approve`와 sidecar `task.approve`(승인만), 결정 유효성(4.4), 두 번째 결정 거부와 결정 표식·첫 저장 커밋 파일, 표식만 남은 경우의 복구(3.4), 계약 문서 개정(저장 구조의 `approvals/` 포함). 읽는 쪽 네 곳: Rust `agent_task` 응답 검사와 `approve` 요청 갈래, Rust `workspace_query` 기록 검사와 `get_run` 필드(4.5), 화면 `validateRun`, 화면 `workspace.ts` 상태 목록과 새 필드 검사. 화면은 "오류 없이 읽힌다"까지입니다 | A1 | 4~5일 |
-| 3 | R2 거절 | dev-runtime | `reject`, `skip_reason: rejected`, `exclusionPlan` 재사용, 최종 검토가 막히면 `cancelled` + `APPROVAL_REJECTED`, 거절 이어받기. 읽는 쪽 네 곳이 새 값을 받는지 테스트로 확인합니다 | R1 | 1일 |
+| 3 | R2 거절(KAN-72) | dev-runtime | `reject`, `skip_reason: rejected`, `exclusionPlan` 재사용, 최종 검토가 막히면 `cancelled` + `APPROVAL_REJECTED`, 거절 이어받기. 읽는 쪽 네 곳이 새 값을 받는지 테스트로 확인합니다 | R1 | 1일 |
 | 4 | F1 화면 표시 | 프런트(KAN-25 자리). UI 명세는 design-reviewer | 6장의 값으로 승인 대기와 결정을 보여 줍니다 | R1(거절 표시는 R2) | 프런트가 판단 |
 | 5 | A2 생성 규칙 | dev-ai | 생성 경로(응답 스키마와 로컬 검사)에 `hitl_policy`·`hitl_reason`을 열고, 프롬프트에 "사용자가 개입을 적었을 때만 `before_run`"을 넣습니다. 이 작업이 승인 지점을 실제로 켭니다(4.6) | R1·R2·F1 | 0.5~1일 |
 
@@ -411,6 +417,7 @@ develop f3c94c1의 코드를 그대로 불러, 고정 응답으로만 돌렸습�
 3. 기다리는 단계의 이름과 사유: `node_runs[].approval_request.reason`(계획의 `hitl_reason`). 계획 그래프의 `task.hitl_reason`으로도 넘어갑니다
 4. 그 단계가 받을 실제 입력: `node_runs[].approval_request.input_refs`(포트별 값의 자리)와 `missing`(빈 포트). 값은 같은 `get_run` 응답의 `inputs`(Input 노드 값)와 `steps[step_index].outputs`에서 찾습니다. 연결 규칙은 Runtime이 풀어 두었습니다(4.4)
 5. 거절한 단계의 `skip_reason: rejected`, 거절로 끝난 실행의 `cancelled` + `APPROVAL_REJECTED`
+6. 거절의 영향 `node_runs[].approval_request.reject_impact`, 이미 결정한 대기 실행의 `approvalDecided`(R2, 계약 3.10 「거절」)
 
 ## 7. 기획(GitBook)과 다른 점
 

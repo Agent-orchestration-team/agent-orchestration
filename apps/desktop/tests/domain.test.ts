@@ -12,6 +12,7 @@ import fixture from "../src/platform/browserDemo.fixture.json";
 import type { Graph, Query, Run } from "../src/domain/workspace";
 import replies from "./fixtures/workspace-resume.json";
 import approvalReplies from "./fixtures/approval-waiting-reply.json";
+import rejectedReplies from "./fixtures/approval-rejected-reply.json";
 
 const taskId = "11111111-aaaa-4aaa-8aaa-111111111111";
 const runId = "33333333-aaaa-4aaa-8aaa-333333333333";
@@ -215,6 +216,33 @@ describe("workspace query", () => {
       return [port, step.outputs[ref.port]];
     }));
     expect(values).toEqual({ in_a: "a 결과", in_input: "원본 자료" });
+  });
+  it("decodes the Rust reader's replies for runs with a rejection the Runtime wrote (KAN-72)", () => {
+    // approval-rejected-records.json (packages/agent-runtime/tests/approval-reject.test.ts) → registered workspace_query
+    // (src-tauri/tests/workspace_ipc.rs) → approval-rejected-reply.json → decode() here.
+    const [list, ...details] = rejectedReplies as { name: string; query: Query; reply: unknown }[];
+    const rows = decode(list!.reply, list!.query).items as Run[];
+    expect(rows.map(r => [r.runId.slice(-2), r.status, r.approvalDecided, r.hasPartial]).sort()).toEqual([
+      ["31", "waiting_approval", true, undefined], ["32", "completed", undefined, true],
+      ["33", "waiting_approval", true, undefined], ["34", "cancelled", undefined, undefined]]);
+    const [waiting, partial, , ended] = details.map(d => decode(d.reply, d.query).items[0] as Run);
+    expect(waiting!.approvalDecided).toBe(true);
+    expect(waiting!.node_runs!.find(n => n.status === "waiting_approval")!.approval_request!.reject_impact)
+      .toEqual({ blocked: ["c"], partial: ["m"], final_review_blocked: false });
+    expect([partial!.resume, partial!.partial, partial!.approvals!.map(a => a.decision)]).toEqual([{ kind: "approval", rejected: ["a"] }, { excluded: [], rejected: ["a"] }, ["rejected"]]);
+    expect(partial!.node_runs!.map(n => [n.node_id, n.status, n.skip_reason, n.blocked_by])).toEqual([
+      ["a", "skipped", "rejected", undefined], ["b", "completed", undefined, undefined], ["c", "blocked", undefined, ["a"]],
+      ["m", "completed", undefined, undefined], ["review", "completed", undefined, undefined]]);
+    expect([ended!.status, ended!.error, ended!.partial]).toEqual(["cancelled", "APPROVAL_REJECTED", undefined]);
+    for (const bad of [{ approvalDecided: "yes" }, { resume: { kind: "approval", rejected: "a" } }, { partial: { excluded: [], rejected: "a" } },
+      ...[{ blocked: "c", partial: [], final_review_blocked: false }, { blocked: [], partial: [] }].map(reject_impact =>
+        ({ node_runs: [{ node_id: "a", status: "waiting_approval", attempts: [], approval_request: { requested_at: "t", reason: null, input_refs: {}, reject_impact } }] }))])
+      expect(() => decode({ items: [{ ...partial, ...bad }], warnings: [] }, details[1]!.query), JSON.stringify(bad)).toThrow();
+  });
+  it("reads an agent_task reply that a rejection ended (KAN-72)", () => {
+    const ended = { ...completed, status: "cancelled", error: "APPROVAL_REJECTED", markdown: "", draft: "초안", artifacts: [{ name: "draft.md", path: folder + "draft.md" }] };
+    expect(validateRun(ended, taskId, "demo")).toMatchObject({ kind: "failed", runId, draft: "초안" });
+    expect(validateRun(ended, taskId, "demo").message).not.toContain("형식");
   });
   it("decodes the Rust reader's own replies, including the malformed records it reads leniently", () => {
     // Written by src-tauri/tests/workspace_ipc.rs from records with sequence 0, a missing attempts list

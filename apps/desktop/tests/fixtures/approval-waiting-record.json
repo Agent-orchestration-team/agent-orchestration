@@ -285,6 +285,11 @@
             "node_id": "input",
             "port": "source"
           }
+        },
+        "reject_impact": {
+          "blocked": [],
+          "partial": [],
+          "final_review_blocked": true
         }
       }
     }
