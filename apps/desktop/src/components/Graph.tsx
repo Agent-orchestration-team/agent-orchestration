@@ -22,7 +22,7 @@ import {
 import { GripVertical, FileInput, Sparkles, FileOutput, ShieldCheck } from "lucide-react";
 import { Status } from "./ui";
 import type { Graph as Plan, GraphNode, GraphEdge } from "../domain/workspace";
-import { connectionProblem, edgeId } from "../domain/graphEdit";
+import { connectionProblem, edgeId, portNames } from "../domain/graphEdit";
 import { useWorkspace } from "../app/store";
 import type { Positions } from "../app/store";
 
@@ -69,14 +69,6 @@ export function stepLabel(graph: Plan, node: GraphNode) {
 
 export function nodeSummary(node: GraphNode) {
   return node.task?.purpose ?? (node.type === "input" ? "업무 요청과 실행 자료" : node.type === "output" ? "검토된 결과물 전달" : "");
-}
-
-export function portNames(graph: Plan, node: GraphNode, type: "input" | "output") {
-  const declared = (type === "input" ? node.input_ports : node.output_ports)?.map(port => port.name) ?? [];
-  const linked = graph.edges
-    .filter(edge => (type === "input" ? edge.target_node : edge.source_node) === node.id)
-    .map(edge => (type === "input" ? edge.target_port : edge.source_port));
-  return [...new Set([...declared, ...linked])];
 }
 
 function Step({ id, data, selected }: NodeProps<Node<StepData>>) {
@@ -177,8 +169,7 @@ export const Graph = memo(function Graph({
       // Face the connected column. Equal-column branches route along the right side,
       // leaving intermediate cards clear in the folded default layout.
       function ports(type: "input" | "output"): PortPlacement[] {
-        const names = portNames(graph, node, type);
-        if (editor && !names.length && type !== node.type) names.push(type);
+        const names = portNames(graph, node, type, !!editor);
         return names.map(port => {
           const neighbours = graph.edges
             .filter(edge =>

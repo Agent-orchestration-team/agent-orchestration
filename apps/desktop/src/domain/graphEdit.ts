@@ -4,12 +4,32 @@ export function edgeId(edge: GraphEdge, index: number) {
   return `${edge.source_node}:${edge.source_port}>${edge.target_node}:${edge.target_port}:${index}`;
 }
 
+export function canRemoveStep(node: GraphNode) {
+  return node.type === "work_step" && node.task?.kind !== "final_review";
+}
+
+function canSend(node: GraphNode) {
+  return node.type !== "output";
+}
+
+// Use the same ports for canvas handles and keyboard connection choices.
+export function portNames(graph: Graph, node: GraphNode, type: "input" | "output", editing: boolean) {
+  if (editing && type === "output" && !canSend(node)) return [];
+  const declared = (type === "input" ? node.input_ports : node.output_ports)?.map(port => port.name) ?? [];
+  const linked = graph.edges
+    .filter(edge => (type === "input" ? edge.target_node : edge.source_node) === node.id)
+    .map(edge => (type === "input" ? edge.target_port : edge.source_port));
+  const names = [...new Set([...declared, ...linked])];
+  if (editing && !names.length && type !== node.type) names.push(type);
+  return names;
+}
+
 export function connectionProblem(graph: Graph, edge: GraphEdge, replacing?: number) {
   const { source_node: source, target_node: target } = edge;
   const from = graph.nodes.find(node => node.id === source);
   if (!from || !graph.nodes.some(node => node.id === target)) return "연결할 단계를 선택하세요.";
   if (source === target) return "자기 자신에게 연결할 수 없습니다.";
-  if (from.type === "output") return "Output에서 나가는 연결을 만들 수 없습니다.";
+  if (!canSend(from)) return "Output에서 나가는 연결을 만들 수 없습니다.";
   const edges = graph.edges.filter((_, i) => i !== replacing);
   if (edges.some(item => item.source_node === source && item.target_node === target &&
     item.source_port === edge.source_port && item.target_port === edge.target_port))
@@ -39,6 +59,8 @@ export function newStep(graph: Graph, type: GraphNode["type"]): GraphNode {
 }
 
 export function withoutStep(graph: Graph, id: string): Graph {
+  const node = graph.nodes.find(item => item.id === id);
+  if (!node || !canRemoveStep(node)) return graph;
   return {
     ...graph,
     nodes: graph.nodes.filter(node => node.id !== id),

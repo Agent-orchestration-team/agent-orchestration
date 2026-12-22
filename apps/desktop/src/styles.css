@@ -1442,8 +1442,8 @@ code {
   width: 10px !important;
   height: 10px !important;
 }
-.react-flow__handle.connectingto,
-.react-flow__handle.valid {
+.react-flow__handle.port-ready.connectingto,
+.react-flow__handle.port-ready.valid {
   background: var(--node-accent) !important;
   border-color: var(--node-accent) !important;
 }

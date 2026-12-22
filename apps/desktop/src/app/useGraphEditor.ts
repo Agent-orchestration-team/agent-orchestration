@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { defaultPositions } from "../components/Graph";
 import { connectionProblem, edgeId, newStep, withoutStep } from "../domain/graphEdit";
 import type { Graph, GraphEdge, GraphNode } from "../domain/workspace";
@@ -39,7 +39,7 @@ export function useGraphEditor(original: Graph | null | undefined, positions: Po
     setEditing(true);
   }
 
-  function add(type: GraphNode["type"], insertAt?: number) {
+  const add = useCallback((type: GraphNode["type"], insertAt?: number) => {
     if (!draft) return;
     const { graph, positions } = draft;
     const node = newStep(graph, type);
@@ -57,9 +57,9 @@ export function useGraphEditor(original: Graph | null | undefined, positions: Po
       selected: node.id,
     });
     setDialog(undefined);
-  }
+  }, [draft]);
 
-  function connect(edge: GraphEdge, replacing?: number) {
+  const connect = useCallback((edge: GraphEdge, replacing?: number) => {
     if (!draft) return;
     const problem = connectionProblem(draft.graph, edge, replacing);
     if (problem) return problem;
@@ -68,15 +68,21 @@ export function useGraphEditor(original: Graph | null | undefined, positions: Po
     edges[index] = edge;
     setDraft({ ...draft, graph: { ...draft.graph, edges }, selected: `edge:${edgeId(edge, index)}` });
     setDialog(undefined);
-  }
+  }, [draft]);
+
+  const canvas = useMemo(() => ({ connect, insert: (index: number) => add("work_step", index) }), [connect, add]);
+  const select = useCallback((selected?: string) => setDraft(current => current && { ...current, selected }), []);
+  const move = useCallback((positions: Positions) => setDraft(current => current && { ...current, positions }), []);
 
   function remove() {
     if (!draft?.selected) return;
     const { graph, selected } = draft;
+    const updated = edgeIndex === -1 ? withoutStep(graph, selected) : { ...graph, edges: graph.edges.filter((_, i) => i !== edgeIndex) };
+    if (updated === graph) return;
     const next = { ...draft.positions };
     if (edgeIndex === -1) delete next[selected];
     setDraft({
-      graph: edgeIndex === -1 ? withoutStep(graph, selected) : { ...graph, edges: graph.edges.filter((_, i) => i !== edgeIndex) },
+      graph: updated,
       positions: next,
     });
   }
@@ -89,8 +95,7 @@ export function useGraphEditor(original: Graph | null | undefined, positions: Po
       setEditing(false);
       setDraft(undefined);
     },
-    select: (selected?: string) => setDraft(current => current && { ...current, selected }),
-    move: (positions: Positions) => setDraft(current => current && { ...current, positions }),
+    canvas, select, move,
     reset: () => setDraft(current => current && { ...current, positions: resetDraftPositions(current.graph) }),
   };
 }

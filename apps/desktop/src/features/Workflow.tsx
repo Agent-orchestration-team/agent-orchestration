@@ -16,7 +16,8 @@ import {
 import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import { useGraphLayout } from "../app/useGraphLayout";
-import { Graph, portNames, stepLabel } from "../components/Graph";
+import { Graph, stepLabel } from "../components/Graph";
+import { canRemoveStep, portNames } from "../domain/graphEdit";
 import { useGraphEditor } from "../app/useGraphEditor";
 import { Dialog, Empty, Status, statusLabel } from "../components/ui";
 import MarkdownContent from "../components/markdown/MarkdownContent";
@@ -96,6 +97,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
         : "저장된 Workflow 그래프가 없습니다."
     : inputProblem(fields, blockers, values);
   const selectedNode = graph?.nodes.find(node => node.id === selected);
+  const protectedStep = !!selectedNode && !canRemoveStep(selectedNode);
   const selectedEdge = selected?.startsWith("edge:") ? selected.slice(5) : undefined;
   const lastError = s.runErrors;
   return (
@@ -137,7 +139,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
       <QueryWarnings warnings={page.warnings} />
       <div className={`workspace-grid ${inspector ? "" : "inspector-hidden"}`}>
         <section className={`canvas-side ${draft ? "editing" : ""}`} onKeyDown={event => {
-          if (!draft?.selected || event.nativeEvent.isComposing || event.repeat || event.defaultPrevented ||
+          if (!draft?.selected || protectedStep || event.nativeEvent.isComposing || event.repeat || event.defaultPrevented ||
               event.ctrlKey || event.metaKey || event.altKey || editor.dialog || confirming ||
               (event.key !== "Delete" && event.key !== "Backspace")) return;
           if (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable],[role=textbox],dialog")) return;
@@ -160,7 +162,11 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                 <button className="text-button" onClick={() => editor.setDialog("add")}><Plus size={13} />단계 추가</button>
                 <button className="text-button" onClick={() => editor.setDialog("connect")}>연결 추가</button>
                 {selectedEdge && <button className="text-button" onClick={() => editor.setDialog("replace")}>연결 변경</button>}
-                {selected && <button className="text-button danger" onClick={editor.remove}>{selectedEdge ? "연결 삭제" : "단계 삭제"}</button>}
+                {selected && (
+                  <button className="text-button danger" disabled={protectedStep} onClick={editor.remove}>
+                    {selectedEdge ? "연결 삭제" : "단계 삭제"}
+                  </button>
+                )}
               </div>
             )}
             <div className="actions">
@@ -185,8 +191,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
             )}
             {graph ? (
               <Graph
-                key={draft ? draft.graph.nodes.length : "original"}
-                editor={draft ? { connect: editor.connect, insert: index => editor.add("work_step", index) } : undefined}
+                editor={draft ? editor.canvas : undefined}
                 graph={graph}
                 positions={draft?.positions ?? layout.positions}
                 running={running}
@@ -202,6 +207,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
             )}
           </div>
           <div className="canvas-caption">
+            {draft && protectedStep && <div className="subtle">Input·Output·최종 검토 단계는 지울 수 없습니다.</div>}
             {draft ? `${draft.graph.nodes.length}단계 · ${draft.graph.edges.length}개 연결 · 편집본 · 저장된 원본 계획과 실행 기록은 바뀌지 않습니다` : graph
               ? `${graph.nodes.length}단계 · ${graph.edges.length}개 연결 · 드래그로 배치 조정 · 저장된 계획은 바뀌지 않습니다`
               : "읽기 전용 기록"}
@@ -549,9 +555,7 @@ function EditDialog({ editor, graph }: { editor: ReturnType<typeof useGraphEdito
   const title = edge ? "연결 변경" : "연결 추가";
   function choices(type: "input" | "output") {
     return graph.nodes.flatMap((node, index) => {
-      const names = portNames(graph, node, type);
-      if (!names.length && node.type === "input" && type === "input") return [];
-      return (names.length ? names : [type]).map(port => ({
+      return portNames(graph, node, type, true).map(port => ({
         node: node.id, port, label: `${index + 1}. ${node.name} · ${port}`,
       }));
     });
@@ -579,9 +583,10 @@ function EditDialog({ editor, graph }: { editor: ReturnType<typeof useGraphEdito
             {targets.map((item, i) => <option value={i} key={i}>{item.label}</option>)}
           </select>
         </label>
+        {!sources.length && <p className="subtle">출발할 Input 또는 Work Step을 추가하세요.</p>}
         {!targets.length && <p className="subtle">도착할 Work Step 또는 Output을 추가하세요.</p>}
         {error && <p className="notice small error-notice" role="alert">{error}</p>}
-        <div className="actions end">{cancel}<button className="button primary" disabled={!targets.length}>{title}</button></div>
+        <div className="actions end">{cancel}<button className="button primary" disabled={!sources.length || !targets.length}>{title}</button></div>
       </form>
     </Dialog>
   );
