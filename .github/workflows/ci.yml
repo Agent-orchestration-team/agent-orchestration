@@ -9,10 +9,14 @@ on:
 permissions:
   contents: read
 
-# 같은 PR·브랜치에 새 커밋이 올라오면 이전 실행은 취소한다.
+# PR: 같은 PR에 새 커밋이 올라오면 이전 실행(실행 중·대기 중)은 취소한다.
+# push(main·develop)와 수동 실행(workflow_dispatch): 실행마다 따로 그룹(run_id)을 써서 서로 밀어내지 않는다.
+#   한 그룹에는 대기 중 실행이 하나뿐이라 새 실행이 오면 대기 중이던 것은 cancel-in-progress와 상관없이 취소되므로,
+#   브랜치 하나를 그룹으로 두면 잇따른 병합에서 가운데 커밋의 실행이 사라진다. 병합 커밋마다 검사 결과가 남게 한다.
+#   근거: https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # 작업들은 서로 기다리지 않고 동시에 실행된다.
 jobs:
