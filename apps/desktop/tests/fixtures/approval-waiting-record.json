@@ -1,0 +1,292 @@
+{
+  "id": "00000000-0000-4000-8000-000000000021",
+  "status": "waiting_approval",
+  "current_node": null,
+  "updated_at": "2026-12-22T00:00:00.000Z",
+  "revisions": 0,
+  "steps": [
+    {
+      "attempt": 1,
+      "node_id": "a",
+      "outputs": {
+        "result": "a 결과"
+      },
+      "verdict": null,
+      "issues": []
+    }
+  ],
+  "output": {},
+  "error": null,
+  "readiness": {
+    "status": "ready",
+    "issues": []
+  },
+  "snapshot": {
+    "version": 1,
+    "generation": {
+      "outcome": "draft",
+      "request": {
+        "request": "첨부한 기획안 A·B·C를 개발 난이도, 사용자 가치, 차별성으로 비교하고 캡스톤 주제를 추천하는 보고서 작성 절차를 만들어줘. 외부 검색 없이 첨부 자료만 사용해.",
+        "confirmed_requirements": [
+          "개발 난이도·사용자 가치·차별성으로 비교",
+          "외부 검색 없이 첨부 자료만 사용",
+          "비교표와 추천 근거를 포함한 보고서"
+        ],
+        "materials": [
+          {
+            "id": "a",
+            "name": "기획안 A",
+            "availability": "not_provided",
+            "description": "실행 전에 사용자가 제공할 기획안 파일. 현재 파일 내용을 읽지 않았음."
+          },
+          {
+            "id": "b",
+            "name": "기획안 B",
+            "availability": "not_provided",
+            "description": "실행 전에 사용자가 제공할 기획안 파일. 현재 파일 내용을 읽지 않았음."
+          },
+          {
+            "id": "c",
+            "name": "기획안 C",
+            "availability": "not_provided",
+            "description": "실행 전에 사용자가 제공할 기획안 파일. 현재 파일 내용을 읽지 않았음."
+          }
+        ],
+        "tools": [],
+        "guidance": [],
+        "policies": {
+          "allow_external_search": false
+        },
+        "clarifications": []
+      },
+      "response": {
+        "schema_version": "0.1",
+        "status": "draft",
+        "intent": {
+          "goal": "기획안 세 개를 비교하여 캡스톤에 적합한 안을 추천하는 보고서 작성 절차 설계",
+          "requirements": [
+            "개발 난이도·사용자 가치·차별성으로 비교",
+            "외부 검색 없이 첨부 자료만 사용",
+            "비교표와 추천 근거를 포함한 보고서"
+          ],
+          "assumptions": [
+            "별도 가중치가 없어 세 비교 기준을 동등하게 고려한다.",
+            "실행 전에 원자료의 텍스트가 제공된다."
+          ],
+          "deliverable": "비교표·추천 근거·한계를 포함한 보고서"
+        },
+        "questions": [],
+        "workflow": {
+          "name": "손 계획",
+          "nodes": [
+            {
+              "id": "input",
+              "type": "input",
+              "name": "입력",
+              "input_ports": [],
+              "output_ports": [
+                {
+                  "name": "source",
+                  "type": "text",
+                  "description": "source 자료",
+                  "required": true,
+                  "fields": []
+                }
+              ],
+              "task": null
+            },
+            {
+              "id": "a",
+              "type": "work_step",
+              "name": "a",
+              "input_ports": [
+                {
+                  "name": "in_input",
+                  "type": "text",
+                  "description": "in_input 자료",
+                  "required": true,
+                  "fields": []
+                }
+              ],
+              "output_ports": [
+                {
+                  "name": "result",
+                  "type": "text",
+                  "description": "result 자료",
+                  "required": true,
+                  "fields": []
+                }
+              ],
+              "task": {
+                "kind": "work",
+                "purpose": "목적",
+                "instructions": "지시",
+                "completion_criteria": [
+                  "완료 기준"
+                ],
+                "rationale": {
+                  "kind": "model_proposal",
+                  "reference_id": null,
+                  "location": null,
+                  "reason": "이유"
+                },
+                "prerequisites": [],
+                "required_tools": [],
+                "missing_capabilities": [],
+                "requirement_refs": [
+                  "개발 난이도·사용자 가치·차별성으로 비교",
+                  "외부 검색 없이 첨부 자료만 사용",
+                  "비교표와 추천 근거를 포함한 보고서"
+                ]
+              }
+            },
+            {
+              "id": "review",
+              "type": "work_step",
+              "name": "review",
+              "input_ports": [
+                {
+                  "name": "in_a",
+                  "type": "text",
+                  "description": "in_a 자료",
+                  "required": true,
+                  "fields": []
+                },
+                {
+                  "name": "in_input",
+                  "type": "text",
+                  "description": "in_input 자료",
+                  "required": true,
+                  "fields": []
+                }
+              ],
+              "output_ports": [
+                {
+                  "name": "result",
+                  "type": "text",
+                  "description": "result 자료",
+                  "required": true,
+                  "fields": []
+                }
+              ],
+              "task": {
+                "kind": "final_review",
+                "purpose": "목적",
+                "instructions": "지시",
+                "completion_criteria": [
+                  "완료 기준"
+                ],
+                "rationale": {
+                  "kind": "model_proposal",
+                  "reference_id": null,
+                  "location": null,
+                  "reason": "이유"
+                },
+                "prerequisites": [],
+                "required_tools": [],
+                "missing_capabilities": [],
+                "requirement_refs": [
+                  "개발 난이도·사용자 가치·차별성으로 비교",
+                  "외부 검색 없이 첨부 자료만 사용",
+                  "비교표와 추천 근거를 포함한 보고서"
+                ],
+                "hitl_policy": "before_run",
+                "hitl_reason": "보내기 전에 확인"
+              }
+            },
+            {
+              "id": "output",
+              "type": "output",
+              "name": "출력",
+              "input_ports": [
+                {
+                  "name": "report",
+                  "type": "text",
+                  "description": "report 자료",
+                  "required": true,
+                  "fields": []
+                }
+              ],
+              "output_ports": [],
+              "task": null
+            }
+          ],
+          "edges": [
+            {
+              "source_node": "input",
+              "source_port": "source",
+              "target_node": "a",
+              "target_port": "in_input"
+            },
+            {
+              "source_node": "a",
+              "source_port": "result",
+              "target_node": "review",
+              "target_port": "in_a"
+            },
+            {
+              "source_node": "input",
+              "source_port": "source",
+              "target_node": "review",
+              "target_port": "in_input"
+            },
+            {
+              "source_node": "review",
+              "source_port": "result",
+              "target_node": "output",
+              "target_port": "report"
+            }
+          ]
+        }
+      }
+    },
+    "inputs": {
+      "source": "원본 자료"
+    },
+    "max_revisions": 2
+  },
+  "record_version": 2,
+  "started_at": "2026-12-22T00:00:00.000Z",
+  "completed_at": "2026-12-22T00:00:00.000Z",
+  "concurrency": 4,
+  "node_runs": [
+    {
+      "node_id": "a",
+      "status": "completed",
+      "started_at": "2026-12-22T00:00:00.000Z",
+      "completed_at": "2026-12-22T00:00:00.000Z",
+      "attempts": [
+        {
+          "sequence": 1,
+          "cause": "initial",
+          "status": "completed",
+          "started_at": "2026-12-22T00:00:00.000Z",
+          "completed_at": "2026-12-22T00:00:00.000Z",
+          "step_index": 0
+        }
+      ]
+    },
+    {
+      "node_id": "review",
+      "status": "waiting_approval",
+      "started_at": null,
+      "completed_at": null,
+      "attempts": [],
+      "approval_request": {
+        "requested_at": "2026-12-22T00:00:00.000Z",
+        "reason": "보내기 전에 확인",
+        "input_refs": {
+          "in_a": {
+            "node_id": "a",
+            "port": "result",
+            "step_index": 0
+          },
+          "in_input": {
+            "node_id": "input",
+            "port": "source"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -2,9 +2,10 @@ import { assessReadiness, type ReadinessReport } from './readiness.js';
 import { ExecutionSaveError } from './store.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { GeneratorRequestSchema, type DraftResponse, type GeneratorRequest } from '../generator/schema.js';
+import { GeneratorRequestSchema, hitlPolicy, type DraftResponse, type GeneratorRequest } from '../generator/schema.js';
 import { validateDraft } from '../generator/validate.js';
-import { runStep, failureOf, STEP_CONTEXT_CHARS, type StepCall, type StepRevision } from './step.js';
+import type { InputRef } from './node-runs.js';
+import { runStep, stepPrompt, failureOf, STEP_CONTEXT_CHARS, type StepCall, type StepRevision } from './step.js';
 import { stopFailure } from './errors.js';
 import { ReadyQueue, runSlots, saveQueue } from './scheduler.js';
 import { writerIds, type Attempt, type NodeRun } from './node-runs.js';
@@ -13,24 +14,29 @@ import { exclusionPlan } from './partial.js';
 export { STEP_CONTEXT_CHARS, type StepCall } from './step.js';
 export { nodeRunsOf, type NodeRun, type Attempt } from './node-runs.js';
 /** Work-step lifecycle, using the sidecar `step.status` values. Input and output nodes have no events.
- * Attention means only "a person has to look": the run ended as needs_review at this review step. */
+ * Attention means only "a person has to look": the run ended as needs_review at this review step, or (reason approval,
+ * KAN-64) the step waits for the person's approval before it runs. */
 export type StepStatus = 'Running' | 'Completed' | 'Attention' | 'Failed' | 'Cancelled' | 'Skipped';
 /** sequence counts events of one run from 1 (KAN-40); reason explains a Skipped step. */
 /** reused (KAN-46): a resumed run took this step's result from the original record without a model call. */
-export type StepObserver = (event: { stepId: string; status: StepStatus; runId: string; sequence: number; reason?: SkipReason; reused?: true }) => void;
+export type StepObserver = (event: { stepId: string; status: StepStatus; runId: string; sequence: number; reason?: EventReason; reused?: true }) => void;
 // Reserve the remaining space for original inputs, task instructions and JSON framing.
 const INTERMEDIATE_OUTPUT_CHARS = STEP_CONTEXT_CHARS * 0.6;
 
 export const ExecutionInput = z.record(z.string(), z.string().min(1).max(20000));
 export const RevisionOptions = z.object({ maxRevisions: z.number().int().min(0).max(3).default(2) }).strict();
 export interface ExecutionRecord {
-  id: string; status: 'checked' | 'running' | 'completed' | 'needs_review' | 'failed' | 'cancelled';
+  /** waiting_approval (KAN-64): the run stopped before approval points and ended; approving makes a new run. */
+  id: string; status: 'checked' | 'running' | 'completed' | 'needs_review' | 'failed' | 'cancelled' | 'waiting_approval';
   readiness?: ReadinessReport;
   revised_from?: string;
   user_feedback?: string;
   resumed_from?: string;
   /** How a resumed run was made: a plain resume (KAN-46) or from_step with the chosen nodes (KAN-47); recovered_interrupted when the original was left running. */
-  resume?: { kind: 'resume' | 'from_step' | 'partial'; from?: string[]; excluded?: string[]; recovered_interrupted?: true };
+  /** approval (KAN-64): made by task.approve; approved lists the steps approved by that decision. */
+  resume?: { kind: 'resume' | 'from_step' | 'partial' | 'approval'; from?: string[]; excluded?: string[]; approved?: string[]; recovered_interrupted?: true };
+  /** Approval decisions of this run chain (KAN-64): those carried from earlier runs and the one that made this run. */
+  approvals?: Approval[];
   /** A run that continued with what was obtained (KAN-49): the failed steps the person left out. Results may be partial. */
   partial?: { excluded: string[] };
   reused_steps?: number;
@@ -61,15 +67,19 @@ export function envConcurrency(env: NodeJS.ProcessEnv = process.env): number {
 /** Retryable API failures (KAN-32): rate limit and server errors, retried once. Output contract failures are not. */
 const RETRIES = 1;
 /** exclude (KAN-49): work steps left out of the run (they do not run); see partial.ts for what can still run. */
-export interface ExecuteOptions { maxRevisions?: number; concurrency?: number; retryDelayMs?: number; exclude?: string[] }
+/** approved (KAN-64): approval points (`hitl_policy: before_run`) that run without asking; any other one waits. */
+export interface ExecuteOptions { maxRevisions?: number; concurrency?: number; retryDelayMs?: number; exclude?: string[]; approved?: string[] }
+/** One approval decision (KAN-64, design 4.2). asked_in: the run that waited at the step. No approver is recorded. */
+export interface Approval { node_id: string; decision: 'approved'; decided_at: string; asked_in: string }
 // Only text ports and LLM steps are supported; reject unsupported graphs before any call.
 export function executeDraft(saved: unknown, rawInputs: unknown, call: StepCall, signal: AbortSignal, options: ExecuteOptions = {}, hooks: ExecuteHooks = {}): Promise<ExecutionRecord> {
   return execute(saved, rawInputs, call, signal, options, hooks, validateDraft);
 }
-type ExecuteHooks = { checkpoint?: (record: ExecutionRecord) => Promise<void>; checkOnly?: boolean; onStep?: StepObserver };
+/** id: the run ID to use (KAN-64: task.approve names the new run in its decision mark before the run starts). */
+type ExecuteHooks = { checkpoint?: (record: ExecutionRecord) => Promise<void>; checkOnly?: boolean; onStep?: StepObserver; id?: string };
 async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signal: AbortSignal, options: ExecuteOptions, hooks: ExecuteHooks,
   check: (value: unknown, request: GeneratorRequest) => { response: DraftResponse | null; validation: { passed: boolean } }): Promise<ExecutionRecord> {
-  const record: ExecutionRecord = { id: randomUUID(), status: 'failed', current_node: null, updated_at: new Date().toISOString(), revisions: 0, steps: [], output: {}, error: null };
+  const record: ExecutionRecord = { id: hooks.id ?? randomUUID(), status: 'failed', current_node: null, updated_at: new Date().toISOString(), revisions: 0, steps: [], output: {}, error: null };
   // Checkpoints are written one after another, in call order, each with the record as it was at the call.
   const save = saveQueue(async (copy: ExecutionRecord) => { await hooks.checkpoint?.(copy); });
   const persist = async () => {
@@ -80,7 +90,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
   let activeNode: string | null = null;
   // Events are sent after the matching checkpoint is saved; an observer never affects execution.
   let sequence = 0;
-  const emit = (stepId: string, status: StepStatus, reason?: SkipReason) => {
+  const emit = (stepId: string, status: StepStatus, reason?: EventReason) => {
     const event = { stepId, status, runId: record.id, sequence: ++sequence, ...(reason ? { reason } : {}) };
     try { hooks.onStep?.(event); } catch { /* ignore */ }
   };
@@ -104,7 +114,8 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     const workflow = checked.response.workflow;
     const exclude = z.array(z.string()).max(200).parse(options.exclude ?? []);
     if (exclude.some(id => !workflow.nodes.some(n => n.id === id && n.type === 'work_step'))) throw new Error('INVALID_EXCLUDE');
-    return await runGraph(workflow, checked.response.intent, envelope, maxRevisions, concurrency, retryDelay, [...new Set(exclude)]);
+    const approved = new Set(z.array(z.string()).max(200).parse(options.approved ?? []));
+    return await runGraph(workflow, checked.response.intent, envelope, maxRevisions, concurrency, retryDelay, [...new Set(exclude)], approved);
   } catch (e) {
     if (e instanceof ExecutionSaveError) throw e;
     // needs_review was saved and reported where it happened.
@@ -124,14 +135,16 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     if (record.node_runs) {
       record.completed_at ??= now();
       if (record.status === 'cancelled') for (const id of stopped) closeAttempt(id, 'cancelled', null);
-      for (const r of record.node_runs) if (r.status === 'pending' || r.status === 'queued') r.status = 'skipped';
+      // A run waiting for approval (KAN-64) keeps the steps after the waiting ones pending: approving runs them.
+      if (record.status !== 'waiting_approval') for (const r of record.node_runs) if (r.status === 'pending' || r.status === 'queued') r.status = 'skipped';
     }
     await persist();
     for (const [id, status, reason] of deferred.splice(0)) emit(id, status, reason);
     if (record.status === 'cancelled') {
       // As before: each step the cancellation stopped (or, between steps, the next one) is Cancelled; the rest that never ran are Skipped.
       // A step left out (KAN-49) already had its Skipped (excluded) and is never reported again.
-      const ended = (id: string) => done.has(id) || blockedIds().has(id) || failedIds().has(id) || excludedIds().has(id);
+      // A step waiting for approval (KAN-64) already had its Attention and never ran: it gets no further event.
+      const ended = (id: string) => done.has(id) || blockedIds().has(id) || failedIds().has(id) || excludedIds().has(id) || waitingIds().has(id);
       const targets = stopped.length ? order.filter(id => stopped.includes(id)) : order.filter(id => !ended(id)).slice(0, 1);
       for (const id of targets) emit(id, 'Cancelled');
       for (const id of order) if (!ended(id) && !targets.includes(id)) emit(id, 'Skipped', 'cancelled');
@@ -140,6 +153,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
   }
   function blockedIds() { return new Set(record.node_runs?.filter(r => r.status === 'blocked').map(r => r.node_id)); }
   function excludedIds() { return new Set(record.node_runs?.filter(r => r.skip_reason === 'excluded').map(r => r.node_id)); }
+  function waitingIds() { return new Set(record.node_runs?.filter(r => r.status === 'waiting_approval').map(r => r.node_id)); }
   function failedIds() { return new Set(record.node_runs?.filter(r => r.status === 'failed').map(r => r.node_id)); }
   function closeAttempt(id: string, status: 'failed' | 'cancelled', error: { code: string; phase: string } | null) {
     const item = open.get(id);
@@ -150,7 +164,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     open.delete(id);
   }
 
-  async function runGraph(workflow: Workflow, intent: unknown, envelope: unknown, maxRevisions: number, concurrency: number, retryDelay: number, exclude: string[]): Promise<ExecutionRecord> {
+  async function runGraph(workflow: Workflow, intent: unknown, envelope: unknown, maxRevisions: number, concurrency: number, retryDelay: number, exclude: string[], approved: Set<string>): Promise<ExecutionRecord> {
     const inputNode = workflow.nodes.find(n => n.type === 'input')!;
     const values = ExecutionInput.parse(rawInputs);
     if (Object.keys(values).some(k => !inputNode.output_ports.some(p => p.name === k))) throw new Error('UNKNOWN_INPUT');
@@ -230,6 +244,52 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
       await persist();
       for (const [d, status, reason] of events) emit(d, status, reason);
     };
+    // The ports a node reads, from the results so far. A left-out or blocked source has no result (KAN-49): its ports stay empty.
+    const route = (n: Workflow['nodes'][number]) => {
+      const inputs: Record<string, string> = {};
+      for (const e of workflow.edges.filter(e => e.target_node === n.id)) {
+        const v = results.get(e.source_node)?.[e.source_port];
+        if (v !== undefined) inputs[e.target_port] = v;
+      }
+      return { inputs, missing: left.partial.get(n.id) ?? [] };
+    };
+    // A work product may feed several consumers. Budget for the tightest downstream
+    // fan-in; leave room for JSON, task instructions and the original request.
+    const outputTargets = (n: Workflow['nodes'][number]) => {
+      const outputLengthTargets: Record<string, number> = {};
+      for (const port of n.output_ports) {
+        const consumers = workflow.edges.filter(edge => edge.source_node === n.id && edge.source_port === port.name
+          && workflow.nodes.some(target => target.id === edge.target_node && target.type === 'work_step'));
+        if (consumers.length) {
+          const fanIn = Math.max(...consumers.map(edge => workflow.edges.filter(input => input.target_node === edge.target_node).length));
+          outputLengthTargets[port.name] = Math.floor(INTERMEDIATE_OUTPUT_CHARS / fanIn);
+        }
+      }
+      return outputLengthTargets;
+    };
+    // Approval points (KAN-64, design 3.1): a ready step marked before_run and not approved in this run chain does not run.
+    // It waits without an attempt and without a slot; the steps after it stay pending and leave the queue. Other branches
+    // run to the end. The record is saved before the Attention (reason approval); there is no Running.
+    // The request points at each value the step would read instead of copying it: an Input node port (its value is in
+    // snapshot.inputs) or a step output (steps[step_index]). The record already holds both, and copies made a waiting record
+    // outgrow the readers' 2 MB limit (PR #128 review 1, 3rd round): marking a step now adds only these references.
+    const waitFor = async (n: Workflow['nodes'][number], missing: ReturnType<typeof route>['missing']) => {
+      const r = nodeRun(n.id)!;
+      const refs: Record<string, InputRef> = {};
+      for (const e of workflow.edges.filter(e => e.target_node === n.id)) {
+        if (results.get(e.source_node)?.[e.source_port] === undefined) continue;
+        if (e.source_node === inputNode.id) { refs[e.target_port] = { node_id: e.source_node, port: e.source_port }; continue; }
+        let at = record.steps.length - 1;
+        while (at >= 0 && record.steps[at]!.node_id !== e.source_node) at--;
+        refs[e.target_port] = { node_id: e.source_node, port: e.source_port, step_index: at };
+      }
+      Object.assign(r, { status: 'waiting_approval', approval_request: { requested_at: now(), reason: n.task!.hitl_reason ?? null,
+        input_refs: refs, ...(missing.length ? { missing } : {}) } });
+      queue.drop([...descendants(n.id)]);
+      await persist();
+      emit(n.id, 'Attention', 'approval');
+      return false;
+    };
     // Steps inside a slot callback, from entry to exit (including those still saving their start).
     let slots = 0;
     await runSlots(queue, concurrency, signal, async id => {
@@ -241,6 +301,19 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
       activeNode = n.id; record.current_node = n.id;
       let nodePhase = 'input_routing'; phase = nodePhase;
       const tracked = n.type === 'work_step' ? nodeRun(n.id) : undefined;
+      if (tracked && hitlPolicy(n.task) === 'before_run' && !approved.has(n.id)) {
+        const { inputs, missing } = route(n);
+        // A step that could not run anyway fails as before instead of asking: a required port empty, or a prompt that does not
+        // fit the context limit (built here without a model call, as the step would build it; PR #128 review).
+        const fits = () => {
+          try {
+            stepPrompt({ node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, ...(missing.length ? { missing } : {}),
+              limits: { contextChars: STEP_CONTEXT_CHARS, outputChars: outputTargets(n) } });
+            return true;
+          } catch { return false; }
+        };
+        if (n.input_ports.every(p => !p.required || inputs[p.name]?.trim() || missing.some(m => m.port === p.name)) && fits()) return waitFor(n, missing);
+      }
       const begin = (cause: Attempt['cause']) => {
         if (!tracked) return;
         const attempt: Attempt = { sequence: tracked.attempts.length + 1, cause, status: 'running', started_at: now(), completed_at: null };
@@ -249,28 +322,12 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
       };
       begin(tracked?.attempts.length ? 'revision' : 'initial');
       try {
-        const inputs: Record<string, string> = {};
-        // A left-out or blocked source has no result (KAN-49): its ports stay empty.
-        for (const e of workflow.edges.filter(e => e.target_node === n.id)) {
-          const v = results.get(e.source_node)?.[e.source_port];
-          if (v !== undefined) inputs[e.target_port] = v;
-        }
+        const { inputs, missing } = route(n);
         // Only a step that accepts partial input may leave out the ports of a missing source; any other empty port fails.
-        const missing = left.partial.get(n.id) ?? [];
         for (const p of n.input_ports) if (p.required && !inputs[p.name]?.trim() && !missing.some(m => m.port === p.name)) throw new Error('MISSING_STEP_INPUT');
         if (n.type === 'output') { record.output = inputs; return true; }
         const isReview = n.task!.kind === 'final_review';
-        // A work product may feed several consumers. Budget for the tightest downstream
-        // fan-in; leave room for JSON, task instructions and the original request.
-        const outputLengthTargets: Record<string, number> = {};
-        for (const port of n.output_ports) {
-          const consumers = workflow.edges.filter(edge => edge.source_node === n.id && edge.source_port === port.name
-            && workflow.nodes.some(target => target.id === edge.target_node && target.type === 'work_step'));
-          if (consumers.length) {
-            const fanIn = Math.max(...consumers.map(edge => workflow.edges.filter(input => input.target_node === edge.target_node).length));
-            outputLengthTargets[port.name] = Math.floor(INTERMEDIATE_OUTPUT_CHARS / fanIn);
-          }
-        }
+        const outputLengthTargets = outputTargets(n);
         let result: Awaited<ReturnType<typeof runStep>>;
         for (let retry = 0; ; retry++) {
           result = await runStep({
@@ -344,12 +401,16 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
       record.diagnostic = { node_id: f.node, phase: f.phase, message: f.message, fields: f.fields };
       return finish();
     }
+    // Nothing failed and some steps wait for approval (KAN-64): the run ends waiting, with completed_at.
+    if (waitingIds().size) { record.status = 'waiting_approval'; record.current_node = null; return finish(); }
     record.status = 'completed'; record.current_node = null;
     return finish();
   }
 }
 type Workflow = NonNullable<DraftResponse['workflow']>;
 export type SkipReason = 'upstream_failed' | 'cancelled' | 'excluded';
+/** Event reasons: why a step is Skipped, or approval on the Attention of a step waiting for approval (KAN-64). */
+export type EventReason = SkipReason | 'approval';
 const delay = (ms: number, signal: AbortSignal) => ms <= 0 || signal.aborted ? Promise.resolve() : new Promise<void>(resolve => {
   const timer = setTimeout(done, ms);
   function done() { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); }

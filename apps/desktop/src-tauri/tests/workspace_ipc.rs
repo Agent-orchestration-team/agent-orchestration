@@ -190,3 +190,69 @@ fn resume_fields_child() {
         std::fs::write(&output, Value::Array(replies).to_string()).unwrap();
     });
 }
+
+// KAN-64, PR #128 review 7: the second link of stored record → Rust query → screen check. The waiting record the Runtime
+// writes (apps/desktop/tests/fixtures/approval-waiting-record.json, kept by packages/agent-runtime/tests/approval-wait.test.ts)
+// is read through the registered command; the replies are kept in approval-waiting-reply.json, which tests/domain.test.ts
+// decodes and resolves. Set UPDATE_WORKSPACE_FIXTURE=1 to rewrite it after a deliberate change.
+const APPROVAL_OUTPUT: &str = "WORKSPACE_IPC_APPROVAL_OUTPUT";
+const APPROVAL_TASK: &str = "00000000-0000-4000-8000-000000000020";
+const APPROVAL_RUN: &str = "00000000-0000-4000-8000-000000000021";
+#[test]
+fn registered_reader_passes_approval_references_to_the_screen() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
+    let record = std::fs::read(fixtures.join("approval-waiting-record.json")).unwrap();
+    let root = std::env::temp_dir().join(format!("agent-wdi-approval-{}", std::process::id()));
+    let dir = root.join("desktop-tasks").join(APPROVAL_TASK);
+    std::fs::create_dir_all(dir.join("runs").join(APPROVAL_RUN)).unwrap();
+    std::fs::write(dir.join("record.json"), json!({"request":{"request":"합성 요청"},"response":null,"outcome":"failed","started_at":"2026-11-01T00:00:00Z"}).to_string()).unwrap();
+    std::fs::write(dir.join("session.json"), r#"{"mode":"demo"}"#).unwrap();
+    std::fs::write(dir.join("runs").join(APPROVAL_RUN).join("execution.json"), &record).unwrap();
+    let output = root.join("replies.json");
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "approval_fields_child", "--test-threads=1"])
+        .env("AGENT_WORKSPACE_DATA_DIR", &root)
+        .env(APPROVAL_OUTPUT, &output)
+        .env_remove("WDI_VERIFY_EXISTING")
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let replies: Value = serde_json::from_slice(&std::fs::read(&output).unwrap()).unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    let fixture = fixtures.join("approval-waiting-reply.json");
+    if std::env::var_os("UPDATE_WORKSPACE_FIXTURE").is_some() {
+        std::fs::write(&fixture, serde_json::to_string_pretty(&replies).unwrap() + "\n").unwrap();
+    }
+    let kept: Value = serde_json::from_slice(&std::fs::read(&fixture).unwrap()).unwrap();
+    assert_eq!(replies, kept, "the reply changed: check it, then rerun with UPDATE_WORKSPACE_FIXTURE=1");
+    // Listed with no warning, and the detail carries the references and what they point at.
+    let list = &replies[0]["reply"];
+    assert_eq!(list["warnings"], json!([]));
+    assert_eq!(list["items"][0]["status"], "waiting_approval");
+    let run = &replies[1]["reply"]["items"][0];
+    let waiting = run["node_runs"].as_array().unwrap().iter().find(|n| n["status"] == "waiting_approval").unwrap();
+    let refs = waiting["approval_request"]["input_refs"].as_object().unwrap();
+    assert!(!refs.is_empty());
+    for r in refs.values() {
+        let value = match r.get("step_index") {
+            Some(i) => &run["steps"][i.as_u64().unwrap() as usize]["outputs"][r["port"].as_str().unwrap()],
+            None => &run["inputs"][r["port"].as_str().unwrap()],
+        };
+        assert!(value.is_string(), "{r}");
+    }
+}
+#[test]
+fn approval_fields_child() {
+    let Some(output) = std::env::var_os(APPROVAL_OUTPUT) else {
+        return;
+    };
+    with_app(|call| {
+        let list = json!({"action":"list_runs"});
+        let get = json!({"action":"get_run","taskId":APPROVAL_TASK,"runId":APPROVAL_RUN});
+        let replies = json!([
+            {"name":"list","query":list,"reply":call(list.clone()).unwrap()},
+            {"name":"waiting","query":get,"reply":call(get.clone()).unwrap()},
+        ]);
+        std::fs::write(&output, replies.to_string()).unwrap();
+    });
+}

@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { executeDraft, ExecutionInput, type ExecuteOptions, type ExecutionRecord, type StepCall, type StepObserver } from './run.js';
+import { executeDraft, ExecutionInput, type Approval, type ExecuteOptions, type ExecutionRecord, type StepCall, type StepObserver } from './run.js';
 import { nodeRunsOf } from './node-runs.js';
 import { exclusionPlan, type PartialGraph } from './partial.js';
 const stepSchema = z.object({ attempt: z.number().int().positive(), node_id: z.string(), outputs: z.record(z.string(), z.string()), verdict: z.string().nullable(), issues: z.array(z.string()) }).strict();
 const checkpointSchema = z.object({
-  id: z.string().uuid(), status: z.enum(['running', 'failed', 'cancelled', 'completed', 'needs_review']),
+  id: z.string().uuid(), status: z.enum(['running', 'failed', 'cancelled', 'completed', 'needs_review', 'waiting_approval']),
   snapshot: z.object({ version: z.literal(1), generation: z.unknown(), inputs: ExecutionInput, max_revisions: z.number().int().min(0).max(3) }).strict(),
   steps: z.array(stepSchema).max(200),
   // Only what resuming reads: attempt numbers and where completed attempts sit in steps (KAN-45). Other fields are not checked here.
@@ -13,6 +13,8 @@ const checkpointSchema = z.object({
   // stopped step only in diagnostic.node_id.
   partial: z.object({ excluded: z.array(z.string()).max(200) }).optional(),
   diagnostic: z.object({ node_id: z.string().nullable() }).optional().catch(undefined),
+  // Approval decisions of the run chain (KAN-64): carried into the new run, except for the steps that run again.
+  approvals: z.array(z.object({ node_id: z.string(), decision: z.literal('approved'), decided_at: z.string(), asked_in: z.string() })).max(200).optional(),
 });
 /** `from` names a node that is not a work step of the run's plan (KAN-47). */
 export class ResumeFromError extends Error {
@@ -36,7 +38,13 @@ export class ResumeExcludeError extends Error {
  * What to run again: none is a plain resume; from (KAN-47) reruns the named work steps and everything after them;
  * exclude (KAN-49) leaves out failed work steps and continues with what was obtained.
  */
-export type ResumeOptions = Pick<ExecuteOptions, 'concurrency'> & { from?: string[]; exclude?: string[] };
+export type ResumeOptions = Pick<ExecuteOptions, 'concurrency'> & { from?: string[]; exclude?: string[]; approve?: { nodes: string[]; decidedAt: string } };
+/** task.approve (KAN-64) named a step that does not wait for approval in that run, or the run does not wait. */
+export class ApprovalError extends Error {
+  constructor(readonly reason: 'not_waiting_run' | 'not_waiting_step') {
+    super({ not_waiting_run: '승인을 기다리는 실행이 아닙니다.', not_waiting_step: '승인할 수 있는 단계는 그 실행에서 승인을 기다리는 단계뿐입니다.' }[reason]);
+  }
+}
 export interface CanExclude { node: string; ok: boolean; reason?: 'final_review_blocked' }
 export class ResumeError extends Error {
   constructor() { super('재개할 수 없는 기록입니다. v0.21.0 이후의 running/failed/cancelled 기록과 원본 스냅샷이 필요합니다. 기록의 단계 순서·출력 형식도 확인하세요.'); }
@@ -90,7 +98,8 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
   if (!consistent(old.steps, deps, missing)) throw new ResumeError();
   // A finished run has nothing to resume: only "from this step" (KAN-47) runs it again.
   const from = options.from ? [...new Set(options.from)] : undefined;
-  if (!from && !options.exclude && (old.status === 'completed' || old.status === 'needs_review')) throw new ResumeError();
+  // A run waiting for approval (KAN-64) is not resumed as is: that would run past the approval. Approve it, or use from.
+  if (!from && !options.exclude && !options.approve && (old.status === 'completed' || old.status === 'needs_review' || old.status === 'waiting_approval')) throw new ResumeError();
   if (from && (!deps || !from.length || from.some(id => !deps.has(id)))) throw new ResumeFromError();
   // Continue with what was obtained (KAN-49): only failed work steps of a failed run, never with from.
   const exclude = options.exclude ? [...new Set(options.exclude)] : undefined;
@@ -105,6 +114,12 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
     if (old.status !== 'failed') throw new ResumeExcludeError('not_failed_run');
     if (!deps || !exclude.length || exclude.some(id => !failedSteps.includes(id))) throw new ResumeExcludeError('not_failed_step');
     if (exclusionPlan(graph!, [...carried, ...exclude]).reviewBlocked) throw new ResumeExcludeError('final_review_blocked');
+  }
+  // Approving (KAN-64): only steps that wait in a run that waits; every named step is checked before anything applies.
+  const approve = options.approve ? [...new Set(options.approve.nodes)] : undefined;
+  if (approve) {
+    if (from || options.exclude || old.status !== 'waiting_approval') throw new ApprovalError('not_waiting_run');
+    if (!approve.length || approve.some(id => priorRuns.find(r => r.node_id === id)?.status !== 'waiting_approval')) throw new ApprovalError('not_waiting_step');
   }
   // Every step left out in the new run, in plan order: those carried from a partial record and those named now.
   const excludedAll = graph ? graph.nodes.map(n => n.id).filter(id => carried.includes(id) || exclude?.includes(id)) : [];
@@ -129,7 +144,14 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
     for (const item of kept) byNode.set(item.step.node_id, [...(byNode.get(item.step.node_id) ?? []), item]);
     return byNode;
   };
-  const run = { maxRevisions: snapshot.max_revisions, ...(options.concurrency !== undefined ? { concurrency: options.concurrency } : {}), ...(excludedAll.length ? { exclude: excludedAll } : {}) };
+  // Approvals carried in the chain (design 3.2): a step that runs again (from, or after a step left out now) is asked again.
+  const carriedApprovals: Approval[] = (old.approvals ?? []).filter(a => !fresh.has(a.node_id));
+  const decided: Approval[] = approve ? approve.map(node_id => ({ node_id, decision: 'approved' as const, decided_at: options.approve!.decidedAt, asked_in: old.id })) : [];
+  const approvals = [...carriedApprovals, ...decided];
+  // Steps whose saved result is reused ran before (they were approved then), so they never ask again.
+  const approved = [...new Set([...approvals.map(a => a.node_id), ...kept.map(k => k.step.node_id)])];
+  const run = { maxRevisions: snapshot.max_revisions, ...(options.concurrency !== undefined ? { concurrency: options.concurrency } : {}), ...(excludedAll.length ? { exclude: excludedAll } : {}),
+    ...(approved.length ? { approved } : {}) };
   function replay(live: StepCall | null) {
     const byNode = queues();
     let used = 0, exhausted = false;
@@ -151,7 +173,9 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
   // Marks reused attempts and continues attempt numbers from the original record (on each checkpoint copy and the result).
   const annotate = (record: ExecutionRecord) => {
     record.resumed_from = old.id;
-    record.resume = { ...(from ? { kind: 'from_step' as const, from } : excludedNow.length ? { kind: 'partial' as const, excluded: excludedNow } : { kind: 'resume' as const }), ...(old.status === 'running' ? { recovered_interrupted: true as const } : {}) };
+    record.resume = { ...(from ? { kind: 'from_step' as const, from } : excludedNow.length ? { kind: 'partial' as const, excluded: excludedNow }
+      : approve ? { kind: 'approval' as const, approved: approve } : { kind: 'resume' as const }), ...(old.status === 'running' ? { recovered_interrupted: true as const } : {}) };
+    if (approvals.length) record.approvals = structuredClone(approvals);
     let reused = 0;
     const byNode = queues();
     for (const r of record.node_runs ?? []) {
@@ -177,7 +201,8 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
   const checked = await executeDraft(snapshot.generation, snapshot.inputs, probe.invoke, signal, run);
   if (!signal.aborted
     // Every saved result kept for reuse must be asked for and accepted (a rejected one is missing from the probe's steps).
-    && (probe.used() !== kept.length || checked.steps.length !== kept.length || (!probe.exhausted() && checked.status !== 'completed' && checked.status !== 'needs_review'))) throw new ResumeError();
+    && (probe.used() !== kept.length || checked.steps.length !== kept.length
+      || (!probe.exhausted() && checked.status !== 'completed' && checked.status !== 'needs_review' && checked.status !== 'waiting_approval'))) throw new ResumeError();
   return { snapshot, run, replay, annotate, checked, failedSteps, status: old.status, excludedAll };
 }
 /** Whether the snapshot's plan has nodes or edges with an item that is not an object (the plan check would refuse it). */
@@ -224,8 +249,12 @@ export async function resumePlan(value: unknown, options: Pick<ResumeOptions, 'f
  * the events sent, from 1.
  */
 export async function resumeExecution(value: unknown, call: StepCall, signal: AbortSignal,
-  hooks: { checkpoint?: (record: ExecutionRecord) => Promise<void>; onStep?: StepObserver } = {}, options: ResumeOptions = {}): Promise<ExecutionRecord> {
+  hooks: { checkpoint?: (record: ExecutionRecord) => Promise<void>; onStep?: StepObserver; id?: string; beforeRun?: () => Promise<void> } = {},
+  options: ResumeOptions = {}): Promise<ExecutionRecord> {
   const { snapshot, run, replay, annotate, checked } = await prepare(value, signal, options);
+  // After every check and before the new run's first save (KAN-64: task.approve claims the decision here).
+  await hooks.beforeRun?.();
+  if (hooks.id) checked.id = hooks.id;
   if (signal.aborted) {
     annotate(checked);
     await hooks.checkpoint?.(structuredClone(checked)); return checked;
@@ -245,6 +274,7 @@ export async function resumeExecution(value: unknown, call: StepCall, signal: Ab
     send();
   });
   const result = await executeDraft(snapshot.generation, snapshot.inputs, real.invoke, signal, run, {
+    ...(hooks.id ? { id: hooks.id } : {}),
     checkpoint: async state => { annotate(state); await hooks.checkpoint?.(state); },
     ...(onStep ? { onStep } : {}),
   });
