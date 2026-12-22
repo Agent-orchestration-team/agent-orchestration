@@ -31,12 +31,16 @@ export type NodeRun = {
 // input_refs: where each input port's value is in the same run (contract 3.10): an Input port (no step_index; the value is
 // in the run's inputs) or a step output in steps[step_index]. Values are not copied into the request.
 export type InputRef = { node_id: string; port: string; step_index?: number };
-export type ApprovalRequest = { requested_at: string; reason: string | null; input_refs: Record<string, InputRef>; missing?: { port: string; source_node: string; reason: string }[] };
+export type ApprovalRequest = { requested_at: string; reason: string | null; input_refs: Record<string, InputRef>; missing?: { port: string; source_node: string; reason: string }[]; reject_impact?: RejectImpact };
+// KAN-72: what rejecting that step alone would do, computed by the Runtime. Absent on records made before it. The effects of
+// rejecting several steps together are not the sum of these (contract 3.10).
+export type RejectImpact = { blocked: string[]; partial: string[]; final_review_blocked: boolean };
 export type Approval = { node_id: string; decision: string; decided_at: string; asked_in: string };
-export type Resume = { kind: string; recovered_interrupted?: boolean; from?: string[]; excluded?: string[]; approved?: string[] };
+export type Resume = { kind: string; recovered_interrupted?: boolean; from?: string[]; excluded?: string[]; approved?: string[]; rejected?: string[] };
 export type Run = Summary & {
   kind: "run"; runId: string; hasWorkflow: boolean; files: FileName[]; steps?: Step[]; output?: Record<string, string>; graph?: Graph | null; error?: string | null;
-  resumed?: boolean; hasPartial?: boolean; resumed_from?: string; resume?: Resume; partial?: { excluded: string[] }; node_runs?: NodeRun[];
+  // approvalDecided (KAN-72): present only when true, on a waiting_approval run that already has its decision.
+  resumed?: boolean; hasPartial?: boolean; approvalDecided?: boolean; resumed_from?: string; resume?: Resume; partial?: { excluded: string[]; rejected?: string[] }; node_runs?: NodeRun[];
   approvals?: Approval[]; inputs?: Record<string, string>;
 };
 export type Artifact = Summary & { kind: "artifact"; runId: string; name: FileName; markdown?: string };
@@ -78,16 +82,17 @@ const strings = (v: unknown) => Array.isArray(v) && v.every(string);
 const index = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
 // Older query builds and records without resume fields still decode (KAN-60).
 function resumeFields(v: Record<string, unknown>) {
-  return optional(v.resumed, b => typeof b === "boolean") && optional(v.hasPartial, b => typeof b === "boolean") && optional(v.resumed_from, string)
+  return optional(v.resumed, b => typeof b === "boolean") && optional(v.hasPartial, b => typeof b === "boolean") && optional(v.approvalDecided, b => typeof b === "boolean") && optional(v.resumed_from, string)
     && optional(v.resume, r => object(r) && string(r.kind) && optional(r.recovered_interrupted, b => typeof b === "boolean")
-      && optional(r.from, strings) && optional(r.excluded, strings) && optional(r.approved, strings))
-    && optional(v.partial, p => object(p) && strings(p.excluded))
+      && optional(r.from, strings) && optional(r.excluded, strings) && optional(r.approved, strings) && optional(r.rejected, strings))
+    && optional(v.partial, p => object(p) && strings(p.excluded) && optional(p.rejected, strings))
     && optional(v.node_runs, n => Array.isArray(n) && n.every(r => object(r) && string(r.node_id) && string(r.status)
       && optional(r.blocked_by, strings) && optional(r.skip_reason, string)
       && optional(r.reused_from, f => object(f) && string(f.run_id) && index(f.step_index))
       && optional(r.approval_request, a => object(a) && string(a.requested_at) && nullable(a.reason)
         && object(a.input_refs) && !Array.isArray(a.input_refs)
         && Object.values(a.input_refs).every(x => object(x) && string(x.node_id) && string(x.port) && optional(x.step_index, index))
+        && optional(a.reject_impact, i => object(i) && strings(i.blocked) && strings(i.partial) && typeof i.final_review_blocked === "boolean")
         && optional(a.missing, m => Array.isArray(m) && m.every(x => object(x) && string(x.port) && string(x.source_node) && string(x.reason))))
       && Array.isArray(r.attempts) && r.attempts.every(a => object(a) && index(a.sequence) && a.sequence > 0 && string(a.cause) && string(a.status)
         && optional(a.step_index, index))))

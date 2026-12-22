@@ -35,8 +35,8 @@ export const RequestSchema = z.discriminatedUnion('method', [
   // failed steps (exclude, KAN-49), and preview it without a model call. Unknown params are INVALID_REQUEST.
   z.object({ ...Base, method: z.literal('task.resume'), params: taskResumeParams }).strict(),
   z.object({ ...Base, method: z.literal('task.resumePlan'), params: taskResumeParams }).strict(),
-  // Decide on an app run waiting for approval (KAN-64): approve continues it as a new run. reject is checked for its shape
-  // only until rejecting is supported (R2). Empty lists, unknown params and a node in both lists are INVALID_REQUEST.
+  // Decide on an app run waiting for approval (KAN-64): a new run runs the approved steps and leaves the rejected ones out
+  // (reject, KAN-72). Empty lists, unknown params and a node in both lists are INVALID_REQUEST.
   z.object({ ...Base, method: z.literal('task.approve'), params: z.object(ApproveFields).strict().refine(someDecision).refine(noBothSides) }).strict(),
 ]);
 export type Request = z.infer<typeof RequestSchema>;
@@ -44,8 +44,8 @@ export type Message =
   | { protocolVersion: 1; type: 'ready'; methods: string[] }
   // runId: task.run events (KAN-28) and run.start-family events (KAN-29). sequence and reason: task.run events (KAN-40).
   // reused: task.resume, a step whose saved result was reused without a model call (KAN-46).
-  // reason approval: the Attention of a step waiting for approval (KAN-64).
-  | { protocolVersion: 1; type: 'event'; requestId: string; event: 'step.status'; stepId: string; status: string; runId?: string; sequence?: number; reason?: 'upstream_failed' | 'cancelled' | 'excluded' | 'approval'; reused?: true }
+  // reason approval: the Attention of a step waiting for approval (KAN-64). rejected: a step the person rejected (KAN-72).
+  | { protocolVersion: 1; type: 'event'; requestId: string; event: 'step.status'; stepId: string; status: string; runId?: string; sequence?: number; reason?: 'upstream_failed' | 'cancelled' | 'excluded' | 'rejected' | 'approval'; reused?: true }
   | { protocolVersion: 1; type: 'response'; requestId: string | null; ok: true; data: unknown }
   | { protocolVersion: 1; type: 'response'; requestId: string | null; ok: false; error: { code: string; message: string } };
 export const errorResponse = (requestId: string | null, code: string, message: string): Message =>

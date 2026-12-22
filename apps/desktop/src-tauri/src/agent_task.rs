@@ -206,6 +206,9 @@ mod tests {
             assert!(validate_reply(&req, &waiting, true).is_ok(), "{action}");
             let done = json!({"status":"completed","taskId":"a","markdown":"x"});
             assert!(validate_reply(&req, &done, true).is_ok(), "{action}");
+            // A rejection that ended the run (KAN-72), with the finished steps kept as the unfinished draft.
+            let rejected = json!({"status":"cancelled","taskId":"a","runId":"r","mode":"demo","markdown":"","draft":"d","review":null,"error":"APPROVAL_REJECTED","issues":[],"recordPath":"p","artifacts":[{"name":"draft.md","path":"p"}]});
+            assert!(validate_reply(&req, &rejected, true).is_ok(), "{action}");
             assert!(validate_reply(&req, &json!({"status":"waiting_approval","taskId":"b","markdown":""}), true).is_err());
         }
         // A refusal on the one-shot path is failed + RUNTIME_ERROR with exit code 1, as for any other request.

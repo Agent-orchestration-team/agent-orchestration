@@ -211,6 +211,21 @@ struct Resume {
     excluded: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     approved: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rejected: Option<Vec<String>>,
+}
+/// The two fields that tell whether a run is the decision on a waiting run (KAN-72, contract 3.12). Read leniently:
+/// a record this reader refuses otherwise still counts, as it does for the Runtime.
+#[derive(Deserialize)]
+struct Decision {
+    #[serde(default, deserialize_with = "lenient")]
+    resumed_from: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    resume: Option<DecisionKind>,
+}
+#[derive(Deserialize)]
+struct DecisionKind {
+    kind: String,
 }
 #[derive(Deserialize, Serialize)]
 struct Approval {
@@ -228,6 +243,16 @@ struct ApprovalRequest {
     input_refs: BTreeMap<String, InputRef>,
     #[serde(skip_serializing_if = "Option::is_none")]
     missing: Option<Vec<MissingInput>>,
+    // Records made before KAN-72 have none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reject_impact: Option<RejectImpact>,
+}
+/// What rejecting this step alone would do (KAN-72), as the Runtime computed it when the step began to wait.
+#[derive(Deserialize, Serialize)]
+struct RejectImpact {
+    blocked: Vec<String>,
+    partial: Vec<String>,
+    final_review_blocked: bool,
 }
 /// An Input node port (no `step_index`) or a work step's output port in `steps[step_index]`.
 #[derive(Deserialize, Serialize)]
@@ -246,6 +271,8 @@ struct MissingInput {
 #[derive(Deserialize, Serialize)]
 struct Partial {
     excluded: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rejected: Option<Vec<String>>,
 }
 // Only what the screen needs: times, errors and step outputs stay in the record.
 #[derive(Deserialize, Serialize)]
@@ -447,6 +474,7 @@ fn visit_task(
         Some(id) => vec![id.to_owned()],
         None => ids(&runs).map_err(at(format!("{task}/runs/")))?,
     };
+    let first = page.items.len();
     for id in run_ids {
         page.count()?;
         let result = match runs.dir(&id) {
@@ -459,6 +487,39 @@ fn visit_task(
                 return Err(code.into());
             }
             page.warn(task, Some(&id), &file, code);
+        }
+    }
+    mark_decided(&folder, &mut page.items[first..]).map_err(at(format!("{task}/runs/")))?;
+    Ok(())
+}
+/// Adds `approvalDecided: true` to the rows of waiting runs that already have a decision (KAN-72): a run of the same plan
+/// continues them by approval. The waiting record itself never changes, and the decision marks in `approvals/` are not
+/// read. The plan's other runs are read only when a row waits.
+fn mark_decided(task: &Dir, rows: &mut [Value]) -> Result<()> {
+    let mut waiting: Vec<_> = rows
+        .iter_mut()
+        .filter(|r| r["kind"] == "run" && r["status"] == "waiting_approval")
+        .collect();
+    if waiting.is_empty() {
+        return Ok(());
+    }
+    // Opened again: on unix a directory handle lists its entries only once (the read position is shared).
+    let runs = task.dir("runs")?;
+    for id in ids(&runs)? {
+        // A record that cannot be read says nothing about a decision (its own row already warns).
+        let Ok(decision) = runs
+            .dir(&id)
+            .and_then(|dir| parse::<Decision>(&dir, "execution.json"))
+        else {
+            continue;
+        };
+        if decision.resume.is_none_or(|r| r.kind != "approval") {
+            continue;
+        }
+        for row in waiting.iter_mut() {
+            if decision.resumed_from.as_deref() == row["runId"].as_str() {
+                row["approvalDecided"] = json!(true);
+            }
         }
     }
     Ok(())

@@ -189,6 +189,11 @@
                   }
                 },
                 "reason": "보내기 전에 확인",
+                "reject_impact": {
+                  "blocked": [],
+                  "final_review_blocked": true,
+                  "partial": []
+                },
                 "requested_at": "2026-12-22T00:00:00.000Z"
               },
               "attempts": [],

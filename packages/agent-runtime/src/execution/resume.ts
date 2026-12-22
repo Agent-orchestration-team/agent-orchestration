@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { executeDraft, ExecutionInput, type Approval, type ExecuteOptions, type ExecutionRecord, type StepCall, type StepObserver } from './run.js';
+import { APPROVAL_REJECTED, executeDraft, ExecutionInput, type Approval, type ExecuteOptions, type ExecutionRecord, type StepCall, type StepObserver } from './run.js';
 import { nodeRunsOf } from './node-runs.js';
 import { exclusionPlan, type PartialGraph } from './partial.js';
 const stepSchema = z.object({ attempt: z.number().int().positive(), node_id: z.string(), outputs: z.record(z.string(), z.string()), verdict: z.string().nullable(), issues: z.array(z.string()) }).strict();
@@ -13,8 +13,8 @@ const checkpointSchema = z.object({
   // stopped step only in diagnostic.node_id.
   partial: z.object({ excluded: z.array(z.string()).max(200) }).optional(),
   diagnostic: z.object({ node_id: z.string().nullable() }).optional().catch(undefined),
-  // Approval decisions of the run chain (KAN-64): carried into the new run, except for the steps that run again.
-  approvals: z.array(z.object({ node_id: z.string(), decision: z.literal('approved'), decided_at: z.string(), asked_in: z.string() })).max(200).optional(),
+  // Approval decisions of the run chain (KAN-64; rejected, KAN-72): carried into the new run, except for the steps that run again.
+  approvals: z.array(z.object({ node_id: z.string(), decision: z.enum(['approved', 'rejected']), decided_at: z.string(), asked_in: z.string() })).max(200).optional(),
 });
 /** `from` names a node that is not a work step of the run's plan (KAN-47). */
 export class ResumeFromError extends Error {
@@ -36,13 +36,14 @@ export class ResumeExcludeError extends Error {
 }
 /**
  * What to run again: none is a plain resume; from (KAN-47) reruns the named work steps and everything after them;
- * exclude (KAN-49) leaves out failed work steps and continues with what was obtained.
+ * exclude (KAN-49) leaves out failed work steps and continues with what was obtained;
+ * decide (KAN-64·72) approves or rejects steps of a run that waits for approval.
  */
-export type ResumeOptions = Pick<ExecuteOptions, 'concurrency'> & { from?: string[]; exclude?: string[]; approve?: { nodes: string[]; decidedAt: string } };
+export type ResumeOptions = Pick<ExecuteOptions, 'concurrency'> & { from?: string[]; exclude?: string[]; decide?: { approve?: string[]; reject?: string[]; decidedAt: string } };
 /** task.approve (KAN-64) named a step that does not wait for approval in that run, or the run does not wait. */
 export class ApprovalError extends Error {
   constructor(readonly reason: 'not_waiting_run' | 'not_waiting_step') {
-    super({ not_waiting_run: '승인을 기다리는 실행이 아닙니다.', not_waiting_step: '승인할 수 있는 단계는 그 실행에서 승인을 기다리는 단계뿐입니다.' }[reason]);
+    super({ not_waiting_run: '승인을 기다리는 실행이 아닙니다.', not_waiting_step: '승인하거나 거절할 수 있는 단계는 그 실행에서 승인을 기다리는 단계뿐입니다.' }[reason]);
   }
 }
 export interface CanExclude { node: string; ok: boolean; reason?: 'final_review_blocked' }
@@ -93,13 +94,16 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
   const deps = workDeps(snapshot.generation), graph = graphOf(snapshot.generation);
   // A partial record (KAN-49) keeps its left-out steps out when it is resumed, revised or rerun from a step.
   const inherited = old.partial?.excluded ?? [];
-  if (inherited.length && (!deps || !graph || inherited.some(id => !deps.has(id)))) throw new ResumeError();
-  const missing = inherited.length ? new Set([...inherited, ...exclusionPlan(graph!, inherited).blocked.keys()]) : new Set<string>();
+  // So do the steps the person rejected earlier in the chain (KAN-72); approvals[] is where they are read from.
+  const priorRejected = (old.approvals ?? []).filter(a => a.decision === 'rejected').map(a => a.node_id);
+  const priorGone = [...inherited, ...priorRejected];
+  if (priorGone.length && (!deps || !graph || priorGone.some(id => !deps.has(id)))) throw new ResumeError();
+  const missing = priorGone.length ? new Set([...priorGone, ...exclusionPlan(graph!, priorGone).blocked.keys()]) : new Set<string>();
   if (!consistent(old.steps, deps, missing)) throw new ResumeError();
   // A finished run has nothing to resume: only "from this step" (KAN-47) runs it again.
   const from = options.from ? [...new Set(options.from)] : undefined;
   // A run waiting for approval (KAN-64) is not resumed as is: that would run past the approval. Approve it, or use from.
-  if (!from && !options.exclude && !options.approve && (old.status === 'completed' || old.status === 'needs_review' || old.status === 'waiting_approval')) throw new ResumeError();
+  if (!from && !options.exclude && !options.decide && (old.status === 'completed' || old.status === 'needs_review' || old.status === 'waiting_approval')) throw new ResumeError();
   if (from && (!deps || !from.length || from.some(id => !deps.has(id)))) throw new ResumeFromError();
   // Continue with what was obtained (KAN-49): only failed work steps of a failed run, never with from.
   const exclude = options.exclude ? [...new Set(options.exclude)] : undefined;
@@ -113,13 +117,13 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
     if (from) throw new ResumeExcludeError('with_from');
     if (old.status !== 'failed') throw new ResumeExcludeError('not_failed_run');
     if (!deps || !exclude.length || exclude.some(id => !failedSteps.includes(id))) throw new ResumeExcludeError('not_failed_step');
-    if (exclusionPlan(graph!, [...carried, ...exclude]).reviewBlocked) throw new ResumeExcludeError('final_review_blocked');
   }
-  // Approving (KAN-64): only steps that wait in a run that waits; every named step is checked before anything applies.
-  const approve = options.approve ? [...new Set(options.approve.nodes)] : undefined;
-  if (approve) {
+  // Deciding (KAN-64, reject KAN-72): only steps that wait in a run that waits; every named step is checked before anything applies.
+  const approve = [...new Set(options.decide?.approve ?? [])], reject = [...new Set(options.decide?.reject ?? [])];
+  if (options.decide) {
+    const named = [...approve, ...reject];
     if (from || options.exclude || old.status !== 'waiting_approval') throw new ApprovalError('not_waiting_run');
-    if (!approve.length || approve.some(id => priorRuns.find(r => r.node_id === id)?.status !== 'waiting_approval')) throw new ApprovalError('not_waiting_step');
+    if (!named.length || new Set(named).size !== named.length || named.some(id => priorRuns.find(r => r.node_id === id)?.status !== 'waiting_approval')) throw new ApprovalError('not_waiting_step');
   }
   // Every step left out in the new run, in plan order: those carried from a partial record and those named now.
   const excludedAll = graph ? graph.nodes.map(n => n.id).filter(id => carried.includes(id) || exclude?.includes(id)) : [];
@@ -144,14 +148,18 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
     for (const item of kept) byNode.set(item.step.node_id, [...(byNode.get(item.step.node_id) ?? []), item]);
     return byNode;
   };
-  // Approvals carried in the chain (design 3.2): a step that runs again (from, or after a step left out now) is asked again.
+  // Decisions carried in the chain (design 3.2, 3.3): a step that runs again (from, or after a step left out now) is asked again.
   const carriedApprovals: Approval[] = (old.approvals ?? []).filter(a => !fresh.has(a.node_id));
-  const decided: Approval[] = approve ? approve.map(node_id => ({ node_id, decision: 'approved' as const, decided_at: options.approve!.decidedAt, asked_in: old.id })) : [];
-  const approvals = [...carriedApprovals, ...decided];
+  const decisions = (nodes: string[], decision: Approval['decision']): Approval[] => nodes.map(node_id => ({ node_id, decision, decided_at: options.decide!.decidedAt, asked_in: old.id }));
+  const approvals = [...carriedApprovals, ...decisions(approve, 'approved'), ...decisions(reject, 'rejected')];
+  const rejected = approvals.filter(a => a.decision === 'rejected').map(a => a.node_id);
+  if (exclude && exclusionPlan(graph!, [...excludedAll, ...rejected]).reviewBlocked) throw new ResumeExcludeError('final_review_blocked');
+  // Rejections leave no way to the final review (KAN-72): the new run replays saved results only and ends.
+  const rejectedEnd = rejected.length > 0 && exclusionPlan(graph!, [...excludedAll, ...rejected]).reviewBlocked;
   // Steps whose saved result is reused ran before (they were approved then), so they never ask again.
-  const approved = [...new Set([...approvals.map(a => a.node_id), ...kept.map(k => k.step.node_id)])];
+  const approved = [...new Set([...approvals.filter(a => a.decision === 'approved').map(a => a.node_id), ...kept.map(k => k.step.node_id)])];
   const run = { maxRevisions: snapshot.max_revisions, ...(options.concurrency !== undefined ? { concurrency: options.concurrency } : {}), ...(excludedAll.length ? { exclude: excludedAll } : {}),
-    ...(approved.length ? { approved } : {}) };
+    ...(approved.length ? { approved } : {}), ...(rejected.length ? { rejected, saved: [...new Set(kept.map(k => k.step.node_id))] } : {}) };
   function replay(live: StepCall | null) {
     const byNode = queues();
     let used = 0, exhausted = false;
@@ -174,7 +182,7 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
   const annotate = (record: ExecutionRecord) => {
     record.resumed_from = old.id;
     record.resume = { ...(from ? { kind: 'from_step' as const, from } : excludedNow.length ? { kind: 'partial' as const, excluded: excludedNow }
-      : approve ? { kind: 'approval' as const, approved: approve } : { kind: 'resume' as const }), ...(old.status === 'running' ? { recovered_interrupted: true as const } : {}) };
+      : options.decide ? { kind: 'approval' as const, ...(approve.length ? { approved: approve } : {}), ...(reject.length ? { rejected: reject } : {}) } : { kind: 'resume' as const }), ...(old.status === 'running' ? { recovered_interrupted: true as const } : {}) };
     if (approvals.length) record.approvals = structuredClone(approvals);
     let reused = 0;
     const byNode = queues();
@@ -202,8 +210,8 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
   if (!signal.aborted
     // Every saved result kept for reuse must be asked for and accepted (a rejected one is missing from the probe's steps).
     && (probe.used() !== kept.length || checked.steps.length !== kept.length
-      || (!probe.exhausted() && checked.status !== 'completed' && checked.status !== 'needs_review' && checked.status !== 'waiting_approval'))) throw new ResumeError();
-  return { snapshot, run, replay, annotate, checked, failedSteps, status: old.status, excludedAll };
+      || (!probe.exhausted() && checked.status !== 'completed' && checked.status !== 'needs_review' && checked.status !== 'waiting_approval' && checked.error !== APPROVAL_REJECTED))) throw new ResumeError();
+  return { snapshot, run, replay, annotate, checked, failedSteps, status: old.status, excludedAll: [...excludedAll, ...rejected], rejectedEnd };
 }
 /** Whether the snapshot's plan has nodes or edges with an item that is not an object (the plan check would refuse it). */
 function malformedPlan(generation: unknown): boolean {
@@ -220,8 +228,8 @@ function graphOf(generation: unknown): PartialGraph | null {
 
 /** What resuming would do, without a model call (KAN-46 `task.resumePlan`). Throws ResumeError when the record cannot resume. */
 export async function resumePlan(value: unknown, options: Pick<ResumeOptions, 'from' | 'exclude'> = {}, signal: AbortSignal = new AbortController().signal): Promise<{ reuse: string[]; rerun: string[]; blocked: string[]; canExclude: CanExclude[] }> {
-  const { checked, snapshot, failedSteps, status, excludedAll } = await prepare(value, signal, options);
-  // The probe replays every saved result: a node it completed is reused as is. Excluded steps (KAN-49) do not run, and
+  const { checked, snapshot, failedSteps, status, excludedAll, rejectedEnd } = await prepare(value, signal, options);
+  // The probe replays every saved result: a node it completed is reused as is. Excluded (KAN-49) and rejected (KAN-72) steps do not run, and
   // the steps they block stay blocked; every other work step (not started, failed, or stopped mid-revision) makes a model call.
   const runs = checked.node_runs ?? [];
   const done = (s: string) => s === 'completed' || s === 'attention';
@@ -231,7 +239,7 @@ export async function resumePlan(value: unknown, options: Pick<ResumeOptions, 'f
   // Which failed steps the person could leave out (each on top of any already excluded): only for a failed run, not with from.
   const canExclude: CanExclude[] = status !== 'failed' || options.from ? [] : failedSteps.filter(id => !exclude.includes(id)).map(id =>
     exclusionPlan(graph!, [...excludedAll, id]).reviewBlocked ? { node: id, ok: false, reason: 'final_review_blocked' as const } : { node: id, ok: true });
-  return { reuse: runs.filter(r => done(r.status)).map(r => r.node_id), rerun: runs.filter(r => !done(r.status) && !out(r.node_id)).map(r => r.node_id),
+  return { reuse: runs.filter(r => done(r.status)).map(r => r.node_id), rerun: rejectedEnd ? [] : runs.filter(r => !done(r.status) && !out(r.node_id)).map(r => r.node_id),
     blocked: runs.filter(r => left.blocked.has(r.node_id)).map(r => r.node_id), canExclude };
 }
 
@@ -243,6 +251,9 @@ export async function resumePlan(value: unknown, options: Pick<ResumeOptions, 'f
  * `resume`), reused attempts have cause `reused`, and attempts run again are numbered after the original record's attempts.
  * exclude (KAN-49): the named failed steps of a failed run are left out (skipped, skip_reason excluded); steps that
  * accept partial input run without their outputs, others stay blocked; the record carries partial and resume kind partial.
+ * decide (KAN-64·72): approved steps run; rejected ones are left out the same way (skip_reason rejected), and when the final
+ * review cannot run without them the new run takes the saved results and ends as cancelled + APPROVAL_REJECTED, with no model
+ * call. Resuming that record carries the rejection.
  * from (KAN-47): the named work steps and their descendants run again even when they had finished; other finished
  * steps are reused (their last result, revised or not). Finished originals (completed, needs_review) are accepted only with from.
  * Events (KAN-46): a reused step sends one `Completed` with `reused: true` instead of Running/Completed; sequence counts
@@ -259,7 +270,7 @@ export async function resumeExecution(value: unknown, call: StepCall, signal: Ab
     annotate(checked);
     await hooks.checkpoint?.(structuredClone(checked)); return checked;
   }
-  if (checked.status === 'cancelled') return checked;
+  if (checked.status === 'cancelled' && checked.error !== APPROVAL_REJECTED) return checked;
   const real = replay(call);
   let sequence = 0;
   const pending = new Set<string>();

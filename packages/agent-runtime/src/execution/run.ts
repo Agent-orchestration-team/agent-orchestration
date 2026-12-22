@@ -9,7 +9,7 @@ import { runStep, stepPrompt, failureOf, STEP_CONTEXT_CHARS, type StepCall, type
 import { stopFailure } from './errors.js';
 import { ReadyQueue, runSlots, saveQueue } from './scheduler.js';
 import { writerIds, type Attempt, type NodeRun } from './node-runs.js';
-import { exclusionPlan } from './partial.js';
+import { exclusionPlan, rejectImpact } from './partial.js';
 
 export { STEP_CONTEXT_CHARS, type StepCall } from './step.js';
 export { nodeRunsOf, type NodeRun, type Attempt } from './node-runs.js';
@@ -33,12 +33,16 @@ export interface ExecutionRecord {
   user_feedback?: string;
   resumed_from?: string;
   /** How a resumed run was made: a plain resume (KAN-46) or from_step with the chosen nodes (KAN-47); recovered_interrupted when the original was left running. */
-  /** approval (KAN-64): made by task.approve; approved lists the steps approved by that decision. */
-  resume?: { kind: 'resume' | 'from_step' | 'partial' | 'approval'; from?: string[]; excluded?: string[]; approved?: string[]; recovered_interrupted?: true };
+  /** approval (KAN-64): made by task.approve; approved and rejected (KAN-72) list the steps that decision named, each only when it named some. */
+  resume?: { kind: 'resume' | 'from_step' | 'partial' | 'approval'; from?: string[]; excluded?: string[]; approved?: string[]; rejected?: string[]; recovered_interrupted?: true };
   /** Approval decisions of this run chain (KAN-64): those carried from earlier runs and the one that made this run. */
   approvals?: Approval[];
-  /** A run that continued with what was obtained (KAN-49): the failed steps the person left out. Results may be partial. */
-  partial?: { excluded: string[] };
+  /**
+   * A run that continued with what was obtained: the failed steps the person left out (KAN-49) and the steps the person
+   * rejected (KAN-72, present only when there are some). Its results may be partial. A run the rejection ended
+   * (APPROVAL_REJECTED) makes no result, so its rejected steps are not listed here.
+   */
+  partial?: { excluded: string[]; rejected?: string[] };
   reused_steps?: number;
   snapshot?: { version: 1; generation: unknown; inputs: Record<string, string>; max_revisions: number };
   revisions: number;
@@ -68,9 +72,13 @@ export function envConcurrency(env: NodeJS.ProcessEnv = process.env): number {
 const RETRIES = 1;
 /** exclude (KAN-49): work steps left out of the run (they do not run); see partial.ts for what can still run. */
 /** approved (KAN-64): approval points (`hitl_policy: before_run`) that run without asking; any other one waits. */
-export interface ExecuteOptions { maxRevisions?: number; concurrency?: number; retryDelayMs?: number; exclude?: string[]; approved?: string[] }
+/** rejected (KAN-72): approval points the person rejected; left out like exclude. When the final review cannot run because of
+ * them, only the steps in saved (those a resumed run replays without a model call) run and the run ends as APPROVAL_REJECTED. */
+export interface ExecuteOptions { maxRevisions?: number; concurrency?: number; retryDelayMs?: number; exclude?: string[]; approved?: string[]; rejected?: string[]; saved?: string[] }
+/** The run's error when a rejection leaves no way to the final review (KAN-72, design 3.3). Its status is cancelled. */
+export const APPROVAL_REJECTED = 'APPROVAL_REJECTED';
 /** One approval decision (KAN-64, design 4.2). asked_in: the run that waited at the step. No approver is recorded. */
-export interface Approval { node_id: string; decision: 'approved'; decided_at: string; asked_in: string }
+export interface Approval { node_id: string; decision: 'approved' | 'rejected'; decided_at: string; asked_in: string }
 // Only text ports and LLM steps are supported; reject unsupported graphs before any call.
 export function executeDraft(saved: unknown, rawInputs: unknown, call: StepCall, signal: AbortSignal, options: ExecuteOptions = {}, hooks: ExecuteHooks = {}): Promise<ExecutionRecord> {
   return execute(saved, rawInputs, call, signal, options, hooks, validateDraft);
@@ -115,7 +123,9 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     const exclude = z.array(z.string()).max(200).parse(options.exclude ?? []);
     if (exclude.some(id => !workflow.nodes.some(n => n.id === id && n.type === 'work_step'))) throw new Error('INVALID_EXCLUDE');
     const approved = new Set(z.array(z.string()).max(200).parse(options.approved ?? []));
-    return await runGraph(workflow, checked.response.intent, envelope, maxRevisions, concurrency, retryDelay, [...new Set(exclude)], approved);
+    const rejected = z.array(z.string()).max(200).parse(options.rejected ?? []);
+    if (rejected.some(id => exclude.includes(id) || !workflow.nodes.some(n => n.id === id && n.type === 'work_step'))) throw new Error('INVALID_REJECT');
+    return await runGraph(workflow, checked.response.intent, envelope, maxRevisions, concurrency, retryDelay, [...new Set(exclude)], approved, [...new Set(rejected)], new Set(options.saved ?? []));
   } catch (e) {
     if (e instanceof ExecutionSaveError) throw e;
     // needs_review was saved and reported where it happened.
@@ -142,17 +152,18 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     for (const [id, status, reason] of deferred.splice(0)) emit(id, status, reason);
     if (record.status === 'cancelled') {
       // As before: each step the cancellation stopped (or, between steps, the next one) is Cancelled; the rest that never ran are Skipped.
-      // A step left out (KAN-49) already had its Skipped (excluded) and is never reported again.
+      // A step left out (KAN-49) or rejected (KAN-72) already had its Skipped (excluded, rejected) and is never reported again.
       // A step waiting for approval (KAN-64) already had its Attention and never ran: it gets no further event.
       const ended = (id: string) => done.has(id) || blockedIds().has(id) || failedIds().has(id) || excludedIds().has(id) || waitingIds().has(id);
-      const targets = stopped.length ? order.filter(id => stopped.includes(id)) : order.filter(id => !ended(id)).slice(0, 1);
+      // A rejection ended the run (KAN-72): nothing was stopped, so there is no Cancelled; what did not run is Skipped.
+      const targets = record.error === APPROVAL_REJECTED ? [] : stopped.length ? order.filter(id => stopped.includes(id)) : order.filter(id => !ended(id)).slice(0, 1);
       for (const id of targets) emit(id, 'Cancelled');
       for (const id of order) if (!ended(id) && !targets.includes(id)) emit(id, 'Skipped', 'cancelled');
     }
     return record;
   }
   function blockedIds() { return new Set(record.node_runs?.filter(r => r.status === 'blocked').map(r => r.node_id)); }
-  function excludedIds() { return new Set(record.node_runs?.filter(r => r.skip_reason === 'excluded').map(r => r.node_id)); }
+  function excludedIds() { return new Set(record.node_runs?.filter(r => r.skip_reason !== undefined).map(r => r.node_id)); }
   function waitingIds() { return new Set(record.node_runs?.filter(r => r.status === 'waiting_approval').map(r => r.node_id)); }
   function failedIds() { return new Set(record.node_runs?.filter(r => r.status === 'failed').map(r => r.node_id)); }
   function closeAttempt(id: string, status: 'failed' | 'cancelled', error: { code: string; phase: string } | null) {
@@ -164,7 +175,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     open.delete(id);
   }
 
-  async function runGraph(workflow: Workflow, intent: unknown, envelope: unknown, maxRevisions: number, concurrency: number, retryDelay: number, exclude: string[], approved: Set<string>): Promise<ExecutionRecord> {
+  async function runGraph(workflow: Workflow, intent: unknown, envelope: unknown, maxRevisions: number, concurrency: number, retryDelay: number, exclude: string[], approved: Set<string>, rejected: string[], saved: Set<string>): Promise<ExecutionRecord> {
     const inputNode = workflow.nodes.find(n => n.type === 'input')!;
     const values = ExecutionInput.parse(rawInputs);
     if (Object.keys(values).some(k => !inputNode.output_ports.some(p => p.name === k))) throw new Error('UNKNOWN_INPUT');
@@ -186,18 +197,25 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     const results = new Map<string, Record<string, string>>([[inputNode.id, values]]);
     const deps = new Map(workflow.nodes.map(n => [n.id, workflow.edges.filter(e => e.target_node === n.id).map(e => e.source_node)]));
     const queue = new ReadyQueue(deps, workflow.nodes.filter(n => n.type !== 'input').map(n => n.id), [inputNode.id]);
-    // Left-out steps and the steps that cannot run without them (KAN-49). Neither runs nor has an output; a step that
-    // accepts partial input runs with their ports empty.
-    const left = exclusionPlan(workflow, exclude);
-    const missingOutput = new Set([...exclude, ...left.blocked.keys()]);
-    if (exclude.length) {
-      record.partial = { excluded: workflow.nodes.filter(n => exclude.includes(n.id)).map(n => n.id) };
+    // Left-out steps (KAN-49), rejected steps (KAN-72) and the steps that cannot run without them. None runs or has an
+    // output; a step that accepts partial input runs with their ports empty.
+    const gone = [...exclude, ...rejected];
+    const left = exclusionPlan(workflow, gone);
+    const missingOutput = new Set([...gone, ...left.blocked.keys()]);
+    // A rejection that leaves no way to the final review ends the run without a model call (design 3.3).
+    const rejectedEnd = rejected.length > 0 && left.reviewBlocked;
+    if (gone.length) {
+      const inPlan = (ids: string[]) => workflow.nodes.filter(n => ids.includes(n.id)).map(n => n.id);
+      if (exclude.length || !rejectedEnd) record.partial = { excluded: inPlan(exclude), ...(rejected.length && !rejectedEnd ? { rejected: inPlan(rejected) } : {}) };
       for (const r of record.node_runs!) {
         if (exclude.includes(r.node_id)) Object.assign(r, { status: 'skipped', skip_reason: 'excluded' });
+        else if (rejected.includes(r.node_id)) Object.assign(r, { status: 'skipped', skip_reason: 'rejected' });
         else if (left.blocked.has(r.node_id)) Object.assign(r, { status: 'blocked', blocked_by: left.blocked.get(r.node_id) });
       }
       queue.drop(missingOutput);
       for (const id of missingOutput) queue.complete(id);
+      // Only saved results are taken into the record (they stay visible); every other step stays unstarted.
+      if (rejectedEnd) queue.drop(workflow.nodes.map(n => n.id).filter(id => !saved.has(id)));
     }
     // The review's writers, without the left-out or blocked ones: a revision never runs them.
     const writers = writerIds(workflow).filter(id => !missingOutput.has(id));
@@ -215,10 +233,11 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     // The running record: ready work steps are queued from the start.
     markQueued();
     await persist();
-    // Left-out steps are Skipped (excluded) and the steps they block are Skipped (upstream_failed, as for a failed step),
+    // Left-out steps are Skipped (excluded), rejected ones Skipped (rejected), and the steps they block are Skipped (upstream_failed, as for a failed step),
     // in plan order (the nodes array), before any other event.
     for (const { id } of workflow.nodes) {
       if (exclude.includes(id)) emit(id, 'Skipped', 'excluded');
+      else if (rejected.includes(id)) emit(id, 'Skipped', 'rejected');
       else if (left.blocked.has(id)) emit(id, 'Skipped', 'upstream_failed');
     }
     // Writers re-run for the current automatic revision, by node ID.
@@ -251,7 +270,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
         const v = results.get(e.source_node)?.[e.source_port];
         if (v !== undefined) inputs[e.target_port] = v;
       }
-      return { inputs, missing: left.partial.get(n.id) ?? [] };
+      return { inputs, missing: (left.partial.get(n.id) ?? []).map(m => rejected.includes(m.source_node) ? { ...m, reason: 'rejected' as const } : m) };
     };
     // A work product may feed several consumers. Budget for the tightest downstream
     // fan-in; leave room for JSON, task instructions and the original request.
@@ -284,7 +303,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
         refs[e.target_port] = { node_id: e.source_node, port: e.source_port, step_index: at };
       }
       Object.assign(r, { status: 'waiting_approval', approval_request: { requested_at: now(), reason: n.task!.hitl_reason ?? null,
-        input_refs: refs, ...(missing.length ? { missing } : {}) } });
+        input_refs: refs, ...(missing.length ? { missing } : {}), reject_impact: rejectImpact(workflow, gone, n.id) } });
       queue.drop([...descendants(n.id)]);
       await persist();
       emit(n.id, 'Attention', 'approval');
@@ -401,6 +420,12 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
       record.diagnostic = { node_id: f.node, phase: f.phase, message: f.message, fields: f.fields };
       return finish();
     }
+    if (rejectedEnd) {
+      record.status = 'cancelled'; record.error = APPROVAL_REJECTED; record.current_node = null;
+      record.diagnostic = { node_id: workflow.nodes.find(n => rejected.includes(n.id))!.id, phase: 'approval',
+        message: '거절한 단계 없이는 최종 검토를 할 수 없어 실행을 끝냈습니다.', fields: [] };
+      return finish();
+    }
     // Nothing failed and some steps wait for approval (KAN-64): the run ends waiting, with completed_at.
     if (waitingIds().size) { record.status = 'waiting_approval'; record.current_node = null; return finish(); }
     record.status = 'completed'; record.current_node = null;
@@ -408,7 +433,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
   }
 }
 type Workflow = NonNullable<DraftResponse['workflow']>;
-export type SkipReason = 'upstream_failed' | 'cancelled' | 'excluded';
+export type SkipReason = 'upstream_failed' | 'cancelled' | 'excluded' | 'rejected';
 /** Event reasons: why a step is Skipped, or approval on the Attention of a step waiting for approval (KAN-64). */
 export type EventReason = SkipReason | 'approval';
 const delay = (ms: number, signal: AbortSignal) => ms <= 0 || signal.aborted ? Promise.resolve() : new Promise<void>(resolve => {
