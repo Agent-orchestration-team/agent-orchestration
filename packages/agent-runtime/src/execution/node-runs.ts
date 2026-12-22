@@ -35,9 +35,12 @@ export interface NodeRun {
   reused_from?: { run_id: string; step_index: number };
   /**
    * Only on a step waiting for approval (KAN-64, design 4.2): when it was asked, the plan's hitl_reason (or null), the
-   * inputs it would run with per port, and the empty ports of a step that runs with partial input (as in KAN-49).
+   * values it would read from the Input node per port, the ports it would read from work steps (step_inputs), and the
+   * empty ports of a step that runs with partial input (as in KAN-49).
    */
-  approval_request?: { requested_at: string; reason: string | null; inputs: Record<string, string>; missing?: { port: string; source_node: string; reason: 'excluded' | 'blocked' }[] };
+  approval_request?: { requested_at: string; reason: string | null; inputs: Record<string, string>;
+    /** Ports read from a work step: that step's output in this record's steps (KAN-64 review: not copied). */
+    step_inputs?: Record<string, { node_id: string; port: string; step_index: number }>; missing?: { port: string; source_node: string; reason: 'excluded' | 'blocked' }[] };
   started_at: string | null;
   completed_at: string | null;
   attempts: Attempt[];

@@ -245,7 +245,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 
 - `data` 필드: `artifacts`·`taskId`·`runId`·`mode`·`status`·`markdown`·`draft`·`review`·`error`·`issues`·`recordPath`(`src/task/desktop.ts:87`). 화면의 `validateRun`(`apps/desktop/src/domain/run.ts`)을 고치지 않고 통과합니다(`tests/sidecar-task.test.ts`).
 - `data.status`: `completed` · `needs_review` · `failed` · `cancelled`(`src/execution/run.ts` `ExecutionRecord`), KAN-64부터 `waiting_approval`(승인 지점 앞에서 멈춤, 3.12). `waiting_approval`이면 `markdown: ""`, `draft`·`review`·`error`가 `null`, `artifacts`가 빈 배열입니다. `ok: true`여도 실행 결과는 `data.status`와 `data.error`로 판단합니다.
-- 저장 구조: `desktop-tasks/<taskId>/`에 `record.json`·`session.json`·`plan.md`와 `runs/<runId>/`(`execution.json`과 결과 파일)가 있습니다. KAN-64부터 `approvals/`가 더해질 수 있습니다: 승인 결정 표식 `<대기 실행 ID>.json`과, 버려진 표식을 옮겨 둔 `<대기 실행 ID>.<밀리초>.abandoned.json`(3.12). Rust `workspace_query`는 계획 폴더에서 `record.json`·`session.json`·`plan.md`와 `runs/`만 읽으므로 이 폴더는 목록·파일 목록에 나오지 않습니다(`workspace/tests.rs` `waiting_approval_runs_read_without_error_and_carry_the_approval_fields`).
+- 저장 구조: `desktop-tasks/<taskId>/`에 `record.json`·`session.json`·`plan.md`와 `runs/<runId>/`(`execution.json`과 결과 파일)가 있습니다. KAN-64부터 `approvals/`가 더해질 수 있습니다: 승인 결정 표식 `<대기 실행 ID>.json`, 첫 저장의 커밋 `<대기 실행 ID>.commit.json`, 버려진 표식을 옮겨 둔 `<대기 실행 ID>.<밀리초>.<임의 8자>.abandoned.json`(3.12). Rust `workspace_query`는 계획 폴더에서 `record.json`·`session.json`·`plan.md`와 `runs/`만 읽으므로 이 폴더는 목록·파일 목록에 나오지 않습니다(`workspace/tests.rs` `waiting_approval_runs_read_without_error_and_carry_the_approval_fields`).
 - 저장 위치: sidecar 프로세스 환경의 `AGENT_DESKTOP_TASKS_DIR`, 없으면 cwd 기준 `.local/desktop-tasks`(`src/ipc/sidecar.ts:14-16`, `src/task/desktop.ts:42`). Rust는 `desktop-cli`와 같은 값을 넘깁니다. `workspace_query`가 같은 파일을 읽습니다.
 - 실행 메서드입니다. 실행 중 다른 실행 메서드는 `BUSY`, 취소는 `run.cancel`의 `targetRequestId`에 이 요청 ID를 넣습니다.
 - 제한 시간: 전체 300초(`src/task/desktop.ts:44`). 사용자 취소와 시간 초과는 둘 다 `status: cancelled`이고, `data.error`로 구분합니다(KAN-42, `src/execution/errors.ts` `stopFailure`).
@@ -281,7 +281,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `node_runs[]` | 작업 단계마다 하나(Input·Output 노드는 없음). 계획의 노드 순서 |
 | `node_runs[].node_id` · `status` | 노드 ID와 상태: `pending` · `queued` · `running` · `completed` · `attention` · `failed` · `blocked` · `cancelled` · `skipped`, KAN-64부터 `waiting_approval`(승인 지점에서 기다림, 시도 없음) |
 | `status: "waiting_approval"` | KAN-64부터. 실패 없이 돌 단계가 다 끝났고 승인을 기다리는 단계가 남은 실행. `completed_at`이 있고 `current_node`는 `null`입니다(중단된 `running`과 구분). 기다리는 단계 뒤의 단계는 `pending`으로 남습니다. 실패가 함께 있으면 실행은 `failed`이고 기다리던 단계는 `waiting_approval`로 남습니다 |
-| `node_runs[].approval_request` | KAN-64부터, 기다리는 단계에만. `{requested_at, reason, inputs, missing?}`: 물은 시각, 계획의 `hitl_reason`(없으면 `null`), 승인 뒤 그 단계가 받을 포트별 값(Input 노드의 값 포함, 실행 엔진의 포트 조합 그대로), 일부 입력으로 도는 단계의 빈 포트 `{port, source_node, reason}`(KAN-49 `missing_inputs`와 같은 모양) |
+| `node_runs[].approval_request` | KAN-64부터, 기다리는 단계에만. `{requested_at, reason, inputs, step_inputs?, missing?}`: 물은 시각, 계획의 `hitl_reason`(없으면 `null`), 승인 뒤 그 단계가 Input 노드에서 받을 포트별 값(`inputs`), 작업 단계에서 받을 포트별 출처 `step_inputs: {포트: {node_id, port, step_index}}`(그 값은 이 기록의 `steps[step_index].outputs[port]`), 일부 입력으로 도는 단계의 빈 포트 `{port, source_node, reason}`(KAN-49 `missing_inputs`와 같은 모양). 둘을 합치면 실행 엔진의 포트 조합 그대로입니다. 작업 단계의 출력은 복사하지 않습니다: 승인 지점 3개와 완료 단계 24개인 계획에서 복사한 대기 기록이 읽는 쪽 한도 2,000,000바이트를 넘었기 때문입니다(PR #128 리뷰, `tests/approval-wait.test.ts` 경계값 테스트). 그래서 대기 기록이 늘어나는 크기는 Input 값(대기 단계 수 × 그 단계가 읽는 Input 값)뿐입니다. Rust `get_run`은 아직 `step_inputs`를 넘기지 않습니다(모르는 필드로 버림, 화면 표시 F1에서 정함) |
 | `approvals[]` | KAN-64부터. 이 실행 사슬의 승인 결정 `{node_id, decision: "approved", decided_at, asked_in}`. `asked_in`은 그 단계가 기다리던 실행 ID. 이어받은 것과 이번 결정을 함께 적고, 결정이 있는 실행에만 있습니다. 승인자는 남기지 않습니다 |
 | `node_runs[].blocked_by` | `blocked`일 때 원인이 된 실패 노드 ID들(직접 선행이 아니라 실제로 실패한 조상, 실패한 순서). KAN-40부터. 확보된 결과로 계속에서 뺀 노드 때문에 막힌 단계는 그 뺀 노드 ID들(계획 순서, KAN-49부터) |
 | `node_runs[].skip_reason` | `excluded`: 확보된 결과로 계속에서 사용자가 뺀 단계(`status: skipped`, 시도 없음). 그 밖에는 없음. KAN-49부터 |
@@ -444,21 +444,23 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 
 1. 기록 조회: 그 계획의 `runs/*/execution.json` 중 `resumed_from`이 그 대기 실행이고 `resume.kind`가 `approval`인 기록이 있으면 이미 결정한 것입니다.
 2. 결정 표식: 유효성 검사와 재사용 검사(모델 호출 없음)를 마친 뒤, 새 실행 기록을 처음 저장하기 **전에** `approvals/<대기 실행 ID>.json`을 배타 생성합니다(`open(…, 'wx')`). 이미 있으면 그 요청은 멈춥니다. 내용은 `{run_id, decided_at, approved}`입니다(`run_id`는 이 결정으로 만들 새 실행 ID, `approved`는 승인한 노드 ID). 설계의 `{run_id, decided_at}`에 `approved`를 더했습니다.
-3. 첫 저장 확인: 새 실행은 첫 저장 직전에 표식이 아직 자기 `run_id`를 가리키는지 확인합니다. 아니면(아래 복구로 다른 요청이 이어받음) 아무것도 저장하지 않고 멈춥니다.
+3. 첫 저장 커밋(PR #128 리뷰 3): 새 실행은 첫 저장 직전에 표식이 아직 자기 `run_id`를 가리키는지 확인하고, `approvals/<대기 실행 ID>.commit.json`(`{run_id}`)을 배타 생성한 뒤에야 저장합니다. 표식이 다르면(아래 복구로 다른 요청이 이어받음) 또는 커밋이 이미 있으면 아무것도 저장하지 않고 멈춥니다. 표식은 복구로 바뀔 수 있지만 커밋은 대기 기록마다 하나만 생기므로, 복구가 겹치거나 복구와 첫 저장이 겹쳐도 이어지는 기록은 하나입니다. 커밋이 있으면 기록이 아직 없어도 결정한 것으로 봅니다(1번과 같음).
 
 **결정 표식만 남은 경우의 복구(PR #119 3차 리뷰, 이 작업에서 정함).** 표식이 있고 그 `run_id`의 기록이 없는 상태는 두 가지입니다: 결정한 요청이 아직 첫 저장 전이거나, 그 전에 끝났습니다.
 
 | 상태 | 판단 | 처리 |
 | --- | --- | --- |
-| 첫 저장이 실패함(디스크·권한) | 같은 요청이 압니다 | 그 요청은 `SAVE_ERROR`로 끝나면서 **자기 표식을 지웁니다.** 결정하지 않은 상태로 돌아가므로 다시 승인할 수 있습니다 |
+| 첫 저장이 실패함(디스크·권한) | 같은 요청이 압니다 | 그 요청은 `SAVE_ERROR`로 끝나면서 **자기 커밋과 표식을 이 순서로 지웁니다.** 결정하지 않은 상태로 돌아가므로 다시 승인할 수 있습니다 |
 | 표식만 있고 기록 없음, 표식이 360초 안 | 처리 중인지 끝났는지 파일로는 가를 수 없음 | 새 결정은 `OPERATION_FAILED`("결정을 처리하는 중입니다…"). 처리 중이라면 곧 기록이 생깁니다 |
-| 표식만 있고 기록 없음, 360초 지남 | 버려진 결정. 어떤 요청도 이보다 오래 살지 않습니다: Runtime은 300초에 실행을 멈추고 그때도 기록을 저장하며, Rust는 345초에 프로세스를 끝냅니다 | 다음 승인 요청이 표식을 `approvals/<대기 실행 ID>.<밀리초>.abandoned.json`으로 옮기고(원자적 rename, 둘이 동시에 오면 하나만 옮김) 새 표식을 만듭니다. 앞선 결정은 이어받지 않고 **새 요청의 결정**을 씁니다. 사용자는 화면에서 원래 대기 기록만 보고 다시 결정한 것이기 때문입니다. 옮긴 파일은 남겨 둡니다 |
+| 표식만 있고 기록·커밋 없음, 360초 지남 | 버려진 결정. 어떤 요청도 이보다 오래 살지 않습니다: Runtime은 300초에 실행을 멈추고 그때도 기록을 저장하며, Rust는 345초에 프로세스를 끝냅니다 | 다음 승인 요청이 표식을 `approvals/<대기 실행 ID>.<밀리초>.<임의 8자>.abandoned.json`으로 옮기고 새 표식을 만듭니다. **옮기는 것은 만료로 판단한 그 표식 파일뿐입니다**: 옮긴 뒤 파일 식별자(장치·inode)를 판단할 때의 것과 비교하고, 다르면(그 사이 다른 복구가 새 표식을 만듦) 덮어쓰지 않는 `link`로 되돌리고 "결정을 처리하는 중입니다…"로 멈춥니다. 앞선 결정은 이어받지 않고 **새 요청의 결정**을 씁니다. 사용자는 화면에서 원래 대기 기록만 보고 다시 결정한 것이기 때문입니다. 옮긴 파일은 남겨 둡니다 |
+| 커밋만 있고 기록 없음(커밋과 첫 저장 사이에 끝남) | 이미 결정함 | 결정은 `OPERATION_FAILED`("이미 결정한 승인입니다."). 커밋과 첫 저장은 연달아 일어나 이 틈은 짧습니다. 그 대기 기록에 `from`으로 다시 시작합니다 |
 | 이어지는 기록이 `running`으로 남음(첫 저장 뒤 끝남) | 이미 결정함 | 결정은 `OPERATION_FAILED`("이미 결정한 승인입니다."). 그 기록을 `task.resume` + `recoverInterrupted: true`로 잇습니다(3.11) |
 
 - 판단 시각은 표식의 `decided_at`이고, 읽을 수 없는 표식은 파일 수정 시각으로 봅니다.
 - 어느 경우든 그 대기 기록에 `from`(`task.resume`)으로 다시 시작할 수 있습니다. `from`은 다시 도는 단계의 승인 지점에서 다시 묻고, 그 새 대기 기록이 따로 결정을 받습니다.
 - 화면 조회(`workspace_query`)는 표식을 읽지 않습니다. 화면 조작 흐름은 정하지 않았습니다.
-- 남는 틈 [추정]: 360초 기준은 호스트가 345초에 프로세스를 끝낸다는 전제입니다. 이 전제를 지키지 않는 호스트(예: 제한 시간 없이 Runtime을 붙잡는 sidecar)에서는 처리 중인 결정이 버려진 것으로 보일 수 있습니다. 그때도 3번 확인으로 두 번째 기록은 생기지 않지만, 늦은 쪽 요청이 실패합니다. 배타 생성과 rename의 원자성은 로컬 파일시스템에서만 확인했습니다(네트워크 폴더는 확인하지 않음).
+- 남는 틈 [추정]: 360초 기준은 호스트가 345초에 프로세스를 끝낸다는 전제입니다. 이 전제를 지키지 않는 호스트(예: 제한 시간 없이 Runtime을 붙잡는 sidecar)에서는 처리 중인 결정이 버려진 것으로 보일 수 있습니다. 그때도 3번 커밋으로 두 번째 기록은 생기지 않지만, 늦은 쪽 요청이 실패합니다. 배타 생성·rename·link의 원자성과 inode 비교는 로컬 파일시스템(macOS APFS, CI Ubuntu·Windows)에서만 확인했습니다(네트워크 폴더는 확인하지 않음).
+- 순서를 제어한 경합(복구 둘이 겹침, 복구가 첫 저장 직전 요청을 이어받음, 복구가 판단한 뒤 원래 요청이 먼저 커밋, 늦은 첫 저장)은 `tests/approval-wait.test.ts`의 "경합(순서 제어)" 테스트들이 확인합니다.
 
 예시(승인 지점 `compare`에서 멈춘 실행을 승인):
 
@@ -532,7 +534,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
   - 원래 실행의 결과를 재사용한 단계에는 `Running` 없이 `Completed` + `reused: true` 하나가 옵니다. 재사용 결과를 새 기록에 저장한 뒤 보냅니다.
   - 자동 수정 중에 멈춘 실행을 이어하면, 재사용한 시도마다 `Completed` + `reused: true`가 오고 다시 도는 시도부터 `Running`이 옵니다.
   - `sequence`는 새 실행에서 1부터 셉니다.
-  - 승인 지점(KAN-64부터, `task.run`·`task.resume`·`task.approve`): 승인이 필요한 단계가 실행할 준비가 되면 `Running` 없이, 기록을 저장한 뒤 `Attention` + `reason: "approval"`이 옵니다. 그 뒤 단계에는 이벤트가 없습니다. 실행이 취소돼도 기다리는 단계에는 `Cancelled`·`Skipped`를 다시 보내지 않습니다. 승인으로 만든 실행에서 승인한 단계는 `Running` → `Completed`입니다.
+  - 승인 지점(KAN-64부터, `task.run`·`task.resume`·`task.approve`): 승인이 필요한 단계가 실행할 준비가 되면 `Running` 없이, 기록을 저장한 뒤 `Attention` + `reason: "approval"`이 옵니다. 준비는 필수 포트가 찼고, 그 단계의 프롬프트를 모델 호출 없이 만들어 보아 문맥 한도(40,000자) 안에 든다는 뜻입니다. 한도를 넘으면 묻지 않고 승인 표시가 없을 때와 같이 `Failed`, 실행 오류 `CONTEXT_LIMIT`입니다(PR #128 리뷰 2). 그 뒤 단계에는 이벤트가 없습니다. 실행이 취소돼도 기다리는 단계에는 `Cancelled`·`Skipped`를 다시 보내지 않습니다. 승인으로 만든 실행에서 승인한 단계는 `Running` → `Completed`입니다.
   - 확보된 결과로 계속(KAN-49부터)에서 사용자가 뺀 단계에는 `Skipped` + `reason: "excluded"`(새 값), 그 때문에 막힌 단계에는 `Skipped` + `reason: "upstream_failed"`(실패로 막힌 단계와 같음)가 옵니다. 둘 다 첫 저장 뒤, 다른 단계 이벤트보다 먼저 계획 순서(계획의 `nodes` 배열 순서, 요청 순서가 아님)로 옵니다. 뺀 단계에는 그 뒤 취소돼도 `Skipped` + `cancelled`를 다시 보내지 않습니다.
 
 | 경우 | 이벤트 | 실행 기록 `status` |

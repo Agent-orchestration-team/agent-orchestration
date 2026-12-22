@@ -12,7 +12,8 @@ import { validateDraft } from '../src/generator/validate.js';
 import { createService } from '../src/ipc/service.js';
 import type { Message } from '../src/ipc/protocol.js';
 import { SqliteWorkflowStore } from '../src/workflow/sqlite-store.js';
-import { desktopTask } from '../src/task/desktop.js';
+import { desktopTask, decisionState, setAside, claimDecision, commitDecision } from '../src/task/desktop.js';
+import { STEP_CONTEXT_CHARS } from '../src/execution/step.js';
 for (const k of ['LANGSMITH_TRACING_V2', 'LANGCHAIN_TRACING_V2', 'LANGSMITH_TRACING', 'LANGCHAIN_TRACING']) process.env[k] = '';
 
 // KAN-64 (approval design R1): a step marked `hitl_policy: before_run` waits for approval before it runs; the run ends
@@ -83,7 +84,10 @@ test('순차 계획: 승인 지점 앞에서 waiting_approval로 끝나고, 승�
   assert.equal(b.status, 'waiting_approval');
   assert.deepEqual(b.attempts, []);
   assert.equal(b.approval_request!.reason, '보내기 전에 확인');
-  assert.deepEqual(b.approval_request!.inputs, { in_a: 'a 결과' });
+  // Step outputs are pointed at, not copied (PR #128 review): the value is the record's own step result.
+  assert.deepEqual(b.approval_request!.inputs, {});
+  assert.deepEqual(b.approval_request!.step_inputs, { in_a: { node_id: 'a', port: 'result', step_index: 0 } });
+  assert.equal(w.record.steps[0]!.outputs.result, 'a 결과');
   assert.equal(b.approval_request!.missing, undefined);
   assert.ok(!Number.isNaN(Date.parse(b.approval_request!.requested_at)));
   // The steps after the waiting one stay pending (approving runs them); nothing is skipped.
@@ -115,6 +119,7 @@ test('병렬 2갈래 + 합류: 대기 단계는 자리를 쓰지 않고, 관계�
     assert.deepEqual(w.calls, ['b']);
     assert.equal(nodeRun(w.record, 'a').status, 'waiting_approval');
     assert.deepEqual(nodeRun(w.record, 'a').approval_request!.inputs, { in_input: '원본 자료' }, '첫 단계의 입력은 Input 값');
+    assert.equal(nodeRun(w.record, 'a').approval_request!.step_inputs, undefined);
     assert.equal(nodeRun(w.record, 'a').approval_request!.reason, null);
     assert.equal(nodeRun(w.record, 'b').status, 'completed');
     assert.deepEqual(['c', 'review'].map(id => nodeRun(w.record, id).status), ['pending', 'pending']);
@@ -134,7 +139,9 @@ test('일부 입력으로 도는 합류 단계의 대기: approval_request에 �
   assert.equal(failed.record.status, 'failed');
   const w = await resumeExecution(structuredClone(failed.record), recorder().call, sig(), {}, { exclude: ['a'] });
   assert.equal(w.status, 'waiting_approval');
-  assert.deepEqual(nodeRun(w, 'c').approval_request!.inputs, { in_b: 'b 결과' });
+  assert.deepEqual(nodeRun(w, 'c').approval_request!.inputs, {});
+  const ref = nodeRun(w, 'c').approval_request!.step_inputs!.in_b!;
+  assert.deepEqual([ref.node_id, ref.port, w.steps[ref.step_index]!.node_id, w.steps[ref.step_index]!.outputs.result], ['b', 'result', 'b', 'b 결과']);
   assert.deepEqual(nodeRun(w, 'c').approval_request!.missing, [{ port: 'in_a', source_node: 'a', reason: 'excluded' }]);
 });
 
@@ -290,6 +297,8 @@ test('한 번 실행 경로: approve 동작의 응답과 기록, 결정 표식',
   assert.deepEqual(mark.approved, ['compare']);
   assert.equal(mark.run_id, done.runId);
   assert.equal(mark.decided_at, record.approvals[0].decided_at);
+  // The first save was committed by this run (PR #128 review).
+  assert.deepEqual(JSON.parse(await readFile(join(root, taskId, 'approvals', `${runId}.commit.json`), 'utf8')), { run_id: done.runId });
   // The waiting run's own record is unchanged.
   assert.equal(JSON.parse(await readFile(join(root, taskId, 'runs', runId, 'execution.json'), 'utf8')).status, 'waiting_approval');
   assert.deepEqual(await readdir(join(root, taskId, 'runs', runId)), ['execution.json']);
@@ -382,8 +391,9 @@ test('표식 직후 중단, 360초가 지남: 버려진 결정으로 보고 옆�
   const ok = (both.find(r => r.status === 'fulfilled') as PromiseFulfilledResult<any>).value;
   assert.deepEqual(await followOn(root, taskId, runId), [ok.runId]);
   const files = (await readdir(join(root, taskId, 'approvals'))).sort();
-  assert.equal(files.length, 2);
-  assert.ok(files.some(f => f.endsWith('.abandoned.json')));
+  assert.equal(files.length, 3, files.join());
+  assert.equal(files.filter(f => f.endsWith('.abandoned.json')).length, 1);
+  assert.ok(files.includes(`${runId}.json`) && files.includes(`${runId}.commit.json`));
   const mark = JSON.parse(await readFile(join(root, taskId, 'approvals', `${runId}.json`), 'utf8'));
   assert.deepEqual([mark.run_id, mark.approved], [ok.runId, ['compare']]);
   // Decided now: a further approval is refused.
@@ -398,29 +408,86 @@ test('첫 저장 실패: 그 요청은 SAVE 오류로 끝나고 자기 표식을
   try {
     await assert.rejects(desktopTask({ action: 'approve', taskId, runId, approve: ['compare'] }, { root, env: {} }), (e: Error) => e.name === 'ExecutionSaveError' || /실행 기록 저장/.test(e.message));
   } finally { await chmod(runs, 0o700); }
-  await assert.rejects(readFile(join(root, taskId, 'approvals', `${runId}.json`)));
+  // The commit and the mark are both given back.
+  assert.deepEqual(await readdir(join(root, taskId, 'approvals')), []);
   assert.deepEqual(await followOn(root, taskId, runId), []);
   const done = await desktopTask({ action: 'approve', taskId, runId, approve: ['compare'] }, { root, env: {} });
   assert.equal(done.status, 'completed');
   assert.deepEqual(await followOn(root, taskId, runId), [done.runId]);
 }));
 
-test('원래 프로세스가 아직 첫 저장 전인데 표식을 다른 요청이 이어받았으면: 원래 요청은 저장하지 않고 멈춘다', () => withRoot(async root => {
+// Order-controlled races on one waiting run (PR #128 review 3): the steps of decidableRun (decisionState, setAside,
+// claimDecision) and of the first save (commitDecision, then the save) are called one by one in the order under test.
+const STALE = () => new Date(Date.now() - 361_000).toISOString();
+const ID = { x: '33333333-3333-4333-8333-333333333333', r1: '44444444-4444-4444-8444-444444444444', r2: '55555555-5555-4555-8555-555555555555' };
+async function taskDir(root: string) {
   const { taskId, runId } = await waitingRun(root);
-  // A stale mark whose run never saved is taken over; if its process then reaches its first save, the mark names another run.
-  await writeMark(root, taskId, runId, new Date(Date.now() - 361_000).toISOString());
-  const first = await desktopTask({ action: 'approve', taskId, runId, approve: ['compare'] }, { root, env: {} });
-  const resume = await import('../src/execution/resume.js');
-  const { atomicWrite } = await import('../src/execution/store.js');
-  const original = JSON.parse(await readFile(join(root, taskId, 'runs', runId, 'execution.json'), 'utf8'));
-  // The late process: same waiting run, its own run ID, the check before its first save reads the mark.
-  const late = '22222222-2222-4222-8222-222222222222';
-  const mark = join(root, taskId, 'approvals', `${runId}.json`);
-  await assert.rejects(resume.resumeExecution(original, recorder().call, sig(), { id: late, checkpoint: async r => {
-    if (JSON.parse(await readFile(mark, 'utf8')).run_id !== r.id) throw new Error('이 결정은 다른 요청이 이어받았습니다.');
-    await atomicWrite(join(root, taskId, 'runs', r.id, 'execution.json'), JSON.stringify(r));
-  } }, { approve: { nodes: ['compare'], decidedAt: new Date().toISOString() } }));
-  assert.deepEqual(await followOn(root, taskId, runId), [first.runId]);
+  return { dir: join(root, taskId), taskId, runId };
+}
+const readJson = async (path: string) => JSON.parse(await readFile(path, 'utf8'));
+
+test('경합(순서 제어) 만료 복구 둘이 겹침: 나중 복구는 앞선 복구의 새 표식을 옮기지 않고 되돌린 뒤 멈춘다', () => withRoot(async root => {
+  const { dir, runId } = await taskDir(root);
+  await writeMark(root, dir.split('/').at(-1)!, runId, STALE());
+  // Both judge the same abandoned mark stale.
+  const s1 = await decisionState(dir, runId), s2 = await decisionState(dir, runId);
+  assert.deepEqual([s1.state, s2.state], ['stale', 'stale']);
+  await setAside(dir, runId, s1.mark!);
+  await claimDecision(dir, runId, ID.r1, new Date().toISOString(), ['compare']);
+  // The second recovery now moves r1's fresh mark: not the file it judged, so it puts it back and stops.
+  await assert.rejects(setAside(dir, runId, s2.mark!), /결정을 처리하는 중입니다/);
+  assert.equal((await readJson(join(dir, 'approvals', `${runId}.json`))).run_id, ID.r1);
+  assert.equal((await readdir(join(dir, 'approvals'))).filter(f => f.endsWith('.abandoned.json')).length, 1);
+  await commitDecision(dir, runId, ID.r1);
+  await assert.rejects(commitDecision(dir, runId, ID.r2), /다른 요청이 이어받았습니다/);
+}));
+
+test('경합(순서 제어) 만료 복구가 첫 저장 직전의 요청을 이어받음: 원래 요청은 커밋하지 못하고 복구한 쪽만 저장한다', () => withRoot(async root => {
+  const { dir, taskId, runId } = await taskDir(root);
+  // x claimed long ago and is only now reaching its first save.
+  await claimDecision(dir, runId, ID.x, STALE(), ['compare']);
+  const judged = await decisionState(dir, runId);
+  assert.equal(judged.state, 'stale');
+  await setAside(dir, runId, judged.mark!);
+  await claimDecision(dir, runId, ID.r1, new Date().toISOString(), ['compare']);
+  await assert.rejects(commitDecision(dir, runId, ID.x), /다른 요청이 이어받았습니다/);
+  await commitDecision(dir, runId, ID.r1);
+  assert.equal((await readJson(join(dir, 'approvals', `${runId}.commit.json`))).run_id, ID.r1);
+  assert.deepEqual(await followOn(root, taskId, runId), []);
+}));
+
+test('경합(순서 제어) 복구가 판단한 뒤 원래 요청이 먼저 커밋: 복구는 표식을 옮겨도 커밋하지 못하고, 이어지는 기록은 원래 요청의 것 하나', () => withRoot(async root => {
+  const { dir, taskId, runId } = await taskDir(root);
+  await claimDecision(dir, runId, ID.x, STALE(), ['compare']);
+  const judged = await decisionState(dir, runId);
+  assert.equal(judged.state, 'stale');
+  // x passes its check and commits between the recovery's judgement and its move.
+  await commitDecision(dir, runId, ID.x);
+  await setAside(dir, runId, judged.mark!);
+  await claimDecision(dir, runId, ID.r1, new Date().toISOString(), ['compare']);
+  await assert.rejects(commitDecision(dir, runId, ID.r1), /이미 결정한 승인입니다/);
+  // Any later request sees the commit as decided.
+  assert.equal((await decisionState(dir, runId)).state, 'decided');
+  await assert.rejects(desktopTask({ action: 'approve', taskId, runId, approve: ['compare'] }, { root, env: {} }), /이미 결정한 승인입니다/);
+}));
+
+test('경합(순서 제어) 실제 approve와 늦은 첫 저장: 승인이 끝난 뒤 첫 저장에 이른 옛 요청은 커밋하지 못해 기록을 남기지 않는다', () => withRoot(async root => {
+  const { dir, taskId, runId } = await taskDir(root);
+  await claimDecision(dir, runId, ID.x, STALE(), ['compare']);
+  const done = await desktopTask({ action: 'approve', taskId, runId, approve: ['compare'] }, { root, env: {} });
+  assert.equal(done.status, 'completed');
+  await assert.rejects(commitDecision(dir, runId, ID.x), /다른 요청이 이어받았습니다/);
+  assert.deepEqual(await followOn(root, taskId, runId), [done.runId]);
+}));
+
+test('커밋만 남음(커밋과 첫 저장 사이 중단): 결정한 것으로 보고 거부하며, from으로 다시 시작할 수 있다', () => withRoot(async root => {
+  const { dir, taskId, runId } = await taskDir(root);
+  await claimDecision(dir, runId, ID.x, STALE(), ['compare']);
+  await commitDecision(dir, runId, ID.x);
+  await assert.rejects(desktopTask({ action: 'approve', taskId, runId, approve: ['compare'] }, { root, env: {} }), /이미 결정한 승인입니다/);
+  assert.deepEqual(await followOn(root, taskId, runId), []);
+  const again = await desktopTask({ action: 'resume', taskId, runId, from: ['compare'] }, { root, env: {} });
+  assert.equal(again.status, 'waiting_approval');
 }));
 
 test('한 프로세스 안에서 같은 대기 기록에 결정 둘을 동시에: 하나만 이어지는 기록을 남긴다', () => withRoot(async root => {
@@ -462,3 +529,97 @@ test('프로세스 두 개가 같은 대기 기록에 approve를 동시에 보�
     assert.equal(JSON.parse(await readFile(join(root, taskId, 'approvals', `${runId}.json`), 'utf8')).run_id, ok[0]!.reply.runId);
   }
 }));
+
+/** A plan whose first step reads two Input ports (원문·첨부, as in the review's case). */
+function twoInputs(gates: string[]) {
+  const saved = plan({ a: [], b: ['a'], review: ['b'] }, gates);
+  const wf = saved.response.workflow as any;
+  wf.nodes[0].output_ports.push(port('attachment'));
+  wf.nodes.find((n: any) => n.id === 'a').input_ports.push(port('in_attachment'));
+  wf.edges.push({ source_node: 'input', source_port: 'attachment', target_node: 'a', target_port: 'in_attachment' });
+  // The final review reads every original input directly (plan check REVIEW_ORIGINAL_INPUT_MISSING).
+  wf.nodes.find((n: any) => n.id === 'review').input_ports.push(port('in_attachment'));
+  wf.edges.push({ source_node: 'input', source_port: 'attachment', target_node: 'review', target_port: 'in_attachment' });
+  assert.equal(validateDraft(saved.response, DEMO_REQUEST).validation.passed, true, '계획 검사');
+  return saved;
+}
+const shape = (r: ExecutionRecord) => r.node_runs!.map(n => [n.node_id, n.status, n.attempts.map(a => a.error?.code ?? a.status)]);
+test('문맥 한도(리뷰 재현: 원문·첨부 20,000자씩): 승인 지점이어도 기다리지 않고 표시가 없을 때와 같은 CONTEXT_LIMIT로 실패한다', async () => {
+  const big = { source: '가'.repeat(20_000), attachment: '나'.repeat(20_000) };
+  const run = async (gates: string[], inputs = big) => {
+    const r = recorder(), saves: ExecutionRecord[] = [];
+    const record = await executeDraft(twoInputs(gates), inputs, r.call, sig(), { concurrency: 4, retryDelayMs: 0 }, { onStep: r.onStep, checkpoint: async c => { saves.push(c); } });
+    return { record, calls: r.calls, events: r.events, saves };
+  };
+  const plain = await run([]), marked = await run(['a']);
+  assert.deepEqual([plain.record.status, plain.record.error], ['failed', 'CONTEXT_LIMIT']);
+  assert.deepEqual([marked.record.status, marked.record.error], ['failed', 'CONTEXT_LIMIT']);
+  assert.deepEqual(marked.calls, []);
+  assert.equal(nodeRun(marked.record, 'a').approval_request, undefined);
+  assert.ok(!marked.saves.some(c => c.status === 'waiting_approval' || c.node_runs?.some(n => n.status === 'waiting_approval')));
+  assert.ok(!marked.events.some(e => e.endsWith(':approval')));
+  // Same failure, events and stored diagnostic as the unmarked run.
+  assert.deepEqual(shape(marked.record), shape(plain.record));
+  assert.deepEqual(marked.events, plain.events);
+  assert.deepEqual(marked.record.diagnostic, plain.record.diagnostic);
+  // Inputs that fit: the same mark waits as before.
+  const fits = await run(['a'], { source: '가'.repeat(15_000), attachment: '나'.repeat(15_000) });
+  assert.equal(fits.record.status, 'waiting_approval');
+  assert.deepEqual(nodeRun(fits.record, 'a').approval_request!.inputs, { in_input: '가'.repeat(15_000), in_attachment: '나'.repeat(15_000) });
+});
+
+/**
+ * The boundary of the review's case (PR #128 review 1): 3 approval points and 24 completed steps in a 30-node plan, with
+ * step outputs sized so that the waiting record fits the readers' 2,000,000-byte limit (Rust store::LIMIT) only because
+ * the approval requests point at step outputs instead of copying them.
+ */
+function boundaryPlan() {
+  const feeders = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6'], sinks = Array.from({ length: 18 }, (_, i) => `s${String(i + 1).padStart(2, '0')}`);
+  const deps: Record<string, string[]> = {};
+  for (const id of [...feeders, ...sinks]) deps[id] = [];
+  deps.g1 = ['f1', 'f2']; deps.g2 = ['f3', 'f4']; deps.g3 = ['f5', 'f6'];
+  deps.review = ['g1', 'g2', 'g3', ...sinks];
+  const saved = plan(deps, ['g1', 'g2', 'g3']);
+  // Each sink also keeps a second, unread output (as a plan may), to bring the record up to the boundary.
+  for (const n of saved.response.workflow.nodes as any[]) if (sinks.includes(n.id)) n.output_ports.push(port('extra'));
+  assert.equal(validateDraft(saved.response, DEMO_REQUEST).validation.passed, true, '계획 검사');
+  return { saved, feeders, sinks };
+}
+const BOUNDARY = { feeder: 18_000, sink: 20_000, extra: 7_000 };
+const boundaryCall: StepCall = async prompt => {
+  const p = JSON.parse(prompt), id: string = p.node.id;
+  const outputs = id.startsWith('f') ? { result: '가'.repeat(BOUNDARY.feeder) }
+    : id.startsWith('s') ? { result: '가'.repeat(BOUNDARY.sink), extra: '나'.repeat(BOUNDARY.extra) } : { result: `${id} 결과` };
+  return JSON.stringify({ outputs, verdict: p.task.kind === 'final_review' ? 'pass' : null, issues: [] });
+};
+test('경계값(리뷰 재현: 승인 지점 3개, 완료 단계 24개): 대기 기록이 읽는 쪽 한도 2,000,000바이트 안에 들고, 복사했다면 넘었을 크기다', async t => {
+  const { saved } = boundaryPlan();
+  assert.equal(saved.response.workflow.nodes.length, 30);
+  const record = await executeDraft(saved, INPUTS, boundaryCall, sig(), { concurrency: 4, retryDelayMs: 0 }, {});
+  assert.equal(record.status, 'waiting_approval');
+  assert.equal(record.steps.length, 24);
+  assert.deepEqual(['g1', 'g2', 'g3'].map(g => nodeRun(record, g).status), Array(3).fill('waiting_approval'));
+  // Bytes as the desktop path writes the record (desktop.ts encode).
+  const bytes = Buffer.byteLength(JSON.stringify(record, null, 2));
+  let copied = 0;
+  for (const g of ['g1', 'g2', 'g3']) {
+    const req = nodeRun(record, g).approval_request!;
+    for (const [port, ref] of Object.entries(req.step_inputs!)) {
+      const value = record.steps[ref.step_index]!.outputs[ref.port]!;
+      assert.equal(record.steps[ref.step_index]!.node_id, ref.node_id);
+      assert.equal(value.length, BOUNDARY.feeder, port);
+      copied += Buffer.byteLength(JSON.stringify(port)) + Buffer.byteLength(JSON.stringify(value)) + 2;
+    }
+    // The prompt each gate would send fits (it waits instead of failing).
+    assert.ok(2 * BOUNDARY.feeder < STEP_CONTEXT_CHARS);
+  }
+  assert.ok(bytes < 2_000_000, `대기 기록 ${bytes}바이트`);
+  assert.ok(bytes + copied > 2_000_000, `복사했다면 ${bytes + copied}바이트`);
+  t.diagnostic(`대기 기록 ${bytes}바이트, 복사했다면 ${bytes + copied}바이트`);
+  // Approving all three ends like the unmarked plan (whose final review, reading 21 large outputs, does not fit its context).
+  const a = await resumeExecution(structuredClone(record), boundaryCall, sig(), {}, { approve: { nodes: ['g1', 'g2', 'g3'], decidedAt: '2026-12-22T00:00:00.000Z' } });
+  const plain = boundaryPlan().saved;
+  for (const n of plain.response.workflow.nodes as any[]) if (n.task) delete n.task.hitl_policy;
+  const unmarked = await executeDraft(plain, INPUTS, boundaryCall, sig(), { concurrency: 4, retryDelayMs: 0 }, {});
+  assert.deepEqual([a.status, a.error, shape(a).map(x => x.slice(0, 2))], [unmarked.status, unmarked.error, shape(unmarked).map(x => x.slice(0, 2))]);
+});

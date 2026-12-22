@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { GeneratorRequestSchema, hitlPolicy, type DraftResponse, type GeneratorRequest } from '../generator/schema.js';
 import { validateDraft } from '../generator/validate.js';
-import { runStep, failureOf, STEP_CONTEXT_CHARS, type StepCall, type StepRevision } from './step.js';
+import { runStep, stepPrompt, failureOf, STEP_CONTEXT_CHARS, type StepCall, type StepRevision } from './step.js';
 import { stopFailure } from './errors.js';
 import { ReadyQueue, runSlots, saveQueue } from './scheduler.js';
 import { writerIds, type Attempt, type NodeRun } from './node-runs.js';
@@ -252,13 +252,38 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
       }
       return { inputs, missing: left.partial.get(n.id) ?? [] };
     };
+    // A work product may feed several consumers. Budget for the tightest downstream
+    // fan-in; leave room for JSON, task instructions and the original request.
+    const outputTargets = (n: Workflow['nodes'][number]) => {
+      const outputLengthTargets: Record<string, number> = {};
+      for (const port of n.output_ports) {
+        const consumers = workflow.edges.filter(edge => edge.source_node === n.id && edge.source_port === port.name
+          && workflow.nodes.some(target => target.id === edge.target_node && target.type === 'work_step'));
+        if (consumers.length) {
+          const fanIn = Math.max(...consumers.map(edge => workflow.edges.filter(input => input.target_node === edge.target_node).length));
+          outputLengthTargets[port.name] = Math.floor(INTERMEDIATE_OUTPUT_CHARS / fanIn);
+        }
+      }
+      return outputLengthTargets;
+    };
     // Approval points (KAN-64, design 3.1): a ready step marked before_run and not approved in this run chain does not run.
     // It waits without an attempt and without a slot; the steps after it stay pending and leave the queue. Other branches
     // run to the end. The record is saved before the Attention (reason approval); there is no Running.
-    const waitFor = async (n: Workflow['nodes'][number], inputs: Record<string, string>, missing: ReturnType<typeof route>['missing']) => {
+    // The request keeps the Input node's values (not in steps) and points at the step outputs it would read: the record
+    // already holds those in steps, and copying them made a waiting record outgrow the readers' 2 MB limit (PR #128 review).
+    const waitFor = async (n: Workflow['nodes'][number], missing: ReturnType<typeof route>['missing']) => {
       const r = nodeRun(n.id)!;
+      const inputs: Record<string, string> = {}, stepInputs: Record<string, { node_id: string; port: string; step_index: number }> = {};
+      for (const e of workflow.edges.filter(e => e.target_node === n.id)) {
+        const v = results.get(e.source_node)?.[e.source_port];
+        if (v === undefined) continue;
+        if (e.source_node === inputNode.id) { inputs[e.target_port] = v; continue; }
+        let at = record.steps.length - 1;
+        while (at >= 0 && record.steps[at]!.node_id !== e.source_node) at--;
+        stepInputs[e.target_port] = { node_id: e.source_node, port: e.source_port, step_index: at };
+      }
       Object.assign(r, { status: 'waiting_approval', approval_request: { requested_at: now(), reason: n.task!.hitl_reason ?? null,
-        inputs, ...(missing.length ? { missing } : {}) } });
+        inputs, ...(Object.keys(stepInputs).length ? { step_inputs: stepInputs } : {}), ...(missing.length ? { missing } : {}) } });
       queue.drop([...descendants(n.id)]);
       await persist();
       emit(n.id, 'Attention', 'approval');
@@ -277,8 +302,16 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
       const tracked = n.type === 'work_step' ? nodeRun(n.id) : undefined;
       if (tracked && hitlPolicy(n.task) === 'before_run' && !approved.has(n.id)) {
         const { inputs, missing } = route(n);
-        // A step that could not run anyway (a required port empty) fails as before instead of asking.
-        if (n.input_ports.every(p => !p.required || inputs[p.name]?.trim() || missing.some(m => m.port === p.name))) return waitFor(n, inputs, missing);
+        // A step that could not run anyway fails as before instead of asking: a required port empty, or a prompt that does not
+        // fit the context limit (built here without a model call, as the step would build it; PR #128 review).
+        const fits = () => {
+          try {
+            stepPrompt({ node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, ...(missing.length ? { missing } : {}),
+              limits: { contextChars: STEP_CONTEXT_CHARS, outputChars: outputTargets(n) } });
+            return true;
+          } catch { return false; }
+        };
+        if (n.input_ports.every(p => !p.required || inputs[p.name]?.trim() || missing.some(m => m.port === p.name)) && fits()) return waitFor(n, missing);
       }
       const begin = (cause: Attempt['cause']) => {
         if (!tracked) return;
@@ -293,17 +326,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
         for (const p of n.input_ports) if (p.required && !inputs[p.name]?.trim() && !missing.some(m => m.port === p.name)) throw new Error('MISSING_STEP_INPUT');
         if (n.type === 'output') { record.output = inputs; return true; }
         const isReview = n.task!.kind === 'final_review';
-        // A work product may feed several consumers. Budget for the tightest downstream
-        // fan-in; leave room for JSON, task instructions and the original request.
-        const outputLengthTargets: Record<string, number> = {};
-        for (const port of n.output_ports) {
-          const consumers = workflow.edges.filter(edge => edge.source_node === n.id && edge.source_port === port.name
-            && workflow.nodes.some(target => target.id === edge.target_node && target.type === 'work_step'));
-          if (consumers.length) {
-            const fanIn = Math.max(...consumers.map(edge => workflow.edges.filter(input => input.target_node === edge.target_node).length));
-            outputLengthTargets[port.name] = Math.floor(INTERMEDIATE_OUTPUT_CHARS / fanIn);
-          }
-        }
+        const outputLengthTargets = outputTargets(n);
         let result: Awaited<ReturnType<typeof runStep>>;
         for (let retry = 0; ; retry++) {
           result = await runStep({
