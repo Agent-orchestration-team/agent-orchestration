@@ -107,6 +107,10 @@
 
 2026-12-18, 손상된 실행 기록의 이어하기 오류 코드(KAN-56, [PR #108](https://github.com/Agent-orchestration-team/agent-orchestration/pull/108)): `task.resume`·`task.resumePlan`이 손상된 `execution.json`(깨진 JSON, 객체가 아닌 값, 문자열 `id`가 없는 기록)을 만나면 `OPERATION_FAILED`를 돌려준다. 그 계획 아래에 실행 기록 파일이 없거나, 파일 안의 실행 ID가 요청한 실행 ID와 다르면 `RUN_NOT_FOUND`다. KAN-46 리뷰 후속 수정이고 화면·Rust는 바뀌지 않았다. Runtime 386개 통과(병합 커밋 `f65a704` 검사). Live 미실행.
 
+2026-12-18, UI 설계 명세에 이어하기 표시 추가(KAN-59, [PR #113](https://github.com/Agent-orchestration-team/agent-orchestration/pull/113)): [UI 설계 명세](../design/ui-spec.md) 5.5에 재사용됨·뺀 단계·일부 입력·부분 결과·중단됨·이어한 실행의 문구와 모양을 적고, 5.1의 건너뜀 원인을 이벤트 `reason`과 기록 `node_runs` 기준으로 고쳤다. UI 결정 D6~D11은 총괄이 2026-12-18에 확정했고, 같은 날 Runs 목록의 이어한 실행은 원래 실행 번호 없이 「이어한 실행」으로만 보이도록 다시 정했다. 문서만 바뀌었고 화면 구현은 KAN-53(#102)이다. 조작 방식·흐름은 정하지 않았다(11장). 병합 커밋 `46924b7`의 검사는 다음 병합으로 취소됐고, 문서만 바뀌어 테스트 수는 적지 않는다.
+
+2026-12-18, 실행 기록 조회가 이어하기 정보를 넘김(KAN-60, [PR #115](https://github.com/Agent-orchestration-team/agent-orchestration/pull/115)): `workspace_query`의 `get_run`이 `execution.json`의 `resumed_from`·`resume`·`partial`·`node_runs`를 기록의 이름 그대로 화면에 넘긴다. 목록 줄은 참일 때만 붙는 `resumed`·`hasPartial`만 받는다(실행이 많은 목록의 응답 크기 제한 때문). 형식이 어긋난 값은 그 값만 빼고 나머지 기록을 읽는다. 화면 표시는 바뀌지 않았고 KAN-53(#102)의 선행이다. UI 설계 명세 5.5 머리와 10장 C8을 이 기준으로 고쳤다(KAN-61). 프런트엔드 209개, Runtime 386개, Rust 단위 22개·수신 IPC 1개·Workspace IPC 4개 통과(병합 커밋 `f3c94c1` 검사). 고정 기록 테스트로 확인했고, 실제 Runtime이 만든 기록, 실제 앱 창, Windows에서는 확인하지 않았다. Live 미실행.
+
 ## 다음 순서
 
 1. macOS에서 창 버튼 배치 확인(Demo 계획→승인→실행 흐름은 KAN-7에서 확인). 이어서 Windows 확인.
