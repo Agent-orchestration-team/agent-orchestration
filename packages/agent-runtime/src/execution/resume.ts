@@ -153,6 +153,8 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
   const decisions = (nodes: string[], decision: Approval['decision']): Approval[] => nodes.map(node_id => ({ node_id, decision, decided_at: options.decide!.decidedAt, asked_in: old.id }));
   const approvals = [...carriedApprovals, ...decisions(approve, 'approved'), ...decisions(reject, 'rejected')];
   const rejected = approvals.filter(a => a.decision === 'rejected').map(a => a.node_id);
+  // A waiting record whose plan cannot be read has nothing to leave a step out of (contract 3.12: refused, as for approve).
+  if (rejected.length && !graph) throw new ResumeError();
   if (exclude && exclusionPlan(graph!, [...excludedAll, ...rejected]).reviewBlocked) throw new ResumeExcludeError('final_review_blocked');
   // Rejections leave no way to the final review (KAN-72): the new run replays saved results only and ends.
   const rejectedEnd = rejected.length > 0 && exclusionPlan(graph!, [...excludedAll, ...rejected]).reviewBlocked;

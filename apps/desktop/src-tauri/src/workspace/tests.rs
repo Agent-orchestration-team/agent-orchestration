@@ -690,6 +690,9 @@ fn waiting_runs_say_whether_they_are_decided() {
         json!({"resumed_from":OTHER,"resume":{"kind":"approval","approved":["a"]}}),
         // Refused as a run (its row is missing, with a warning), still a decision for the Runtime.
         json!({"status":"later","resumed_from":OTHER,"resume":{"kind":"approval"}}),
+        json!({"steps":7,"resumed_from":OTHER,"resume":{"kind":"approval"}}),
+        // A resume this reader drops for its other fields.
+        json!({"resumed_from":OTHER,"resume":{"kind":"approval","approved":7}}),
     ] {
         write(third, extra.clone());
         assert_eq!(row(OTHER).unwrap()["approvalDecided"], json!(true), "{extra}");
@@ -699,6 +702,59 @@ fn waiting_runs_say_whether_they_are_decided() {
         // The deciding run itself is not marked, even when it waits again.
         assert!(row(third).is_none_or(|r| r.get("approvalDecided").is_none()), "{extra}");
     }
+}
+#[test]
+fn a_decision_counts_only_in_its_own_plan() {
+    let f = Fixture::new();
+    f.populate();
+    let run = |id: &str, status: &str| json!({"id":id,"status":status,"updated_at":"t","steps":[],"output":{},"error":null,"snapshot":null});
+    fs::write(f.run(OTHER).join("execution.json"), run(OTHER, "waiting_approval").to_string()).unwrap();
+    // Another plan, read before this one, with a run that names the waiting run.
+    let mut other = run(RUN, "completed");
+    other["resumed_from"] = json!(OTHER);
+    other["resume"] = json!({"kind":"approval","approved":["a"]});
+    let dir = f.0.join("desktop-tasks/00000000-0000-4000-8000-000000000000/runs").join(RUN);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("execution.json"), other.to_string()).unwrap();
+    let list = f.list("list_runs");
+    let row = list["items"].as_array().unwrap().iter().find(|r| r["runId"] == OTHER).unwrap();
+    assert!(row.get("approvalDecided").is_none());
+}
+#[test]
+fn decision_reads_count_toward_the_read_limit() {
+    // KAN-72: get_run reads the plan's other runs only until it finds the decision, within the 4,096 reads of one query.
+    let f = Fixture::new();
+    f.populate();
+    let write = |id: &str, extra: Value| {
+        let mut exec = json!({"id":id,"status":"waiting_approval","updated_at":"t","steps":[],"output":{},"error":null,"snapshot":null});
+        for (k, v) in extra.as_object().unwrap() {
+            exec[k] = v.clone();
+        }
+        fs::create_dir_all(f.run(id)).unwrap();
+        fs::write(f.run(id).join("execution.json"), exec.to_string()).unwrap();
+    };
+    let get = || f.ask(json!({"action":"get_run","taskId":TASK,"runId":OTHER})).map(|r| r["items"][0].get("approvalDecided").cloned());
+    let filler = |n: usize| format!("00000000-0000-4000-8000-1{n:011x}");
+    write(OTHER, json!({}));
+    // RUN, OTHER and 4,093 empty folders: with the plan itself, exactly 4,096 reads.
+    for n in 0..4093 {
+        fs::create_dir(f.run(&filler(n))).unwrap();
+    }
+    assert_eq!(get(), Ok(None));
+    // The list reads each run once, waiting rows or not.
+    assert!(f.ask(json!({"action":"list_runs"})).is_ok());
+    // One more run is over the limit: refused as any other query that reads too much, not answered as undecided.
+    fs::create_dir(f.run(&filler(4093))).unwrap();
+    assert_eq!(get(), Err("ENTRY_LIMIT"));
+    assert_eq!(f.ask(json!({"action":"list_runs"})), Err("ENTRY_LIMIT"));
+    // A decision found on the way ends the reading, so the rest does not count.
+    let decided = json!({"resumed_from":OTHER,"resume":{"kind":"approval","approved":["a"]}});
+    write(RUN, decided.clone());
+    assert_eq!(get(), Ok(Some(json!(true))));
+    // The last run is past the limit even when it is the decision.
+    write(RUN, json!({}));
+    write(&filler(4093), decided);
+    assert_eq!(get(), Err("ENTRY_LIMIT"));
 }
 #[test]
 fn rejection_fields_are_passed_on() {

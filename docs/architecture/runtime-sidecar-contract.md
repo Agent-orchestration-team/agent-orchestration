@@ -335,13 +335,13 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
   - `node_runs`가 없는 옛 형식 기록에서는 실패 단계를 `diagnostic.node_id`로 찾습니다(`exclude` 검사와 `canExclude`).
 - **거절(KAN-72부터, `task.approve`의 `reject`, 설계 3.3):**
   - 거절한 단계는 돌지 않고 `skipped` + `skip_reason: "rejected"`가 됩니다. 후손은 확보된 결과로 계속(위)과 **같은 함수**(`exclusionPlan`)로 정합니다. 일부 입력을 허용하고 작업 단계 입력이 하나라도 남은 단계는 돌고, 나머지는 `blocked`(`blocked_by`는 거절한 노드)입니다. 이미 뺀 단계(`excluded`)가 있으면 합쳐서 계산합니다.
-  - 거절한 단계를 직접 읽는 일부 입력 단계의 `missing[].reason`과 프롬프트 `missing_inputs[].reason`은 `rejected`이고, 그때만 프롬프트 규칙 문장에 거절이 들어갑니다. 거절이 없는 실행의 프롬프트는 그대로입니다.
+  - 거절한 단계를 직접 읽는 일부 입력 단계의 `missing[].reason`과 프롬프트 `missing_inputs[].reason`은 `rejected`입니다. 거절 때문에 막힌 단계(`blocked_by`에 거절한 노드가 있음)를 읽으면 이유는 `blocked` 그대로입니다. 두 경우 모두 프롬프트 규칙 문장(`missing_rules`)에 사용자가 거절했다는 구절이 들어갑니다. 빠진 입력이 거절과 관계없는 단계와 거절이 없는 실행의 프롬프트는 그대로입니다.
   - 최종 검토까지 막히면(거절한 단계가 최종 검토인 경우 포함) 모델을 부르지 않고 `status: "cancelled"`, `error: "APPROVAL_REJECTED"`로 끝냅니다. 끝난 단계의 저장 결과는 새 기록의 `steps`에 재사용으로 남으므로 `cancelled` 기록처럼 `draft.md`가 있을 수 있습니다. 함께 승인한 단계, 결정하지 않은 단계, 아직 돌지 않은 다른 단계는 `skipped`(`skip_reason` 없음)입니다. 다시 묻지 않습니다. 함께 승인한 결정은 `approvals[]`에 남습니다.
   - 이어받기: 거절은 `approvals[]`에서 읽어 그 뒤의 `task.approve`·그냥 이어하기·사용자 수정·자동 수정에서도 계속 빠집니다. `APPROVAL_REJECTED` 기록을 그냥 이어하면 모델 호출 없이 다시 `APPROVAL_REJECTED`입니다. `from`이 거절한 단계를 다시 돌리면(그 단계를 고르거나 그 단계가 고른 단계의 후손) 거절을 지우고 다시 묻습니다. 다시 도는 단계에 들지 않은 거절은 남으므로, 그 때문에 최종 검토가 막혀 있으면 `from`으로도 `APPROVAL_REJECTED`입니다. `exclude`는 뺀 단계 후손의 거절을 승인과 똑같이 지웁니다.
   - **`partial`을 남깁니다.** 거절한 단계를 빼고 이어 간 실행의 결과에는 그 갈래의 내용이 없습니다. 조회 목록이 부분 결과인지 아는 값은 `hasPartial` 하나이므로, 남기지 않으면 목록에서는 온전한 결과로 보이고 결과 화면에서만 부분 결과로 보입니다. 실패한 단계를 뺀 것과 거절한 것은 이유가 다르므로 `excluded`에 섞지 않고 `rejected`에 따로 적습니다(거절만 있으면 `excluded`는 빈 배열). `APPROVAL_REJECTED`로 끝난 실행은 결과를 만들지 않았으므로 거절로는 `partial`을 남기지 않습니다(이미 뺀 단계가 있으면 `excluded`만 남습니다).
   - **거절의 영향 `approval_request.reject_impact`** `{blocked: [노드 ID], partial: [노드 ID], final_review_blocked: boolean}`: 기다리는 단계마다 **그 단계만** 거절했을 때 새로 막히는 단계(최종 검토 포함), 그 거절로 입력이 더 빠진 채 도는 단계, 최종 검토가 막히는지(그 단계가 최종 검토이면 `true`)입니다. 목록은 계획 순서이고, 거절하는 단계 자신은 넣지 않습니다. Runtime이 단계를 대기로 둘 때 `exclusionPlan`으로 계산해 기록에 남기고, Rust와 화면은 계산하지 않고 넘깁니다. 이미 빼거나 거절한 단계 때문에 막힌 것은 세지 않습니다. KAN-72 전에 만든 기록에는 없습니다.
   - **여러 단계를 함께 거절한 영향은 넘기지 않습니다.** 단계별 값의 합으로 구할 수도 없습니다(보기: a→c→m, b→m, m은 일부 입력 허용. a만 거절하면 c, b만 거절하면 없음, 둘 다면 c·m·최종 검토). 넘기지 않는 이유는 셋입니다. ① 확정된 화면 명세(KAN-70 D21)가 "이 단계만 거절했을 때"의 영향과 안내 문구를 보이기로 해 쓰는 곳이 없습니다. ② 단계는 하나씩 기다리기 시작하므로 조합은 실행이 끝나야 정해지고, 단계별 `approval_request`에 담을 자리가 없습니다. ③ 틀린 결정이 되지 않습니다. 실제 막힘은 결정을 받을 때 Runtime이 함께 계산합니다. 필요해지면 실행 단위의 새 선택 필드로 더할 수 있습니다(계획당 승인 지점이 3개 이하라 조합은 많아야 4개).
-  - **이미 결정했는지 `approvalDecided`**: `workspace_query`의 실행 줄(목록, 계획 하나 조회, `get_run`)에 `waiting_approval` 실행이 이미 결정됐을 때만 `approvalDecided: true`가 붙습니다. 원래 기록은 고치지 않습니다. Rust가 조회할 때 같은 계획의 `runs/*/execution.json`에서 `resumed_from`이 그 실행이고 `resume.kind`가 `approval`인 기록을 찾습니다(3.12 「두 번째 결정 막기」 1번과 같은 규칙). 기다리는 실행이 있는 계획에서만 다시 읽습니다. 값이 없으면 "결정한 기록을 찾지 못함"입니다. `approvals/`의 표식과 커밋은 읽지 않으므로 처리 중이거나 커밋만 남은 결정, 그리고 이어진 기록을 읽을 수 없는 경우(2,000,000바이트 초과 등)는 알리지 않습니다. 이때도 두 번째 결정은 Runtime이 거부합니다.
+  - **이미 결정했는지 `approvalDecided`**: `workspace_query`의 실행 줄(목록, 계획 하나 조회, `get_run`)에 `waiting_approval` 실행이 이미 결정됐을 때만 `approvalDecided: true`가 붙습니다. 원래 기록은 고치지 않습니다. Rust가 조회할 때 같은 계획의 `runs/*/execution.json`에서 `resumed_from`이 그 실행이고 `resume.kind`가 `approval`인 기록을 찾습니다(3.12 「두 번째 결정 막기」 1번과 같은 규칙). 목록과 계획 조회는 이미 읽은 기록으로 판단하고, `get_run`은 그 실행이 기다리는 중일 때만 같은 계획의 다른 기록을 결정을 찾을 때까지 읽습니다. 이 읽기도 조회 하나의 읽기 한도(4,096)에 들어가고, 넘으면 다른 조회처럼 `ENTRY_LIMIT` 오류입니다. 값이 없으면 "결정한 기록을 찾지 못함"입니다. `approvals/`의 표식과 커밋은 읽지 않으므로 처리 중이거나 커밋만 남은 결정, 그리고 이어진 기록을 읽을 수 없는 경우(2,000,000바이트 초과 등)는 알리지 않습니다. 이때도 두 번째 결정은 Runtime이 거부합니다.
 
 ### 3.11 `task.resume` · `task.resumePlan` (KAN-46)
 
@@ -390,8 +390,9 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 
 - `reuse`: 저장된 결과를 재사용해 끝나는 작업 단계. `rerun`: 모델을 다시 부르는 작업 단계(시작 안 함·실패·취소, 자동 수정 중에 멈춘 단계 포함). 둘 다 계획의 노드 순서입니다.
 - `from`이 있으면 `rerun`은 고른 단계와 후손, 그리고 끝나지 않은 단계입니다. `reuse`는 그 밖의 끝난 단계입니다.
-- `exclude`가 있으면 뺀 노드는 세 목록 어디에도 없고, 뺀 노드 때문에 못 도는 단계가 `blocked`에 옵니다(계획 순서). 이어받은 거절(KAN-72부터)도 뺀 노드처럼 다루고, 거절 때문에 최종 검토가 막혀 `APPROVAL_REJECTED`로 끝날 실행이면 `rerun`은 빈 배열입니다. 그냥 이어하기와 `from`에서는 `blocked`가 늘 빈 배열입니다.
-- `canExclude`(KAN-49부터, 늘 있음): 원래 실행이 `failed`이고 `from`이 없을 때, 원래 실행에서 실패한 작업 단계마다(이미 `exclude`에 든 것은 빼고) `{node, ok, reason?}`입니다. 지금 `exclude`(부분 기록이면 이어받은 뺀 단계도 함께)에 그 노드를 더해도 최종 검토가 돌 수 있으면 `ok: true`, 아니면 `ok: false`와 `reason: "final_review_blocked"`입니다. 그 밖의 경우는 빈 배열입니다.
+- 빠진 단계(이번 `exclude`, 이어받은 뺀 단계 `partial.excluded`, KAN-72부터 이어받은 거절)는 세 목록 어디에도 없고, 그 때문에 못 도는 단계가 `blocked`에 옵니다(계획 순서). 이어받은 것이 있으면 그냥 이어하기와 `from`에서도 같습니다. 다만 `from`이 다시 돌리는 단계는 더는 빠진 단계가 아니므로 `rerun`에 옵니다. 빠진 단계가 없으면 `blocked`는 빈 배열입니다.
+- 거절 때문에 최종 검토가 막혀 `APPROVAL_REJECTED`로 끝날 실행이면 `rerun`은 빈 배열입니다(KAN-72부터).
+- `canExclude`(KAN-49부터, 늘 있음): 원래 실행이 `failed`이고 `from`이 없을 때, 원래 실행에서 실패한 작업 단계마다(이미 `exclude`에 든 것은 빼고) `{node, ok, reason?}`입니다. 지금 `exclude`(이어받은 뺀 단계와 이어받은 거절도 함께)에 그 노드를 더해도 최종 검토가 돌 수 있으면 `ok: true`, 아니면 `ok: false`와 `reason: "final_review_blocked"`입니다. 그 밖의 경우는 빈 배열입니다.
 - `task.resume`과 같은 검사를 하므로, 이어할 수 없는 실행이면 같은 오류가 옵니다.
 
 예시(취소된 실행 이어하기, 첫 단계는 재사용):

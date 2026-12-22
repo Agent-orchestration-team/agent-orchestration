@@ -73,6 +73,9 @@ const decide = (old: ExecutionRecord, d: { approve?: string[]; reject?: string[]
 const node = (r: ExecutionRecord, id: string) => r.node_runs!.find(n => n.node_id === id)!;
 const states = (r: ExecutionRecord) => Object.fromEntries(r.node_runs!.map(n => [n.node_id, n.skip_reason ? `${n.status}:${n.skip_reason}` : n.status]));
 
+const EXCLUDED_RULES = '일부 입력 없이 실행한다. missing_inputs의 포트는 앞 단계가 실패해 사용자가 빼고 계속하기로 했거나(excluded) 그 때문에 실행되지 않아(blocked) 비어 있다. 빠진 갈래의 내용을 추측해 채우지 않고, 결과에 어떤 갈래가 빠졌는지와 그 한계를 밝힌다.';
+const REJECTED_RULES = EXCLUDED_RULES.replace('(excluded) ', '(excluded) 사용자가 앞 단계의 실행을 거절했거나(rejected) ');
+
 test('거절: 그 단계를 빼고 확보된 결과로 끝까지 간다(skipped·rejected, 막힌 단계는 blocked, 합류는 빠진 입력을 알고 돈다)', async () => {
   const deps = { a: [], b: [], c: ['a'], m: ['b', 'c'], review: ['m'] };
   const w = await first(plan(deps, ['a'], ['m']));
@@ -93,7 +96,10 @@ test('거절: 그 단계를 빼고 확보된 결과로 끝까지 간다(skipped�
   assert.deepEqual(r.record.approvals, [{ node_id: 'a', decision: 'rejected', decided_at: AT, asked_in: w.record.id }]);
   // The result lacks a branch: the run is marked partial, with the rejected step apart from the left-out failed ones.
   assert.deepEqual(r.record.partial, { excluded: [], rejected: ['a'] });
+  // m reads only the blocked c, not the rejected a: the rules still name the rejection behind it. review misses nothing.
   assert.deepEqual(r.prompts[0].missing_inputs, [{ port: 'in_c', source_node: 'c', reason: 'blocked' }]);
+  assert.equal(r.prompts[0].missing_rules, REJECTED_RULES);
+  assert.equal('missing_rules' in r.prompts[1], false);
   assert.deepEqual(r.record.output, { report: 'review(m(b(원본 자료))+원본 자료)' });
 });
 
@@ -101,12 +107,33 @@ test('합류 단계가 거절한 단계를 직접 읽으면 빠진 입력의 이
   const deps = { a: [], b: [], review: ['a', 'b'] };
   const r = await decide((await first(plan(deps, ['a'], ['review']))).record, { reject: ['a'] });
   assert.deepEqual(r.prompts[0].missing_inputs, [{ port: 'in_a', source_node: 'a', reason: 'rejected' }]);
-  assert.match(r.prompts[0].missing_rules, /거절했거나\(rejected\)/);
+  assert.equal(r.prompts[0].missing_rules, REJECTED_RULES);
   const failed = await first(plan(deps, [], ['review']), { fail: ['a'] });
   const x = await again(failed.record, { exclude: ['a'] });
   assert.deepEqual(x.prompts[0].missing_inputs, [{ port: 'in_a', source_node: 'a', reason: 'excluded' }]);
-  assert.equal(x.prompts[0].missing_rules, '일부 입력 없이 실행한다. missing_inputs의 포트는 앞 단계가 실패해 사용자가 빼고 계속하기로 했거나(excluded) 그 때문에 실행되지 않아(blocked) 비어 있다. 빠진 갈래의 내용을 추측해 채우지 않고, 결과에 어떤 갈래가 빠졌는지와 그 한계를 밝힌다.');
+  assert.equal(x.prompts[0].missing_rules, EXCLUDED_RULES);
   assert.deepEqual(x.record.partial, { excluded: ['a'] });
+  // Blocked behind a left-out failed step, with no rejection: the same text as before.
+  const behind = await first(plan({ a: [], b: [], c: ['a'], review: ['b', 'c'] }, [], ['review']), { fail: ['a'] });
+  const y = await again(behind.record, { exclude: ['a'] });
+  assert.deepEqual(y.prompts[0].missing_inputs, [{ port: 'in_c', source_node: 'c', reason: 'blocked' }]);
+  assert.equal(y.prompts[0].missing_rules, EXCLUDED_RULES);
+});
+
+test('한 실행에 거절과 뺀 실패 단계가 함께 있으면, 거절 때문에 빠진 입력이 있는 단계의 지시문만 거절을 말한다', async () => {
+  // m misses c (behind the rejected a); n misses e (behind the left-out d).
+  const deps = { a: [], b: [], c: ['a'], d: [], e: ['d'], m: ['b', 'c'], n: ['b', 'e'], review: ['m', 'n'] };
+  // Both a and d wait; a is rejected, d is approved and then fails.
+  const one = await decide((await first(plan(deps, ['a', 'd'], ['m', 'n']))).record, { approve: ['d'], reject: ['a'] }, { fail: ['d'] });
+  assert.equal(one.record.status, 'failed');
+  const r = await again(one.record, { exclude: ['d'] });
+  assert.equal(r.record.status, 'completed');
+  const rules = Object.fromEntries([...one.prompts, ...r.prompts].map(p => [p.node.id, p.missing_rules]));
+  assert.deepEqual([rules.m, rules.n, rules.review], [REJECTED_RULES, EXCLUDED_RULES, undefined]);
+  // Neither the left-out d nor the rejected a is in the preview's lists, and what they block is, for a plain resume and from alike.
+  assert.deepEqual(await resumePlan(structuredClone(r.record), { from: ['n'] }), { reuse: ['b', 'm'], rerun: ['n', 'review'], blocked: ['c', 'e'], canExclude: [] });
+  const stopped = await again(one.record, { exclude: ['d'] }, { fail: ['review'] });
+  assert.deepEqual(await resumePlan(structuredClone(stopped.record)), { reuse: ['b', 'm', 'n'], rerun: ['review'], blocked: ['c', 'e'], canExclude: [{ node: 'review', ok: false, reason: 'final_review_blocked' }] });
 });
 
 test('최종 검토까지 막히면(순차 계획): 모델 호출 없이 cancelled + APPROVAL_REJECTED, 끝난 단계의 결과는 새 기록에 남는다', async () => {
@@ -346,6 +373,33 @@ test('한 번 실행 경로와 sidecar의 reject: 응답은 화면 validateRun�
   assert.deepEqual(events[0], ['compare', 'Skipped', 'rejected']);
   assert.ok(events.every(e => e![1] !== 'Running' && e![1] !== 'Cancelled'), JSON.stringify(events));
   assert.equal((await send('second', { ...other, approve: ['compare'] })).error.code, 'OPERATION_FAILED');
+}));
+
+test('계획을 읽을 수 없는 대기 기록: 거절도 승인처럼 OPERATION_FAILED이고, 결정으로 남지 않는다', () => withRoot(async root => {
+  const messages: Message[] = [], handle = createService(new SqliteWorkflowStore(':memory:'), m => { messages.push(m); }, { env: {} }, { root });
+  const { taskId, runId } = await waitingRun(root), path = join(root, taskId, 'runs', runId, 'execution.json');
+  const record = await recordOf(root, taskId, runId);
+  const workflow = record.snapshot.generation.response.workflow;
+  let n = 0;
+  for (const broken of [undefined, null, { ...workflow, nodes: null }, { ...workflow, edges: 'x' }, { ...workflow, nodes: [], edges: [] }]) {
+    // Without saved steps, nothing before the rejection check looks at the plan.
+    for (const steps of [record.steps, []]) {
+      const damaged = structuredClone(record);
+      damaged.snapshot.generation.response.workflow = broken; damaged.steps = steps;
+      await writeFile(path, JSON.stringify(damaged));
+      for (const d of [{ reject: ['compare'] }, { approve: ['compare'] }]) {
+        const requestId = `broken-${n++}`;
+        await handle(JSON.stringify({ protocolVersion: 1, requestId, method: 'task.approve', params: { taskId, runId, ...d } }));
+        const reply = messages.find(m => m.type === 'response' && m.requestId === requestId) as any;
+        assert.deepEqual([reply.ok, reply.error?.code], [false, 'OPERATION_FAILED'], `${JSON.stringify(broken)?.slice(0, 40)} ${JSON.stringify(d)}`);
+      }
+    }
+  }
+  assert.equal(messages.some(m => m.type === 'event'), false);
+  assert.deepEqual(await readdir(join(root, taskId, 'runs')), [runId]);
+  // The refusal is no decision: the record as it was can still be decided.
+  await writeFile(path, JSON.stringify(record));
+  assert.equal((await desktopTask({ action: 'approve', taskId, runId, reject: ['compare'] }, { root, env: {} })).error, 'APPROVAL_REJECTED');
 }));
 
 test('프로세스 두 개가 같은 대기 기록을 하나는 승인, 하나는 거절: 이어지는 기록은 하나뿐이다', () => withRoot(async root => {

@@ -270,7 +270,10 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
         const v = results.get(e.source_node)?.[e.source_port];
         if (v !== undefined) inputs[e.target_port] = v;
       }
-      return { inputs, missing: (left.partial.get(n.id) ?? []).map(m => rejected.includes(m.source_node) ? { ...m, reason: 'rejected' as const } : m) };
+      const missing = (left.partial.get(n.id) ?? []).map(m => rejected.includes(m.source_node) ? { ...m, reason: 'rejected' as const } : m);
+      // A source blocked behind a rejected step is missing because of the rejection too: the prompt says so.
+      const rejection = missing.some(m => m.reason === 'rejected' || left.blocked.get(m.source_node)?.some(id => rejected.includes(id)));
+      return { inputs, missing, cut: missing.length ? { missing, rejection } : {} };
     };
     // A work product may feed several consumers. Budget for the tightest downstream
     // fan-in; leave room for JSON, task instructions and the original request.
@@ -321,12 +324,12 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
       let nodePhase = 'input_routing'; phase = nodePhase;
       const tracked = n.type === 'work_step' ? nodeRun(n.id) : undefined;
       if (tracked && hitlPolicy(n.task) === 'before_run' && !approved.has(n.id)) {
-        const { inputs, missing } = route(n);
+        const { inputs, missing, cut } = route(n);
         // A step that could not run anyway fails as before instead of asking: a required port empty, or a prompt that does not
         // fit the context limit (built here without a model call, as the step would build it; PR #128 review).
         const fits = () => {
           try {
-            stepPrompt({ node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, ...(missing.length ? { missing } : {}),
+            stepPrompt({ node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, ...cut,
               limits: { contextChars: STEP_CONTEXT_CHARS, outputChars: outputTargets(n) } });
             return true;
           } catch { return false; }
@@ -341,7 +344,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
       };
       begin(tracked?.attempts.length ? 'revision' : 'initial');
       try {
-        const { inputs, missing } = route(n);
+        const { inputs, missing, cut } = route(n);
         // Only a step that accepts partial input may leave out the ports of a missing source; any other empty port fails.
         for (const p of n.input_ports) if (p.required && !inputs[p.name]?.trim() && !missing.some(m => m.port === p.name)) throw new Error('MISSING_STEP_INPUT');
         if (n.type === 'output') { record.output = inputs; return true; }
@@ -350,7 +353,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
         let result: Awaited<ReturnType<typeof runStep>>;
         for (let retry = 0; ; retry++) {
           result = await runStep({
-            node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, ...(missing.length ? { missing } : {}),
+            node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, ...cut,
             limits: { contextChars: STEP_CONTEXT_CHARS, outputChars: outputLengthTargets }, signal,
             beforeCall: async () => {
               await persist();

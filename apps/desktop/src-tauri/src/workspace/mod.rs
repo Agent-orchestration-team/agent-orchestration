@@ -332,6 +332,8 @@ struct Page {
     warnings: Vec<Value>,
     size: usize,
     reads: usize,
+    /// The runs of the current plan that a record already read continues by approval (KAN-72).
+    decided: Vec<String>,
 }
 impl Page {
     fn add(&mut self, item: Value) -> Result<()> {
@@ -475,6 +477,7 @@ fn visit_task(
         None => ids(&runs).map_err(at(format!("{task}/runs/")))?,
     };
     let first = page.items.len();
+    page.decided.clear();
     for id in run_ids {
         page.count()?;
         let result = match runs.dir(&id) {
@@ -489,37 +492,41 @@ fn visit_task(
             page.warn(task, Some(&id), &file, code);
         }
     }
-    mark_decided(&folder, &mut page.items[first..]).map_err(at(format!("{task}/runs/")))?;
+    mark_decided(&runs, q, page, first).map_err(at(format!("{task}/runs/")))?;
     Ok(())
+}
+/// The run this record decides on: the one it continues by approval (KAN-72, contract 3.12).
+fn decision(text: &str) -> Option<String> {
+    let record: Decision = serde_json::from_str(text).ok()?;
+    record
+        .resume
+        .filter(|r| r.kind == "approval")
+        .and(record.resumed_from)
 }
 /// Adds `approvalDecided: true` to the rows of waiting runs that already have a decision (KAN-72): a run of the same plan
 /// continues them by approval. The waiting record itself never changes, and the decision marks in `approvals/` are not
-/// read. The plan's other runs are read only when a row waits.
-fn mark_decided(task: &Dir, rows: &mut [Value]) -> Result<()> {
-    let mut waiting: Vec<_> = rows
-        .iter_mut()
-        .filter(|r| r["kind"] == "run" && r["status"] == "waiting_approval")
-        .collect();
-    if waiting.is_empty() {
+/// read. A list has read every run of the plan by now; `get_run` has read one, so the others are read here, within the
+/// same read limit, until the decision is found.
+fn mark_decided(runs: &Dir, q: &Query, page: &mut Page, first: usize) -> Result<()> {
+    let waits = |r: &Value| r["kind"] == "run" && r["status"] == "waiting_approval";
+    if !page.items[first..].iter().any(waits) {
         return Ok(());
     }
-    // Opened again: on unix a directory handle lists its entries only once (the read position is shared).
-    let runs = task.dir("runs")?;
-    for id in ids(&runs)? {
-        // A record that cannot be read says nothing about a decision (its own row already warns).
-        let Ok(decision) = runs
-            .dir(&id)
-            .and_then(|dir| parse::<Decision>(&dir, "execution.json"))
-        else {
-            continue;
-        };
-        if decision.resume.is_none_or(|r| r.kind != "approval") {
-            continue;
-        }
-        for row in waiting.iter_mut() {
-            if decision.resumed_from.as_deref() == row["runId"].as_str() {
-                row["approvalDecided"] = json!(true);
+    if let Some(run) = q.run() {
+        for id in ids(runs)?.iter().filter(|id| *id != run) {
+            if page.decided.iter().any(|d| d == run) {
+                break;
             }
+            page.count()?;
+            // A record that cannot be read says nothing about a decision (its own row already warns).
+            if let Ok(text) = runs.dir(id).and_then(|dir| content(&dir, "execution.json")) {
+                page.decided.extend(decision(&text));
+            }
+        }
+    }
+    for row in page.items[first..].iter_mut().filter(|r| waits(r)) {
+        if page.decided.iter().any(|d| row["runId"] == d.as_str()) {
+            row["approvalDecided"] = json!(true);
         }
     }
     Ok(())
@@ -537,7 +544,12 @@ fn visit_run(
     q: &Query,
     page: &mut Page,
 ) -> Result<()> {
-    let run: Run = parse(dir, "execution.json")?;
+    let text = content(dir, "execution.json")?;
+    // Before the checks below: a record refused as a run can still be a decision.
+    if !matches!(q, Query::ListArtifacts {} | Query::GetArtifact { .. }) {
+        page.decided.extend(decision(&text));
+    }
+    let run: Run = serde_json::from_str(&text).map_err(|_| "INVALID_RECORD")?;
     if run.id != id
         || run.updated_at.is_empty()
         || !matches!(
