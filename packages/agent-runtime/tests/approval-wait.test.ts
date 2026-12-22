@@ -450,7 +450,7 @@ test('프로세스 두 개가 같은 대기 기록에 approve를 동시에 보�
     assert.equal(ok.length, 1, JSON.stringify(replies.map(r => r.reply)));
     assert.equal(ok[0]!.reply.status, 'completed');
     // The one-shot path reports any refusal as RUNTIME_ERROR (design 4.4).
-    assert.deepEqual(failed.map(r => r.reply.error), ['RUNTIME_ERROR']);
+    assert.deepEqual(failed.map(r => [r.status, r.reply.status, r.reply.error]), [[1, 'failed', 'RUNTIME_ERROR']]);
     const runs = await runIds(root, taskId);
     assert.equal(runs.length, 2, `round ${round}`);
     const follow = [];
