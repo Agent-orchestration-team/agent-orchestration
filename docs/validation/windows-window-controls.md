@@ -22,7 +22,7 @@
 | AC-3 크기 조절 | 통과 | 왼쪽 테두리를 끌어 너비가 1818에서 1431로 바뀌었다. 자동 조작에서 변화가 없던 오른쪽 테두리는 사용자가 직접 끌어 너비 변경을 확인했다. |
 | AC-3 Snap | 통과 | 작업 영역 1920×1020에서 Win+Left와 Win+Right로 좌우 배치 및 복원을 확인했다. 사용자가 마우스로 창을 화면 왼쪽 끝까지 끌어 Snap 동작을 확인했다. |
 | AC-4 Demo | 통과 | 개념 설명 예시로 계획을 생성하고 승인했다. 5/5 단계 완료와 answer.md 표시를 확인했다. 격리 폴더에 plan.md 7348바이트와 answer.md 175바이트가 생성됐다. |
-| AC-5 CSP·IPC | CSP 0건 기준 미충족 | 사용자 콘솔 캡처에서 CSP 차단 5건, IPC custom protocol failed 검색 결과 0건. 사용자가 Preserve log를 켜고 새로고침부터 Demo 5/5 완료 및 answer.md 표시까지 확인했다. |
+| AC-5 CSP·IPC | 통과 | 앱 요청의 CSP 차단 0건, `IPC custom protocol failed` 경고 0건. 콘솔에서 차단된 5건은 모두 DevTools의 작업공간 자동 탐색 요청(`/.well-known/appspecific/com.chrome.devtools.json`)이므로 앱 요청 판정에서 제외했다. 사용자가 Preserve log를 켜고 새로고침부터 Demo 5/5 완료 및 answer.md 표시까지 확인했다. |
 | AC-6 환경·증거 | 기록 완료 | 환경과 조작 결과를 기록했다. 사용자가 제공한 콘솔 캡처 3장을 대조했다. |
 
 차단된 요청 5건은 모두 tauri.localhost의 /.well-known/appspecific/com.chrome.devtools.json 경로였다. [DevTools 작업공간 자동 탐색 경로](https://developer.chrome.com/docs/devtools/automatic-workspaces)와 일치한다. ipc.localhost는 connect-src 허용 목록에 포함되어 검색된 문구로, 같은 메시지를 중복 집계하지 않았다.
