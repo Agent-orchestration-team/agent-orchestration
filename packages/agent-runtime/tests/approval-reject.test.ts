@@ -273,6 +273,9 @@ test('KAN-74: 승인 대기로 큐에서 빠진 뒤 단계는 pending으로 남�
     assert.deepEqual(w.events, ['x:Skipped:excluded', 'b:Skipped:upstream_failed', 'c:Completed:reused', 'w:Attention:approval'], label);
     // While d was ready and in the queue, it was saved as queued.
     assert.ok(w.saves.some(s => node(s, 'c').status === 'completed' && node(s, 'd').status === 'queued'), label);
+    // The first save with w waiting, made before its event, has d pending already.
+    const asked = w.saves.find(s => node(s, 'w').status === 'waiting_approval')!;
+    assert.deepEqual([node(asked, 'd').status, node(asked, 'd').attempts], ['pending', []], label);
     // A record saved before this fix has d queued: every way on gives the same states, calls and events.
     const old = structuredClone(w.record);
     node(old, 'd').status = 'queued';
