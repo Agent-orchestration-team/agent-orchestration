@@ -407,6 +407,7 @@ code {
 .sidebar-item small {
   font-size: 12px;
   margin-left: auto;
+  white-space: nowrap;
 }
 .sidebar-new {
   margin-top: auto;
