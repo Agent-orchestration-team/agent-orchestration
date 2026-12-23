@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/app/App";
 import { useWorkspace } from "../src/app/store";
+import { ApprovalRequestBox } from "../src/features/Run";
 import { formatTime, type NodeRun, type Run } from "../src/domain/workspace";
 import waitingReplies from "./fixtures/approval-waiting-reply.json";
 import rejectedReplies from "./fixtures/approval-rejected-reply.json";
@@ -118,6 +119,37 @@ describe("a run that waits for approval (spec 5.6.1, 5.6.2)", () => {
       "IN · in_input · 입력의 source · 5자", `IN · in_a · a의 result · ${long.length.toLocaleString()}자`]);
     expect(details.some(item => item.open)).toBe(false);
     expect(details[1].querySelector("pre")!.textContent).toBe(long);
+  });
+  it("starts each request folded when the step or the run changes, also for values of the same port", async () => {
+    const run = parallel();
+    delete run.approvalDecided;
+    const ask = run.node_runs!.find(step => step.node_id === "a")!.approval_request!;
+    update(run, "b", { status: "waiting_approval", attempts: [], approval_request: { ...ask, reason: "b의 확인 이유" } });
+    await open(run, "flow");
+    const request = () => last(boxes(inspector()));
+    const folded = () => all("details", request()).map(item => !(item as HTMLDetailsElement).open);
+    const unfold = () => all("details", request()).forEach(item => ((item as HTMLDetailsElement).open = true));
+    select("a");
+    const ports = all("summary", request()).map(item => item.textContent);
+    expect(ports).toHaveLength(1);
+    unfold();
+    expect(folded()).toEqual([false]);
+    select("b");
+    expect(request()).toHaveTextContent("확인 이유: b의 확인 이유");
+    expect(all("summary", request()).map(item => item.textContent)).toEqual(ports);
+    expect(folded()).toEqual([true]);
+    unfold();
+    select("a");
+    expect(folded()).toEqual([true]);
+    // The box does this itself, so a caller needs no key.
+    cleanup();
+    const { container, rerender } = render(<ApprovalRequestBox run={run} nodeId="a" />);
+    const box = () => container.querySelector("details")!;
+    box().open = true;
+    rerender(<ApprovalRequestBox run={structuredClone(run)} nodeId="a" />);
+    expect(box().open).toBe(true);
+    rerender(<ApprovalRequestBox run={{ ...run, runId: "00000000-0000-4000-8000-000000000099" }} nodeId="a" />);
+    expect(box().open).toBe(false);
   });
   it("says a value could not be read instead of looking for it elsewhere", async () => {
     const run = waiting();
@@ -359,6 +391,18 @@ it("tells waiting, decided and partial runs apart in the Runs list", async () =>
   expect(all("td small").map(small => small.textContent!.includes("이어한 실행"))).toEqual([false, true, false, true, true]);
   // The cancelled run and the undecided waiting run; decided records need nothing more.
   expect(screen.getByText("확인 필요").parentElement).toHaveTextContent("확인 필요2");
+});
+
+it("tells decided runs apart in the sidebar's recent runs", async () => {
+  const run = rows()[0];
+  list = [{ ...run, approvalDecided: true }, { ...run, runId: "00000000-0000-4000-8000-000000000036", approvalDecided: undefined }, rows()[1]];
+  history.replaceState(null, "", "/settings");
+  ipc.mockImplementation(async () => ({ items: list, warnings: [] }));
+  render(<App />);
+  fireEvent.mouseEnter(screen.getByRole("button", { name: "Runs" }));
+  await screen.findByText("RECENT RUNS");
+  await screen.findByText("승인 대기 · 결정함");
+  expect(all("#sidebar-options .sidebar-item > span + small").map(small => small.textContent)).toEqual(["승인 대기 · 결정함", "승인 대기", "완료"]);
 });
 
 it("tells where a plan will stop, before it runs (spec 4.1 D13, 6)", async () => {

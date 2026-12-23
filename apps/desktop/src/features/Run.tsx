@@ -58,6 +58,11 @@ function ApprovalSummary({ run }: { run: Run }) {
 
 /** What one waiting step asks to be approved: its reason, the values it would receive and what rejecting it would do. */
 export function ApprovalRequestBox({ run, nodeId }: { run: Run; nodeId: string }) {
+  // A new box for each request: values opened in one must not start open in the next, whose ports may have the same names.
+  return <ApprovalRequest key={`${run.runId}/${nodeId}`} run={run} nodeId={nodeId} />;
+}
+
+function ApprovalRequest({ run, nodeId }: { run: Run; nodeId: string }) {
   const step = nodeRun(run, nodeId);
   const request = step?.status === "waiting_approval" ? step.approval_request : undefined;
   if (!request) return null;

@@ -1400,10 +1400,9 @@ code {
   align-items: center;
   gap: 0 5px;
 }
-/* A step that did not run: everything but its badge and pill is faded. */
+/* A step that did not run: its head and title are faded. The reason, badge and pill stay readable. */
 .graph-step.skipped > .step-head,
-.graph-step.skipped .step-body > strong,
-.graph-step.skipped .step-body > p {
+.graph-step.skipped .step-body > strong {
   opacity: 0.45;
 }
 .react-flow__handle {
