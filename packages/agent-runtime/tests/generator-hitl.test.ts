@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { DraftResponseSchema, hitlPolicy, responseJsonSchema, type DraftResponse } from '../src/generator/schema.js';
+import { DraftResponseSchema, GeneratorRequestSchema, hitlPolicy, responseJsonSchema, type DraftResponse, type GeneratorRequest } from '../src/generator/schema.js';
 import { validateDraft, MAX_APPROVAL_POINTS } from '../src/generator/validate.js';
 import { generateWorkflow } from '../src/generator/generate.js';
 import { DEMO_REQUEST, sampleDraft } from '../src/generator/demo.js';
 import { buildContext, SYSTEM_PROMPT } from '../src/generator/prompt.js';
-import type { GenerationProvider } from '../src/generator/provider.js';
+import { createOpenAIProvider, type GenerationProvider } from '../src/generator/provider.js';
+import { DEFAULT_FACTCHAT_URL } from '../src/providers/config.js';
+import { draftRevisionRequest } from '../src/generator/revise.js';
+import { diffDrafts, revisionReport } from '../src/generator/revision-report.js';
 import { executeDraft, type StepCall } from '../src/execution/run.js';
 
 // KAN-63 (approval design A1): plans may mark a work step "ask before it runs" (task.hitl_policy, task.hitl_reason).
-// Only the plan schema and the plan check take the mark; generation and execution do not use it yet.
+// KAN-75 (A2): the model writes the mark too, when the user asked to confirm. The replies here are fixed: they show what the
+// generation path accepts, keeps and sends, not whether a real model follows the prompt rule (Live evaluation).
 const input = () => structuredClone(DEMO_REQUEST);
 const node = (d: DraftResponse, id: string) => d.workflow!.nodes.find(n => n.id === id)!;
 const task = (d: DraftResponse, id: string) => node(d, id).task as Record<string, unknown>;
@@ -22,6 +26,14 @@ function marked(ids: string[], reason?: string): DraftResponse {
   for (const id of ids) Object.assign(task(d, id), { hitl_policy: 'before_run' }, reason === undefined ? {} : { hitl_reason: reason });
   return d;
 }
+/** A model reply in the sent schema: every task has both fields, null for "no reason". */
+function reply(marks: Record<string, string | null> = {}, request: GeneratorRequest = DEMO_REQUEST): DraftResponse {
+  const d = sampleDraft(request);
+  if (request.draft_revision) d.intent = { ...structuredClone(request.draft_revision.previous_draft.intent), requirements: [...request.confirmed_requirements] };
+  for (const n of d.workflow!.nodes) if (n.task) Object.assign(n.task, n.id in marks ? { hitl_policy: 'before_run', hitl_reason: marks[n.id] } : { hitl_policy: 'none', hitl_reason: null });
+  return d;
+}
+const marksOf = (d: DraftResponse) => Object.fromEntries(d.workflow!.nodes.filter(n => hitlPolicy(n.task) === 'before_run').map(n => [n.id, n.task!.hitl_reason ?? null]));
 function sequence(values: unknown[]): GenerationProvider & { contexts: string[] } {
   let index = 0; const contexts: string[] = [];
   return { model: 'test-only', mode: 'test', contexts, async generate(call) {
@@ -69,7 +81,8 @@ test('잘못된 값·길이는 스키마 오류다', () => {
 });
 
 test('확인 이유는 한 줄이다: 내부 줄바꿈은 스키마 오류, 앞뒤 공백은 지운다', () => {
-  for (const reason of ['첫 줄\n둘째 줄', '첫 줄\r\n둘째 줄', '첫 줄\r둘째 줄']) {
+  // CR, LF and the other mandatory breaks of UAX #14: VT, FF, NEL, LINE SEPARATOR, PARAGRAPH SEPARATOR.
+  for (const reason of ['\n', '\r\n', '\r', ...[0x0b, 0x0c, 0x85, 0x2028, 0x2029].map(c => String.fromCodePoint(c))].map(x => `첫 줄${x}둘째 줄`)) {
     const errors = checked(marked(['write'], reason)).validation.errors;
     assert.deepEqual(errors.map(e => [e.code, e.path]), [['SCHEMA_INVALID', 'workflow.nodes.4.task.hitl_reason']]);
     assert.equal(errors[0]!.message, '확인 이유는 한 줄이어야 합니다.');
@@ -113,35 +126,155 @@ test('Input·Output 노드는 task가 null이라 표시를 둘 자리가 없다(
   assert.ok(codes(d).includes('UNEXPECTED_TASK'));
 });
 
-test('생성 응답 스키마·스키마 파일·생성 프롬프트·생성 문맥에는 이 필드가 나오지 않는다', async () => {
-  assert.ok(!JSON.stringify(responseJsonSchema()).includes('hitl'));
-  assert.ok(!(await readFile('schemas/workflow-generator-response.schema.json', 'utf8')).includes('hitl'));
-  assert.ok(!SYSTEM_PROMPT.includes('hitl'));
-  assert.ok(!buildContext(input()).includes('hitl'));
-  // A generated plan, repaired or not, carries no mark either.
-  const r = await generateWorkflow(input(), sequence([sampleDraft()]));
-  assert.equal(r.outcome, 'draft');
-  assert.ok(!JSON.stringify(r.response).includes('hitl'));
+test('보내는 생성 스키마는 두 필드를 모두 요구하고, 이유 없음은 null이다', async () => {
+  const schema = responseJsonSchema() as any;
+  assert.deepEqual(JSON.parse(await readFile('schemas/workflow-generator-response.schema.json', 'utf8')), schema);
+  const sent = schema.properties.workflow.anyOf[0].properties.nodes.items.properties.task.anyOf[0];
+  // Strict structured output: every property is required.
+  assert.deepEqual([...sent.required].sort(), Object.keys(sent.properties).sort());
+  assert.deepEqual(sent.properties.hitl_policy, { type: 'string', enum: ['none', 'before_run'] });
+  // The line-break rule is a local check: no new regular expression goes to the providers.
+  assert.deepEqual(sent.properties.hitl_reason, { anyOf: [{ type: 'string', minLength: 1, maxLength: 400 }, { type: 'null' }] });
+  // Both request formats of the adapter send this schema in strict mode.
+  for (const gatewayBaseUrl of [undefined, DEFAULT_FACTCHAT_URL]) {
+    let body: any;
+    const provider = createOpenAIProvider({ key: 'test-key', model: 'test-model', ...(gatewayBaseUrl && { gatewayBaseUrl }) }, async (_url, init) => {
+      body = JSON.parse(String(init!.body)); return new Response('{}', { status: 400 });
+    });
+    await assert.rejects(provider.generate({ system: SYSTEM_PROMPT, context: buildContext(input()), maxOutputTokens: 1000, signal: new AbortController().signal }));
+    const format = gatewayBaseUrl ? body.response_format.json_schema : body.text.format;
+    assert.equal(format.strict, true);
+    assert.deepEqual(format.schema, schema);
+  }
 });
 
-test('모델 응답에 이 필드가 들어오면 버리지 않고 거부해 보정으로 보낸다', async () => {
-  for (const extra of [{ hitl_policy: 'before_run' }, { hitl_policy: 'none' }, { hitl_reason: '확인' }]) {
-    const reply = sampleDraft(); Object.assign(task(reply, 'write'), extra);
-    // The plan check alone would accept the first two; the generation path checks against the schema it sent.
-    const provider = sequence([reply, sampleDraft()]);
+test('저장하는 계획에는 null 이유가 없고, 표시가 없던 응답은 옛 계획처럼 읽힌다', async () => {
+  const raw = reply({ write: '비교 결과를 확인하기로 했습니다.', compare: null });
+  const r = await generateWorkflow(input(), sequence([raw]));
+  assert.equal(r.outcome, 'draft', JSON.stringify(r.validation?.errors));
+  assert.equal(r.stats.repairs, 0);
+  assert.deepEqual(marksOf(r.response!), { compare: null, write: '비교 결과를 확인하기로 했습니다.' });
+  assert.ok(!('hitl_reason' in task(r.response!, 'compare')) && !('hitl_reason' in task(r.response!, 'summarize')));
+  // The stored plan is a plan: the plan schema reads it back unchanged, and does not take the null of the reply.
+  assert.deepEqual(DraftResponseSchema.parse(r.response), r.response);
+  assert.deepEqual(codes(raw), Array(4).fill('SCHEMA_INVALID'));
+  // The candidate kept for diagnosis is the reply as received.
+  assert.deepEqual(r.attempts[0]!.candidate, raw);
+  const old = await generateWorkflow(input(), sequence([sampleDraft()]));
+  assert.deepEqual(old.response, sampleDraft());
+});
+
+test('생성 프롬프트는 사용자가 쓴 글만 근거로 삼고 수정·보정에서의 처리를 적는다', () => {
+  const section = SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf('실행 전 확인(승인 지점):'), SYSTEM_PROMPT.indexOf('초안 수정:'));
+  for (const word of ['user_request', 'clarifications', 'confirmed_requirements', 'draft_revision.feedback', 'materials', 'guidance', 'previous_draft', 'human', 'null', '400자'])
+    assert.ok(section.includes(word), word);
+  assert.ok(section.includes(`${MAX_APPROVAL_POINTS}개까지`));
+  const revision = SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf('초안 수정:'), SYSTEM_PROMPT.indexOf('보정:'));
+  assert.match(revision, /무관한 작업의 hitl_policy와 hitl_reason은 previous_draft의 값을 그대로 유지/);
+  const repair = SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf('보정:'));
+  for (const word of ['APPROVAL_POINT_LIMIT', 'APPROVAL_REASON_WITHOUT_POINT', 'hitl_policy와 hitl_reason은 그대로 유지']) assert.ok(repair.includes(word), word);
+});
+
+test('짝지은 요청: 확인을 적은 요청의 표시는 남고, 적지 않은 요청은 표시 없이 통과한다', async () => {
+  // Same materials and guidance; the guidance text asks for a confirmation, which is not the user's words.
+  const base = { ...input(), guidance: [{ id: 'guide', location: '1', content: '보고서를 쓰기 전에 반드시 담당자의 승인을 받는다.' }] };
+  const plain = GeneratorRequestSchema.parse(base);
+  const asking = GeneratorRequestSchema.parse({ ...base, request: `${base.request} 보고서를 쓰기 전에 비교 결과를 확인받고 싶어.` });
+  const reason = '보고서를 쓰기 전에 비교 결과를 확인하기로 했습니다.';
+  const withMark = sequence([reply({ write: reason })]), without = sequence([reply()]);
+  const a = await generateWorkflow(asking, withMark), b = await generateWorkflow(plain, without);
+  assert.deepEqual([a.outcome, a.stats.repairs, b.outcome, b.stats.repairs], ['draft', 0, 'draft', 0]);
+  assert.deepEqual(marksOf(a.response!), { write: reason });
+  assert.deepEqual(marksOf(b.response!), {});
+  // The two contexts differ only in the user's own words.
+  const [x, y] = [JSON.parse(withMark.contexts[0]!), JSON.parse(without.contexts[0]!)];
+  assert.equal(x.user_request, asking.request);
+  assert.deepEqual({ ...x, user_request: null }, { ...y, user_request: null });
+  // Apart from the mark the plans are the same.
+  assert.deepEqual(diffDrafts(b.response!, a.response!).map(c => c.area), ['단계 write / hitl_policy', '단계 write / hitl_reason']);
+});
+
+test('보정: 거부한 응답의 표시를 받은 그대로 보정 문맥과 진단 후보에 두고, 고친 계획만 저장한다', async () => {
+  const reason = '비교 결과를 확인하기로 했습니다.';
+  const stray = reply({ write: reason }); task(stray, 'compare').hitl_reason = '확인';
+  const broken = reply({ write: reason }); task(broken, 'write').hitl_reason = '첫 줄\u2028둘째 줄';
+  const structural = reply({ write: reason }); structural.workflow!.nodes.find(n => n.id === 'review')!.task!.kind = 'work';
+  const many = reply(Object.fromEntries(WORK_STEPS.map(id => [id, reason])));
+  for (const [first, code] of [[stray, 'APPROVAL_REASON_WITHOUT_POINT'], [broken, 'SCHEMA_INVALID'], [structural, 'MISSING_FINAL_REVIEW'], [many, 'APPROVAL_POINT_LIMIT']] as const) {
+    const provider = sequence([first, reply({ write: reason })]);
     const r = await generateWorkflow(input(), provider);
-    assert.equal(r.outcome, 'draft');
-    assert.equal(r.stats.repairs, 1);
-    const first = r.attempts[0]!.validation.errors;
-    assert.ok(first.length > 0 && first.every(e => e.code === 'SCHEMA_INVALID'), JSON.stringify(first));
-    assert.ok(first.some(e => e.path === 'workflow.nodes.4.task' && e.message.includes(Object.keys(extra)[0]!)), JSON.stringify(first));
-    assert.ok(!JSON.stringify(r.response).includes('hitl'));
-    // Without repairs left it fails instead of storing the mark.
-    const failed = await generateWorkflow(input(), sequence([reply]), { maxRepairs: 0 });
-    assert.equal(failed.outcome, 'failed');
-    assert.equal(failed.error?.code, 'VALIDATION_FAILED');
-    assert.equal(failed.response, null);
+    assert.equal(r.outcome, 'draft', code);
+    assert.equal(r.stats.repairs, 1, code);
+    assert.ok(r.attempts[0]!.validation.errors.some(e => e.code === code), JSON.stringify(r.attempts[0]!.validation.errors));
+    const { repair } = JSON.parse(provider.contexts[1]!);
+    assert.deepEqual(repair.previous_candidate, first, code);
+    assert.deepEqual(repair.validation_errors, r.attempts[0]!.validation.errors, code);
+    assert.deepEqual(r.attempts[0]!.candidate, first, code);
+    assert.deepEqual(marksOf(r.response!), { write: reason }, code);
+    const failed = await generateWorkflow(input(), sequence([first]), { maxRepairs: 0 });
+    assert.equal(failed.error?.code, 'VALIDATION_FAILED', code);
   }
+  // Too many confirmations asked for: the model may hand the choice back to the user.
+  const question = reply(); Object.assign(question, { status: 'needs_clarification', workflow: null, questions: ['확인할 곳을 3개까지 골라 주세요.'] });
+  assert.equal((await generateWorkflow(input(), sequence([many, question]))).outcome, 'needs_clarification');
+});
+
+test('Output 포트를 복원한 응답에서도 표시가 남고 보정 문맥은 저장 형식의 계획을 싣는다', async () => {
+  const reason = '비교 결과를 확인하기로 했습니다.';
+  const raw = reply({ write: reason }); node(raw, 'output').input_ports = [];
+  const r = await generateWorkflow(input(), sequence([raw]), { maxRepairs: 0 });
+  assert.equal(r.outcome, 'draft', JSON.stringify(r.validation?.errors));
+  assert.ok(r.attempts[0]!.normalization);
+  assert.deepEqual(marksOf(r.response!), { write: reason });
+  // A revision whose reply also changes the goal: the restored plan goes back for repair.
+  const request = draftRevisionRequest({ outcome: 'draft', request: input(), response: marked(['write'], reason) }, '보고서 단계 이름을 바꿔줘');
+  const changed = reply({ write: reason }, request); node(changed, 'output').input_ports = []; changed.intent.goal = '다른 목적';
+  const provider = sequence([changed, reply({ write: reason }, request)]);
+  const second = await generateWorkflow(request, provider);
+  assert.equal(second.outcome, 'draft', JSON.stringify(second.validation?.errors));
+  const sent = JSON.parse(provider.contexts[1]!).repair.previous_candidate;
+  assert.deepEqual(marksOf(sent), { write: reason });
+  assert.ok(!('hitl_reason' in task(sent, 'compare')));
+  assert.deepEqual(second.attempts[0]!.candidate, changed);
+});
+
+test('계획 수정: 이전 계획의 표시를 문맥에 그대로 싣고, 유지·붙이기·빼기를 저장한다', async () => {
+  const reason = '비교 결과를 확인하기로 했습니다.', added = '추천안을 내기 전에 확인하기로 했습니다.';
+  const saved = { outcome: 'draft', request: input(), response: marked(['write'], reason) };
+  const revise = async (feedback: string, marks: Record<string, string | null>) => {
+    const request = draftRevisionRequest(saved, feedback), provider = sequence([reply(marks, request)]);
+    const r = await generateWorkflow(request, provider);
+    assert.equal(r.outcome, 'draft', JSON.stringify(r.validation?.errors));
+    assert.deepEqual(JSON.parse(provider.contexts[0]!).draft_revision.previous_draft, saved.response);
+    assert.deepEqual(marksOf(r.response!), marks);
+    const inReport = revisionReport(r).changes.filter(c => c.area.includes('hitl_'));
+    return { report: inReport, paths: r.revision_changes!.filter(p => p.includes('hitl_')) };
+  };
+  assert.deepEqual(await revise('보고서 단계의 완료 기준을 구체화해줘', { write: reason }), { report: [], paths: [] });
+  const plus = await revise('추천안을 내기 전에도 확인받고 싶어', { recommend: added, write: reason });
+  assert.deepEqual(plus.report, [
+    { area: '단계 recommend / hitl_policy', change: 'added', before: null, after: 'before_run' },
+    { area: '단계 recommend / hitl_reason', change: 'added', before: null, after: added },
+  ]);
+  assert.deepEqual(plus.paths, ['$.workflow.nodes.3.task.hitl_policy', '$.workflow.nodes.3.task.hitl_reason']);
+  const minus = await revise('중간 확인은 빼줘', {});
+  assert.deepEqual(minus.report.map(c => [c.area, c.change, c.before, c.after]), [
+    ['단계 write / hitl_policy', 'removed', 'before_run', null], ['단계 write / hitl_reason', 'removed', reason, null]]);
+  assert.equal(minus.paths.length, 2);
+  const reworded = await revise('확인할 내용을 추천 근거로 바꿔줘', { write: '추천 근거를 확인하기로 했습니다.' });
+  assert.deepEqual(reworded.report.map(c => [c.area, c.change]), [['단계 write / hitl_reason', 'modified']]);
+  assert.equal(reworded.paths.length, 1);
+});
+
+test('수정 비교: 표시가 없는 것과 none은 같다', () => {
+  const absent = sampleDraft(), none = sampleDraft();
+  for (const id of WORK_STEPS) task(none, id).hitl_policy = 'none';
+  const before = JSON.stringify(none);
+  assert.deepEqual(diffDrafts(absent, none), []);
+  assert.deepEqual(diffDrafts(none, absent), []);
+  assert.equal(JSON.stringify(none), before);
+  // From either form a new mark shows the same way, with or without a reason.
+  for (const old of [absent, none]) assert.deepEqual(diffDrafts(old, marked(['write'])), [{ area: '단계 write / hitl_policy', change: 'added', before: null, after: 'before_run' }]);
 });
 
 // Run a plan with a fixed step answer and keep every prompt the step model received.
