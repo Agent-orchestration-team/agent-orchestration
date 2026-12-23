@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { envConcurrency, executeDraft, DEFAULT_CONCURRENCY, type ExecutionRecord, type StepCall, type StepObserver } from '../src/execution/run.js';
 import { DEMO_REQUEST, sampleDraft } from '../src/generator/demo.js';
 import { desktopTask, desktopDemoProvider } from '../src/task/desktop.js';
-import { AgentError } from '../src/types.js';
+import { ProviderError } from '../src/types.js';
 import { validateDraft } from '../src/generator/validate.js';
 for (const k of ['LANGSMITH_TRACING_V2', 'LANGCHAIN_TRACING_V2', 'LANGSMITH_TRACING', 'LANGCHAIN_TRACING']) process.env[k] = '';
 
@@ -255,7 +255,7 @@ test('자동 수정: 검토 직전 작업이 여럿이면 모두 다시 돌고 A
 
 test('API 재시도: 429·5xx는 한 번 더 시도하고 시도마다 Attempt가 남으며, 출력 계약 위반과 취소는 다시 시도하지 않는다', async () => {
   const deps = { a: [], review: ['a'] };
-  const http = (status: number) => new AgentError(`API HTTP ${status}: 서비스 상태를 확인하세요.`);
+  const http = (status: number) => new ProviderError('http', `API HTTP ${status}: 서비스 상태를 확인하세요.`, { status });
   const run = async (call: StepCall, signal = new AbortController().signal) => {
     const events: Event[] = [];
     const record = await executeDraft(plan(deps), INPUTS, call, signal, { retryDelayMs: 0 }, { onStep: e => events.push(e) });
@@ -416,7 +416,7 @@ test('재시도 대기 취소: 재시도 저장 중에 취소되면 기다리지
   const deps = { a: [], review: ['a'] };
   const ac = new AbortController(), saves: ExecutionRecord[] = [];
   let calls = 0, result: ExecutionRecord | undefined;
-  void executeDraft(plan(deps), INPUTS, async () => { calls++; throw new AgentError('API HTTP 503: 서비스 상태를 확인하세요.'); },
+  void executeDraft(plan(deps), INPUTS, async () => { calls++; throw new ProviderError('http', 'API HTTP 503: 서비스 상태를 확인하세요.', { status: 503 }); },
     ac.signal, { retryDelayMs: 60_000 }, {
       checkpoint: async r => {
         saves.push(r);
