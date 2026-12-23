@@ -7,6 +7,7 @@ import { envConcurrency, executeDraft, DEFAULT_CONCURRENCY, type ExecutionRecord
 import { DEMO_REQUEST, sampleDraft } from '../src/generator/demo.js';
 import { desktopTask, desktopDemoProvider } from '../src/task/desktop.js';
 import { ProviderError } from '../src/types.js';
+import { post } from '../src/providers/http.js';
 import { validateDraft } from '../src/generator/validate.js';
 for (const k of ['LANGSMITH_TRACING_V2', 'LANGCHAIN_TRACING_V2', 'LANGSMITH_TRACING', 'LANGCHAIN_TRACING']) process.env[k] = '';
 
@@ -253,7 +254,7 @@ test('자동 수정: 검토 직전 작업이 여럿이면 모두 다시 돌고 A
   assert.equal(stop.status, 'needs_review');
 });
 
-test('API 재시도: 429·5xx는 한 번 더 시도하고 시도마다 Attempt가 남으며, 출력 계약 위반과 취소는 다시 시도하지 않는다', async () => {
+test('API 재시도: 429·5xx는 두 번까지 다시 시도하고 시도마다 Attempt가 남으며, 출력 계약 위반과 취소는 다시 시도하지 않는다', async () => {
   const deps = { a: [], review: ['a'] };
   const http = (status: number) => new ProviderError('http', `API HTTP ${status}: 서비스 상태를 확인하세요.`, { status });
   const run = async (call: StepCall, signal = new AbortController().signal) => {
@@ -271,9 +272,10 @@ test('API 재시도: 429·5xx는 한 번 더 시도하고 시도마다 Attempt�
 
   calls = 0;
   const limited = await run(async raw => { const p = JSON.parse(raw); if (p.node.id === 'a') { calls++; throw http(429); } return ok(p); });
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
   assert.equal(limited.record.error, 'API_HTTP_429');
-  assert.deepEqual(limited.a.attempts.map(x => `${x.cause}:${x.status}`), ['initial:failed', 'retry:failed']);
+  assert.deepEqual(limited.a.attempts.map(x => `${x.sequence}:${x.cause}:${x.status}:${x.error?.code}`),
+    ['1:initial:failed:API_HTTP_429', '2:retry:failed:API_HTTP_429', '3:retry:failed:API_HTTP_429']);
   assert.deepEqual(limited.events, ['a:Running', 'a:Failed', 'review:Skipped']);
 
   for (const [name, call] of [
@@ -306,6 +308,63 @@ test('API 재시도: 429·5xx는 한 번 더 시도하고 시도마다 Attempt�
   assert.equal(calls, 1);
   assert.equal(stopped.status, 'cancelled');
   assert.deepEqual(stopped.node_runs![0]!.attempts.map(x => `${x.cause}:${x.status}`), ['initial:failed', 'retry:cancelled']);
+});
+
+// Mocked setTimeout: the waits are checked to the millisecond without waiting. flush uses setImmediate, which stays real.
+test('재시도 대기: 서버 대기 시간이 있으면 그 값, 없으면 지수 백오프로 기다리고, 상한을 넘는 요구는 다시 시도하지 않는다', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const deps = { a: [], review: ['a'] };
+  // One failure per listed Retry-After value, then success. `waits` are the expected waits before each further call.
+  const check = async (name: string, failures: (string | null)[], waits: number[], end: string, options: { retryDelayMs?: number } = {}) => {
+    let calls = 0, result: ExecutionRecord | undefined;
+    // The real HTTP layer with a fixed response, so the header reaches the engine the way it does in a run.
+    const call: StepCall = async (raw, signal) => {
+      const p = JSON.parse(raw);
+      if (p.node.id !== 'a') return ok(p);
+      const header = failures[calls++];
+      if (header === undefined) return ok(p);
+      await post('https://example.test', {}, {}, async () => new Response('', { status: calls % 2 ? 429 : 503, ...(header === null ? {} : { headers: { 'retry-after': header } }) }), signal);
+      throw new Error('unreachable');
+    };
+    void executeDraft(plan(deps), INPUTS, call, new AbortController().signal, options).then(r => { result = r; });
+    await flush(30);
+    for (const [i, ms] of waits.entries()) {
+      // A zero wait continues without a timer, so there is no moment to observe.
+      if (ms > 0) {
+        assert.equal(calls, i + 1, `${name}: call ${i + 1} made`);
+        t.mock.timers.tick(ms - 1); await flush(30);
+        assert.equal(calls, i + 1, `${name}: no call before ${ms}ms`);
+        t.mock.timers.tick(1); await flush(30);
+      }
+    }
+    assert.ok(result, `${name}: finished`);
+    assert.equal(calls, waits.length + 1, `${name}: calls`);
+    assert.equal(result.error ?? result.status, end, name);
+    assert.deepEqual(result.node_runs![0]!.attempts.map(x => x.cause), ['initial', ...waits.map(() => 'retry')], name);
+  };
+  await check('기본 지수 백오프', [null, null], [1000, 2000], 'completed');
+  await check('설정한 기준값', [null, null, null], [300, 600], 'API_HTTP_429', { retryDelayMs: 300 });
+  await check('백오프 상한', [null, null], [60_000, 60_000], 'completed', { retryDelayMs: 60_000 });
+  await check('서버 값 우선', ['7', '3'], [7000, 3000], 'completed');
+  await check('섞인 경우', ['5', null], [5000, 2000], 'completed');
+  await check('0초', ['0'], [0], 'completed');
+  await check('읽을 수 없는 값', ['soon'], [1000], 'completed');
+  await check('상한과 같음', ['60'], [60_000], 'completed');
+  await check('상한 초과', ['61'], [], 'API_HTTP_429');
+  await check('재시도 뒤 상한 초과', [null, '3600'], [1000], 'API_HTTP_503');
+});
+
+test('재시도 대기 취소: 서버 대기 시간을 기다리는 중에도 취소하면 바로 끝난다', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const ac = new AbortController();
+  let calls = 0;
+  const done = executeDraft(plan({ a: [], review: ['a'] }), INPUTS, async () => { calls++; throw new ProviderError('http', 'API HTTP 429', { status: 429, retryAfterMs: 30_000 }); }, ac.signal);
+  await flush(30);
+  ac.abort();
+  const record = await done;
+  assert.equal(calls, 1);
+  assert.equal(record.status, 'cancelled');
+  assert.deepEqual(record.node_runs![0]!.attempts.map(x => `${x.cause}:${x.status}`), ['initial:failed', 'retry:cancelled']);
 });
 
 test('취소: 진행 중인 단계는 모두 Cancelled, 시작 안 한 단계는 Skipped(cancelled), 취소 뒤 새 시작 없음', async () => {

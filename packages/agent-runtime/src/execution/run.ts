@@ -67,8 +67,19 @@ export function envConcurrency(env: NodeJS.ProcessEnv = process.env): number {
   const parsed = raw && /^\d+$/.test(raw) ? ConcurrencyOption.safeParse(Number(raw)) : null;
   return parsed?.success ? parsed.data : DEFAULT_CONCURRENCY;
 }
-/** Retryable API failures (KAN-32): rate limit and server errors, retried once. Output contract failures are not. */
-const RETRIES = 1;
+/** Retryable API failures (KAN-32, KAN-54): rate limit and server errors, retried up to twice after the first attempt. Output contract failures are not. */
+const RETRIES = 2;
+/** The longest wait before a retry; also the upper bound of the retryDelayMs option. */
+const MAX_RETRY_WAIT_MS = 60_000;
+/**
+ * The wait before the next attempt (KAN-54): the server's Retry-After, or else exponential backoff (1x, 2x the base delay).
+ * Null means do not retry: the server asked for longer than the limit. Calling earlier would ignore the server, and waiting
+ * would hold a run slot until the whole-run time limit and hide the API error behind RUN_TIMEOUT.
+ */
+function retryWait(serverMs: number | null, baseMs: number, retry: number): number | null {
+  if (serverMs !== null) return serverMs <= MAX_RETRY_WAIT_MS ? serverMs : null;
+  return Math.min(MAX_RETRY_WAIT_MS, baseMs * 2 ** retry);
+}
 /** exclude (KAN-49): work steps left out of the run (they do not run); see partial.ts for what can still run. */
 /** approved (KAN-64): approval points (`hitl_policy: before_run`) that run without asking; any other one waits. */
 /** rejected (KAN-72): approval points the person rejected; left out like exclude. When the final review cannot run because of
@@ -114,7 +125,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
   try {
     const { maxRevisions } = RevisionOptions.parse({ ...(options.maxRevisions !== undefined ? { maxRevisions: options.maxRevisions } : {}) });
     const concurrency = options.concurrency === undefined ? envConcurrency() : ConcurrencyOption.parse(options.concurrency);
-    const retryDelay = z.number().int().min(0).max(60_000).parse(options.retryDelayMs ?? 1000);
+    const retryDelay = z.number().int().min(0).max(MAX_RETRY_WAIT_MS).parse(options.retryDelayMs ?? 1000);
     const envelope = z.object({ outcome: z.literal('draft'), request: GeneratorRequestSchema, response: z.unknown() }).parse(saved);
     const checked = check(envelope.response, envelope.request);
     if (!checked.validation.passed || !checked.response?.workflow) throw new Error('INVALID_WORKFLOW');
@@ -351,11 +362,13 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
             },
           }, call);
           if (result.ok || !result.retryable || retry >= RETRIES || signal.aborted) break;
-          // Retryable API failure: this attempt failed, a new one starts after a short wait.
+          const wait = retryWait(result.retryAfterMs, retryDelay, retry);
+          if (wait === null) break;
+          // Retryable API failure: this attempt failed, a new one starts after the wait.
           closeAttempt(n.id, 'failed', { code: result.code, phase: result.phase });
           begin('retry');
           await persist();
-          await delay(retryDelay, signal);
+          await delay(wait, signal);
           // Cancelled while saving or waiting: no further call.
           if (signal.aborted) break;
         }
