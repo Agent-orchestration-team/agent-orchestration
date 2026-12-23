@@ -247,7 +247,7 @@ develop f3c94c1의 코드를 그대로 불러, 고정 응답으로만 돌렸습�
 
 | 필드 | 뜻 |
 | --- | --- |
-| `task.hitl_policy` | `"none"` \| `"before_run"`. 선택 필드이고 스키마 기본값은 두지 않습니다. 읽을 때는 `hitlPolicy()`로 읽고, 필드가 없으면 `"none"`입니다(옛 기록 포함). 생성 응답 스키마(`responseJsonSchema()`)와 생성 경로의 검사에는 A2 전까지 넣지 않습니다(4.6). A2에서 넣으면 KAN-48의 `partial_input`처럼 생성 응답에 반드시 들어가게 합니다(`schema.ts:68-74`). 이름은 기획의 `hitl_policy`를 따랐고, 나중에 `"risk_based"` 등을 더할 수 있게 문자열로 둡니다 |
+| `task.hitl_policy` | `"none"` \| `"before_run"`. 선택 필드이고 스키마 기본값은 두지 않습니다. 읽을 때는 `hitlPolicy()`로 읽고, 필드가 없으면 `"none"`입니다(옛 기록 포함). 생성 응답 스키마(`responseJsonSchema()`)와 생성 경로의 검사는 A2(KAN-75)에서 이 필드를 받습니다(4.6). KAN-48의 `partial_input`처럼 보내는 응답 스키마의 필수 필드입니다. `hitl_reason`도 보내는 스키마에서는 필수이고, 엄격 모드는 모든 필드를 요구하므로 이유가 없으면 `null`입니다. 저장하는 계획에는 `null`을 두지 않고 필드를 뺍니다. 이름은 기획의 `hitl_policy`를 따랐고, 나중에 `"risk_based"` 등을 더할 수 있게 문자열로 둡니다 |
 | `task.hitl_reason` | 선택, 문자열 1~400자(앞뒤 공백은 잘라 냄). 왜 확인하는지 적는 한 줄이고, 안에 줄바꿈이 있으면 스키마 오류입니다. `hitl_policy: "before_run"`인 단계에만 둡니다. 화면이 승인 대기를 보일 때 씁니다 |
 
 - 계획 검사 규칙은 세 가지입니다(KAN-63 PR #122의 구현과 같음).
@@ -328,7 +328,7 @@ develop f3c94c1의 코드를 그대로 불러, 고정 응답으로만 돌렸습�
 
 ### 4.6 승인 지점이 실제로 켜지는 조건
 
-- **정한 방식: A1은 계획 스키마(`DraftResponseSchema`)와 계획 검사만 `hitl_policy`를 받게 합니다. 생성 경로는 표시를 뺀 스키마(`GeneratedDraftSchema`)를 쓰며, 이 스키마를 응답 스키마로 보내고 모델 응답도 이 스키마로 검사합니다. 생성 경로에 표시를 여는 것은 A2 하나입니다.**
+- **정한 방식: A1은 계획 스키마(`DraftResponseSchema`)와 계획 검사만 `hitl_policy`를 받게 합니다. 생성 경로는 표시를 뺀 스키마(`GeneratedDraftSchema`)를 쓰며, 이 스키마를 응답 스키마로 보내고 모델 응답도 이 스키마로 검사합니다. 생성 경로에 표시를 여는 것은 A2 하나입니다.** → A2(KAN-75)에서 열었습니다. 이제 `GeneratedDraftSchema`는 두 필드를 받고, 아래의 생성 경로 거부는 A2 전까지의 동작입니다.
   - 생성 경로: 모델 응답에 `hitl_policy`·`hitl_reason`이 있으면 다른 모르는 필드처럼 `SCHEMA_INVALID`로 거부하고 보정(repair)으로 보냅니다. 그래서 실행 가능한 계획으로 저장되지 않습니다.
   - 계획 스키마로 읽는 것: 저장된 계획, 옛 기록, 테스트용 계획입니다.
   - KAN-63 PR #122가 이렇게 구현했습니다(`generator/schema.ts`의 `GeneratedDraftSchema`, `generator/normalize.ts`의 `validateDraft(…, GeneratedDraftSchema)`). 이 문서를 쓴 시점에 #122는 `develop`에 합쳐지지 않았습니다.

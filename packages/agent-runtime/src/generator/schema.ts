@@ -11,7 +11,7 @@ const rationale = z.object({
   kind: z.enum(['reference_applied', 'reference_adapted', 'model_proposal']),
   reference_id: text.nullable(), location: text.nullable(), reason: text,
 }).strict();
-const generatedTask = z.object({
+const baseTask = z.object({
   kind: z.enum(['work', 'final_review']), purpose: text, instructions: text,
   completion_criteria: strings.min(1), rationale,
   prerequisites: z.array(z.object({
@@ -25,14 +25,19 @@ const generatedTask = z.object({
   // Legacy records omit it and read as false. Only a mark: execution does not use it yet (KAN-49).
   partial_input: z.boolean().default(false),
 }).strict();
-// KAN-63 (approval design 4.1, 4.6): the step asks the user before it runs. Plans and plan checks accept the mark, but the
-// generation response schema below does not: a value open there could be produced by the model before the readers
-// and the runtime support it (A2 adds it). No default, so plans that omit it parse unchanged; read it with hitlPolicy().
-const task = generatedTask.extend({
-  hitl_policy: z.enum(['none', 'before_run']).optional(),
-  // One line (approval design 4.1): surrounding whitespace is trimmed, a line break inside is a schema error.
-  hitl_reason: z.string().trim().min(1).max(400).regex(/^[^\r\n]*$/, '확인 이유는 한 줄이어야 합니다.').optional(),
-}).strict();
+// KAN-63, KAN-75 (approval design 4.1): the step asks the user before it runs, with one line on what the user checks.
+// Surrounding whitespace is trimmed; a line break inside (UAX #14 mandatory breaks) is a schema error. A refinement, not a
+// pattern: it is checked here only and adds no regular expression to the schema sent to the providers.
+const hitlReason = z.string().trim().min(1).max(400)
+  .refine(s => !/[\n\v\f\r\u0085\u2028\u2029]/.test(s), '확인 이유는 한 줄이어야 합니다.');
+const policy = z.enum(['none', 'before_run']);
+// The plan: no default, so plans that omit the mark parse unchanged; read it with hitlPolicy().
+const task = baseTask.extend({ hitl_policy: policy.optional(), hitl_reason: hitlReason.optional() }).strict();
+// The model reply: strict structured output requires every property, so "no reason" is null there and both fields are
+// required in the sent schema (responseJsonSchema). A recorded reply that omits them reads like an older plan.
+const wireTask = baseTask.extend({ hitl_policy: policy.optional(), hitl_reason: hitlReason.nullable().optional() }).strict();
+// A plan has no null reason: a null in the reply becomes an absent field.
+const generatedTask = wireTask.transform(({ hitl_reason, ...rest }) => typeof hitl_reason === 'string' ? { ...rest, hitl_reason } : rest);
 const draft = <T extends z.ZodType>(task: T) => z.object({
   schema_version: z.literal('0.1'), status: z.enum(['needs_clarification', 'draft']),
   intent: z.object({ goal: z.string().max(4000), requirements: strings, assumptions: strings, deliverable: z.string().max(4000) }).strict(),
@@ -47,12 +52,22 @@ const draft = <T extends z.ZodType>(task: T) => z.object({
   }).strict().nullable(),
 }).strict();
 export const DraftResponseSchema = draft(task);
-/** What the model may return: the plan without the approval mark. Sent as the response schema and checked on generation. */
+/** Reads a model reply as a plan (KAN-75). The matching schema sent to the model is responseJsonSchema(). */
 export const GeneratedDraftSchema = draft(generatedTask);
+const wireDraft = draft(wireTask);
 export type DraftResponse = z.infer<typeof DraftResponseSchema>;
 export type WorkflowNode = NonNullable<DraftResponse['workflow']>['nodes'][number];
-/** A task without the mark (older plans and runs, and every generated plan) does not ask. */
+/** A task without the mark (older plans and runs) does not ask. */
 export const hitlPolicy = (task: { hitl_policy?: 'none' | 'before_run' | undefined } | null | undefined): 'none' | 'before_run' => task?.hitl_policy ?? 'none';
+/** For comparing two plans: "none" and a missing mark mean the same, so "none" is left out. */
+export function withoutNoneMarks(d: DraftResponse): DraftResponse {
+  if (!d.workflow) return d;
+  return { ...d, workflow: { ...d.workflow, nodes: d.workflow.nodes.map(n => {
+    if (n.task?.hitl_policy !== 'none') return n;
+    const { hitl_policy: _none, ...task } = n.task;
+    return { ...n, task };
+  }) } };
+}
 export const GeneratorRequestSchema = z.object({
   request: z.string().trim().min(1).max(20000),
   execution_input_mode: z.enum(['manual', 'request']).optional(),
@@ -76,14 +91,18 @@ export const GeneratorRequestSchema = z.object({
 });
 export type GeneratorRequest = z.infer<typeof GeneratorRequestSchema>;
 export function responseJsonSchema(): Record<string, unknown> {
-  const schema = z.toJSONSchema(GeneratedDraftSchema) as Record<string, unknown>;
+  const schema = z.toJSONSchema(wireDraft) as Record<string, unknown>;
   delete schema.$schema;
-  // Legacy records may omit prerequisites and partial_input; wire responses must explicitly include them.
-  function stripDefaults(value: unknown): void {
+  // Legacy records may omit prerequisites, partial_input and the approval mark; wire responses must explicitly include them.
+  function requireAll(value: unknown): void {
     if (!value || typeof value !== 'object') return;
-    if (!Array.isArray(value)) delete (value as Record<string, unknown>).default;
-    for (const child of Object.values(value)) stripDefaults(child);
+    if (!Array.isArray(value)) {
+      const o = value as Record<string, unknown>;
+      delete o.default;
+      if (o.type === 'object' && o.properties) o.required = Object.keys(o.properties);
+    }
+    for (const child of Object.values(value)) requireAll(child);
   }
-  stripDefaults(schema);
+  requireAll(schema);
   return schema;
 }

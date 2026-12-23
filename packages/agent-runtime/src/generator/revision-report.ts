@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {DraftResponseSchema,GeneratorRequestSchema,type DraftResponse} from './schema.js';
+import {DraftResponseSchema,GeneratorRequestSchema,withoutNoneMarks,type DraftResponse} from './schema.js';
 import {validateDraft} from './validate.js';
 export class RevisionReportError extends Error {}
 export interface DraftChange { area:string; change:'added'|'removed'|'modified'; before:unknown; after:unknown }
@@ -13,7 +13,7 @@ export function diffDrafts(before:DraftResponse,after:DraftResponse):DraftChange
  const change=(area:string,a:unknown,b:unknown)=>{if(canonical(a)!==canonical(b))result.push({area,change:a===undefined?'added':b===undefined?'removed':'modified',before:a??null,after:b??null});};
  for(const key of ['goal','deliverable','requirements','assumptions'] as const)change(`요청 해석 / ${key}`,before.intent[key],after.intent[key]);
  change('응답 상태',before.status,after.status);change('추가 질문',before.questions,after.questions);
- const left=before.workflow,right=after.workflow;
+ const left=withoutNoneMarks(before).workflow,right=withoutNoneMarks(after).workflow;
  change('워크플로우 이름',left?.name,right?.name);
  const a=new Map(left?.nodes.map(n=>[n.id,n])??[]),b=new Map(right?.nodes.map(n=>[n.id,n])??[]);
  for(const id of new Set([...a.keys(),...b.keys()])){
@@ -21,7 +21,8 @@ export function diffDrafts(before:DraftResponse,after:DraftResponse):DraftChange
   if(!old||!next){change(`단계 ${id}`,old,next);continue;}
   for(const key of ['name','type'] as const)change(`단계 ${id} / ${key}`,old[key],next[key]);
   if(!old.task||!next.task)change(`단계 ${id} / task`,old.task,next.task);
-  else for(const key of Object.keys(old.task) as (keyof typeof old.task)[])change(`단계 ${id} / ${key}`,old.task[key],next.task[key]);
+  // The approval mark is optional in a plan, so a mark only the new task has is not among the old keys.
+  else for(const key of new Set([...Object.keys(old.task),'hitl_policy','hitl_reason']) as Set<keyof typeof old.task>)change(`단계 ${id} / ${key}`,old.task[key],next.task[key]);
   for(const dir of ['input_ports','output_ports'] as const){
    const x=new Map(old[dir].map(p=>[p.name,p])),y=new Map(next[dir].map(p=>[p.name,p]));
    for(const name of new Set([...x.keys(),...y.keys()]))change(`단계 ${id} / ${dir} / ${name}`,x.get(name),y.get(name));

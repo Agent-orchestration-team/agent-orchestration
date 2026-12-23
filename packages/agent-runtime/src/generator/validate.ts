@@ -2,12 +2,12 @@ import { DraftResponseSchema, GeneratedDraftSchema, hitlPolicy, type DraftRespon
 export interface Issue { code: string; node_id: string | null; path: string; message: string }
 export interface Validation { passed: boolean; scope: 'structural_and_explicit_policies'; errors: Issue[]; warnings: Issue[] }
 export const MAX_APPROVAL_POINTS = 3;
-/** `schema` is the plan schema; generation passes GeneratedDraftSchema so a model reply carrying the approval mark is rejected. */
+/** `schema` is the plan schema; generation passes GeneratedDraftSchema, which also reads the null hitl_reason of a model reply. */
 export function validateDraft(value: unknown, request: GeneratorRequest, schema: typeof DraftResponseSchema | typeof GeneratedDraftSchema = DraftResponseSchema): { response: DraftResponse | null; validation: Validation } {
   const errors: Issue[] = [], warnings: Issue[] = [];
   const issue = (code: string, message: string, node_id: string | null = null, path = '') => errors.push({ code, message, node_id, path });
   const warn = (code: string, message: string, node_id: string | null = null) => warnings.push({ code, message, node_id, path: '' });
-  // A generated draft is a plan without the optional mark, so it reads as DraftResponse.
+  // Both schemas produce a plan.
   const result = (schema as typeof DraftResponseSchema).safeParse(value);
   const done = (response: DraftResponse | null) => ({ response, validation: { passed: errors.length === 0, scope: 'structural_and_explicit_policies' as const, errors, warnings } });
   if (!result.success) {

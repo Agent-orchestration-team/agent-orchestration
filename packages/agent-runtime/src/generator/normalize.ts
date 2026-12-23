@@ -7,8 +7,9 @@ export interface OutputPortRepair {
   original_errors: Issue[];
 }
 
-// A model reply is checked against the schema it was sent (no approval mark, KAN-63): a reply carrying
-// task.hitl_policy or task.hitl_reason fails as SCHEMA_INVALID like any other unknown field, and goes to repair.
+// A model reply is read with the generation schema (KAN-75): a null task.hitl_reason becomes an absent field, so the
+// returned plan has the stored form. attempts[].candidate keeps the raw reply. A repair sends that raw reply back too, except
+// when the Output port was restored below: then it sends the restored plan, in the stored form (generate.ts).
 // Only an explicit final-review edge can supply a missing terminal port declaration.
 // Never create an edge, choose between sources, or change an existing port.
 export function validateGeneratedCandidate(value: unknown, request: GeneratorRequest):
