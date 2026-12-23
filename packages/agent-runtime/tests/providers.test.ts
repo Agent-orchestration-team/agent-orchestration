@@ -7,6 +7,7 @@ import { isRetryable } from '../src/execution/step.js';
 import { stepResponseSchema } from '../src/execution/schema.js';
 import { responseJsonSchema } from '../src/generator/schema.js';
 import { anthropic, anthropicSchema } from '../src/providers/anthropic.js';
+import { geminiSchema } from '../src/providers/gemini.js';
 import { openai } from '../src/providers/openai.js';
 import { createToolSession } from '../src/providers/tool-session.js';
 import { assertWorkflowConfig } from '../src/workflow/executors.js';
@@ -238,4 +239,67 @@ test('claude 직접 연결: 도구 단계는 호출·저장 전에 막는다 (�
  const workflow=(tools:boolean)=>WorkflowSchema.parse({schemaVersion:1,id:'w',name:'w',steps:[{id:'a',agent:'writer',provider:'claude',...(tools?{tools:{maxModelCalls:2,maxToolCalls:1}}:{})}]});
  assert.throws(()=>assertWorkflowConfig(workflow(true),claudeEnv),{code:'config'});
  assert.doesNotThrow(()=>assertWorkflowConfig(workflow(false),claudeEnv));
+});
+
+// --- KAN-18: Gemini direct structured output and stop reasons. Shapes follow the official v1beta description:
+// https://generativelanguage.googleapis.com/$discovery/rest?version=v1beta (ResponseFormatConfig, TextResponseFormat, Candidate, PromptFeedback)
+const geminiText=(...texts:string[])=>({candidates:[{finishReason:'STOP',content:{parts:texts.map(text=>({text}))}}]});
+const stepSchema=stepResponseSchema([{name:'report',required:true},{name:'note',required:false}],true);
+test('gemini 직접 연결: 단계 스키마를 responseFormat으로 보내고 강제되지 않는 제한은 설명으로 옮긴다',async()=>{
+ const before=structuredClone(stepSchema),raw=JSON.stringify({outputs:{report:'결과',note:''},verdict:'pass',issues:[]}),cut=raw.indexOf('결과')+1;
+ let body:any;
+ const send=(payload:unknown):Transport=>async(_u,init)=>{body=JSON.parse(String(init?.body));return Response.json(payload);};
+ // The answer is one JSON value even when a part boundary falls inside a string.
+ assert.equal((await runModel('gemini','작업',env,send(geminiText(raw.slice(0,cut),raw.slice(cut))),{responseSchema:stepSchema})).text,raw);
+ assert.deepEqual(body.generationConfig,{maxOutputTokens:8192,responseFormat:{text:{mimeType:'APPLICATION_JSON',schema:{
+  type:'object',additionalProperties:false,required:['outputs','verdict','issues'],properties:{
+   outputs:{type:'object',additionalProperties:false,required:['report','note'],properties:{
+    report:{type:'string',description:'{minLength: 1, maxLength: 20000}'},note:{type:'string',description:'{maxLength: 20000}'}}},
+   verdict:{type:'string',enum:['pass','needs_revision']},
+   issues:{type:'array',maxItems:30,items:{type:'string',description:'{minLength: 1}'}}}}}}});
+ assert.deepEqual(stepSchema,before,'호출한 쪽의 스키마를 바꾸지 않는다');
+ // A plain request keeps its earlier body and part separator.
+ assert.equal((await runModel('gemini','작업',env,send(geminiText('가','나')))).text,'가\n나');
+ assert.deepEqual(body.generationConfig,{maxOutputTokens:8192});
+});
+test('gemini 직접 연결: 옮길 수 없는 스키마는 호출 전에 STRUCTURED_OUTPUT_UNSUPPORTED',async()=>{
+ const nested=(child:unknown)=>({type:'object',properties:{a:child}});
+ for(const schema of [{},{type:'date'},{type:[]},nested({$ref:'#/$defs/a'}),nested({type:'string',const:'x'}),nested({type:'string',nullable:true}),
+  nested({allOf:[{type:'string'}]}),nested({type:'string',oneOf:[{type:'string'}]}),nested({type:'string',anyOf:[{type:'null'}]}),nested({anyOf:[]}),
+  {type:'array',items:[{type:'string'}]},{type:'string',enum:[null]},{type:'object',properties:[]},{type:'object',additionalProperties:{not:{}}}]){
+  assert.throws(()=>geminiSchema(schema),{code:'unsupported_output'},JSON.stringify(schema));
+  assert.equal(await failureCode(runModel('gemini','작업',env,never,{responseSchema:schema})),'STRUCTURED_OUTPUT_UNSUPPORTED');
+ }
+ assert.deepEqual(geminiSchema({$schema:'x',type:'object',description:'설명',properties:{when:{type:'string',format:'date'},code:{type:'string',format:'custom'},
+  maxLength:{anyOf:[{type:'integer',minimum:1},{type:'null'}]}},additionalProperties:{type:['string','null']}}),
+  {type:'object',description:'설명',properties:{when:{type:'string',format:'date'},code:{type:'string',description:'{format: "custom"}'},
+   maxLength:{anyOf:[{type:'integer',minimum:1},{type:'null'}]}},additionalProperties:{type:['string','null']}});
+});
+test('gemini 직접 연결: 차단과 출력 한도 초과를 일반·구조화·도구 호출이 같게 분류하고 차단 종류를 남긴다',async()=>{
+ const stopped=(finishReason:string)=>({candidates:[{finishReason,content:{parts:[{text:'잘린 답'},{functionCall:{name:'text_stats',args:{text:'x'}}}]}}],
+  usageMetadata:{promptTokenCount:3,totalTokenCount:7}});
+ const cases:[unknown,string,string|null][]=[
+  ...['SAFETY','RECITATION','BLOCKLIST','PROHIBITED_CONTENT','SPII','IMAGE_SAFETY','ESCALATION'].map((r):[unknown,string,string]=>[stopped(r),'MODEL_REFUSAL',r]),
+  [{promptFeedback:{blockReason:'SAFETY'}},'MODEL_REFUSAL','PROMPT_SAFETY'],
+  [{promptFeedback:{blockReason:'SECRET raw'}},'MODEL_REFUSAL','PROMPT_UNKNOWN'],
+  ...['MAX_TOKENS','OTHER','MALFORMED_RESPONSE','SECRET raw'].map((r):[unknown,string,null]=>[stopped(r),'MODEL_INCOMPLETE',null]),
+  [{promptFeedback:{blockReason:'BLOCK_REASON_UNSPECIFIED'}},'MODEL_INCOMPLETE',null],[{},'MODEL_INCOMPLETE',null],
+ ];
+ for(const [payload,screen,kind] of cases){
+  const transport:Transport=async()=>Response.json(payload);
+  for(const pending of [runModel('gemini','hi',env,transport),runModel('gemini','hi',env,transport,{responseSchema:stepSchema}),createToolSession('gemini','hi','지시',env,transport).next([])]){
+   const error=await providerError(pending),failure=modelFailure(error);
+   assert.equal(failure.code,screen,JSON.stringify(payload));assert.equal(error.blockKind,kind);
+   if(kind)assert.ok(failure.message.endsWith(`(차단: ${kind})`));else assert.doesNotMatch(failure.message,/차단/);
+   assert.doesNotMatch(error.message+failure.message,/SECRET/);
+   if(payload&&typeof payload==='object'&&'usageMetadata' in payload)assert.equal(error.usage?.total_tokens,7);
+  }
+ }
+});
+test('gemini 직접 연결 구조화 호출: 빈 답변·깨진 응답·HTTP 401·429·크기 초과',async()=>{
+ const code=(response:Response)=>failureCode(runModel('gemini','hi',env,async()=>response,{responseSchema:stepSchema}));
+ assert.equal(await code(Response.json(geminiText(''))),'MODEL_EMPTY_OUTPUT');
+ assert.equal(await code(new Response('not json')),'MODEL_CONNECTION_ERROR');
+ for(const status of [401,429])assert.equal(await code(new Response('SECRET RAW ERROR',{status})),`API_HTTP_${status}`);
+ assert.equal(await code(new Response('{}',{headers:{'content-length':String(MAX_RESPONSE_BYTES+1)}})),'MODEL_RESPONSE_TOO_LARGE');
 });
