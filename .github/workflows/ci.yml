@@ -51,6 +51,23 @@ jobs:
       - run: npm --prefix packages/agent-runtime run check
       - run: npm --prefix packages/agent-runtime test
 
+  # 위 runtime과 같은 검사를 Windows에서 돌린다. 경로 형식처럼 Windows에서만 깨지는 문제를 PR에서 거른다(#129).
+  # matrix로 묶으면 필수 검사 이름 `Runtime (타입·테스트)`가 바뀌므로 작업을 따로 둔다. 단계를 고칠 때는 두 작업을 함께 고친다.
+  runtime-windows:
+    name: Runtime Windows (타입·테스트)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: packages/agent-runtime/package-lock.json
+      - run: npm --prefix packages/agent-runtime ci --ignore-scripts
+      - run: npm --prefix packages/agent-runtime run check
+      - run: npm --prefix packages/agent-runtime test
+
   rust:
     name: Rust (단위·IPC)
     runs-on: ubuntu-latest
