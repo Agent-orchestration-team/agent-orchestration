@@ -164,15 +164,103 @@ test('저장하는 계획에는 null 이유가 없고, 표시가 없던 응답�
   assert.deepEqual(old.response, sampleDraft());
 });
 
-test('생성 프롬프트는 사용자가 쓴 글만 근거로 삼고 수정·보정에서의 처리를 적는다', () => {
-  const section = SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf('실행 전 확인(승인 지점):'), SYSTEM_PROMPT.indexOf('초안 수정:'));
-  for (const word of ['user_request', 'clarifications', 'confirmed_requirements', 'draft_revision.feedback', 'materials', 'guidance', 'previous_draft', 'human', 'null', '400자'])
-    assert.ok(section.includes(word), word);
-  assert.ok(section.includes(`${MAX_APPROVAL_POINTS}개까지`));
-  const revision = SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf('초안 수정:'), SYSTEM_PROMPT.indexOf('보정:'));
-  assert.match(revision, /무관한 작업의 hitl_policy와 hitl_reason은 previous_draft의 값을 그대로 유지/);
-  const repair = SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf('보정:'));
-  for (const word of ['APPROVAL_POINT_LIMIT', 'APPROVAL_REASON_WITHOUT_POINT', 'hitl_policy와 hitl_reason은 그대로 유지']) assert.ok(repair.includes(word), word);
+const section = (from: string, to: string) => SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf(`\n${from}\n`), SYSTEM_PROMPT.indexOf(`\n${to}\n`));
+const lineOf = (text: string, start: string) => text.split('\n').find(l => l.trim().startsWith(start)) ?? assert.fail(start);
+
+test('생성 프롬프트는 승인 근거를 새 계획과 수정으로 나누고 수정·보정에서의 처리를 적는다', () => {
+  const rule = section('실행 전 확인(승인 지점):', '초안 수정:');
+  const fresh = lineOf(rule, '- draft_revision이 null이면'), revising = lineOf(rule, '- draft_revision이 있으면');
+  assert.match(fresh, /승인 근거는 user_request, clarifications의 answer, confirmed_requirements다/);
+  // A revision's confirmed_requirements also hold what the previous model wrote.
+  assert.match(revising, /승인 근거는 feedback과, 그 feedback 때문에 물어본 질문의 answer뿐이다/);
+  assert.match(revising, /user_request, 그 전에 받은 answer, confirmed_requirements는 승인 근거가 아니다/);
+  for (const word of ['materials', 'guidance', 'previous_draft', 'previous_candidate', 'human']) assert.ok(lineOf(rule, '- materials와').includes(word), word);
+  assert.ok(rule.includes(`${MAX_APPROVAL_POINTS}개까지`));
+  const revision = section('초안 수정:', '보정:');
+  assert.match(revision, /previous_draft의 값을 그대로 유지한다/);
+  assert.match(revision, /confirmed_requirements에 확인하겠다는 문장이 있어도 그것을 이유로 표시를 다시 붙이거나 빼지 않는다/);
+  const repair = SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf('\n보정:\n'));
+  assert.match(lineOf(repair, '- APPROVAL_POINT_LIMIT'), /previous_draft에서 유지할 표시도 아닌/);
+  assert.match(lineOf(repair, '- hitl_reason이 잘못된 작업'), /APPROVAL_REASON_WITHOUT_POINT.*SCHEMA_INVALID/);
+  assert.match(lineOf(repair, '- before_run이면'), /hitl_policy는 유지하고 .*한 줄/);
+  assert.match(lineOf(repair, '- none이거나 없으면'), /hitl_reason은 null/);
+});
+
+test('계획 수정: 이전 모델만 쓴 확인 문장은 확정 조건에 섞이지만 승인 근거가 되는 자리에는 없다', async () => {
+  // Code review of #153: the user never asked to confirm; only the previous model wrote it into intent.requirements.
+  const sentence = '보고서를 쓰기 전에 사용자 확인을 받는다', feedback = '보고서 단계 이름을 바꿔줘';
+  const byUser = { ...input(), confirmed_requirements: [...input().confirmed_requirements, sentence] };
+  const request = draftRevisionRequest({ outcome: 'draft', request: input(), response: sampleDraft(byUser) }, feedback);
+  const context = JSON.parse(buildContext(request));
+  // The condition itself is kept, and nothing in the context tells whose words it was: the same text as if the user had
+  // confirmed it. That is why the rule for a revision leaves confirmed_requirements out.
+  assert.ok(context.confirmed_requirements.includes(sentence));
+  assert.equal(buildContext(request), buildContext(draftRevisionRequest({ outcome: 'draft', request: byUser, response: sampleDraft(byUser) }, feedback)));
+  // The places the rule does take in a revision do not have it.
+  assert.equal(context.draft_revision.feedback, feedback);
+  assert.deepEqual(context.clarifications, []);
+  // Following the rule (no mark before, none asked for) gives a plan that passes with the condition kept and no mark.
+  const r = await generateWorkflow(request, sequence([reply({}, request)]));
+  assert.equal(r.outcome, 'draft', JSON.stringify(r.validation?.errors));
+  assert.equal(r.stats.repairs, 0);
+  assert.ok(r.response!.intent.requirements.includes(sentence));
+  assert.deepEqual(marksOf(r.response!), {});
+  assert.deepEqual(revisionReport(r).changes.filter(c => c.area.includes('hitl_')), []);
+});
+
+// Applies the repair rules of the prompt to what the repair request carries. `keep`: steps whose mark the user's words ask
+// for, or that the previous plan had.
+function repairByRule(context: string, keep: string[]): DraftResponse {
+  const { previous_candidate, validation_errors } = JSON.parse(context).repair;
+  const nodes = previous_candidate.workflow.nodes;
+  const oneLine = (s: unknown) => String(s).replace(/\s+/g, ' ').trim().slice(0, 400) || '확인하기로 했습니다.';
+  const fix = (n: any) => {
+    if (n.task.hitl_policy === 'before_run' || keep.includes(n.id)) Object.assign(n.task, { hitl_policy: 'before_run', hitl_reason: oneLine(n.task.hitl_reason) });
+    else Object.assign(n.task, { hitl_policy: 'none', hitl_reason: null });
+  };
+  const limit = () => { for (const n of nodes) if (n.task?.hitl_policy === 'before_run' && !keep.includes(n.id)) Object.assign(n.task, { hitl_policy: 'none', hitl_reason: null }); };
+  for (const e of validation_errors) {
+    if (e.code === 'APPROVAL_POINT_LIMIT') limit();
+    if (e.path.endsWith('.hitl_reason')) fix(nodes[Number(e.path.split('.')[2])]);
+  }
+  // A schema error hides the later checks: look at every mark in the same repair.
+  if (validation_errors.some((e: any) => e.code === 'SCHEMA_INVALID')) {
+    for (const n of nodes) if (n.task && n.task.hitl_policy !== 'before_run' && n.task.hitl_reason !== null) fix(n);
+    if (nodes.filter((n: any) => n.task?.hitl_policy === 'before_run').length > MAX_APPROVAL_POINTS) limit();
+  }
+  return previous_candidate;
+}
+
+test('보정 지시대로 고친 후보는 한 번에 통과한다', async () => {
+  const reason = '비교 결과를 확인하기로 했습니다.', broken = '첫 줄\n둘째 줄';
+  const edited = (marks: Record<string, string | null>, edits: Record<string, object>) => {
+    const d = reply(marks); for (const [id, edit] of Object.entries(edits)) Object.assign(task(d, id), edit); return d;
+  };
+  const absent = edited({}, { write: { hitl_reason: broken } }); delete task(absent, 'write').hitl_policy;
+  const all = Object.fromEntries(WORK_STEPS.map(id => [id, reason]));
+  const cases: [name: string, first: DraftResponse, keep: string[], codes: string[], marks: Record<string, string>][] = [
+    ['none의 여러 줄 이유', edited({}, { write: { hitl_reason: broken } }), [], ['SCHEMA_INVALID'], {}],
+    ['hitl_policy가 없는 여러 줄 이유', absent, [], ['SCHEMA_INVALID'], {}],
+    ['before_run의 여러 줄 이유', reply({ write: broken }), ['write'], ['SCHEMA_INVALID'], { write: '첫 줄 둘째 줄' }],
+    ['none의 401자 이유', edited({}, { write: { hitl_reason: '가'.repeat(401) } }), [], ['SCHEMA_INVALID'], {}],
+    ['none의 한 줄 이유', edited({ write: reason }, { compare: { hitl_reason: '확인' } }), ['write'], ['APPROVAL_REASON_WITHOUT_POINT'], { write: reason }],
+    ['none이지만 사용자가 확인을 요청한 단계', edited({}, { write: { hitl_reason: reason } }), ['write'], ['APPROVAL_REASON_WITHOUT_POINT'], { write: reason }],
+    ['4개를 넘는 표시', reply(all), ['write', 'review'], ['APPROVAL_POINT_LIMIT'], { write: reason, review: reason }],
+    // Two errors in one candidate: reported together, both schema errors, or one hidden behind a schema error.
+    ['개수와 이유 위치', edited({ ...all, compare: null }, { compare: { hitl_policy: 'none', hitl_reason: '확인' } }), ['write'], ['APPROVAL_POINT_LIMIT', 'APPROVAL_REASON_WITHOUT_POINT'], { write: reason }],
+    ['none과 before_run의 여러 줄 이유', edited({ write: broken }, { compare: { hitl_reason: broken } }), ['write'], ['SCHEMA_INVALID', 'SCHEMA_INVALID'], { write: '첫 줄 둘째 줄' }],
+    ['스키마 오류에 가려진 개수', reply({ ...all, write: broken }), ['write'], ['SCHEMA_INVALID'], { write: '첫 줄 둘째 줄' }],
+  ];
+  for (const [name, first, keep, expected, marks] of cases) {
+    let calls = 0;
+    const r = await generateWorkflow(input(), { model: 'test-only', mode: 'test', async generate(call) {
+      return { value: calls++ ? repairByRule(call.context, keep) : first, usage: null, response_id: null };
+    } }, { maxRepairs: 1 });
+    assert.deepEqual(r.attempts[0]!.validation.errors.map(e => e.code), expected, name);
+    assert.equal(r.outcome, 'draft', `${name}: ${JSON.stringify(r.validation?.errors)}`);
+    assert.equal(r.stats.repairs, 1, name);
+    assert.deepEqual(marksOf(r.response!), marks, name);
+  }
 });
 
 test('짝지은 요청: 확인을 적은 요청의 표시는 남고, 적지 않은 요청은 표시 없이 통과한다', async () => {
