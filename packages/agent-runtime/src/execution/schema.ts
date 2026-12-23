@@ -1,8 +1,11 @@
+import { z } from 'zod';
+import { defineStructuredOutput, type StructuredOutput } from '../providers/structured.js';
+type Port = { name: string; required: boolean };
 /** Most characters one output port value may hold (request schema and local contract). */
 export const PORT_OUTPUT_CHARS = 20_000;
 /** API wire schema: all declared keys are required, including optional output ports.
  * Optional ports may return an empty string. Local semantic checks remain authoritative. */
-export function stepResponseSchema(ports: { name: string; required: boolean }[], review: boolean): Record<string, unknown> {
+export function stepResponseSchema(ports: Port[], review: boolean): Record<string, unknown> {
   return {
     type: 'object', additionalProperties: false,
     properties: {
@@ -14,4 +17,15 @@ export function stepResponseSchema(ports: { name: string; required: boolean }[],
     },
     required: ['outputs', 'verdict', 'issues'],
   };
+}
+export interface StepAnswer { outputs: Record<string, string>; verdict: 'pass' | 'needs_revision' | null; issues: string[] }
+/** Local execution contract. A work step's verdict is not used, so any value becomes null; a final review's is strict. */
+export function stepContract(ports: Port[], review: boolean): z.ZodType<StepAnswer> {
+  const shape: Record<string, z.ZodType> = {};
+  for (const p of ports) shape[p.name] = p.required ? z.string().trim().min(1).max(PORT_OUTPUT_CHARS) : z.string().max(PORT_OUTPUT_CHARS).optional();
+  return z.object({ outputs: z.object(shape).strict(), verdict: review ? z.enum(['pass', 'needs_revision']) : z.preprocess(() => null, z.null()), issues: z.array(z.string().min(1)).max(30) }).strict() as unknown as z.ZodType<StepAnswer>;
+}
+/** One work step's Structured Output: requested with stepResponseSchema, validated with stepContract. */
+export function stepOutput(ports: Port[], review: boolean): StructuredOutput<StepAnswer> {
+  return defineStructuredOutput('workflow_step', stepContract(ports, review), stepResponseSchema(ports, review));
 }

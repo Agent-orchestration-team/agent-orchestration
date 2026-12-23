@@ -6,7 +6,8 @@ import { modelFailure } from '../src/execution/errors.js';
 import { isRetryable } from '../src/execution/step.js';
 import { stepResponseSchema } from '../src/execution/schema.js';
 import { responseJsonSchema } from '../src/generator/schema.js';
-import { anthropic, anthropicSchema } from '../src/providers/anthropic.js';
+import { anthropic } from '../src/providers/anthropic.js';
+import { relaxedSchema } from '../src/providers/structured.js';
 import { openai } from '../src/providers/openai.js';
 import { createToolSession } from '../src/providers/tool-session.js';
 import { assertWorkflowConfig } from '../src/workflow/executors.js';
@@ -179,7 +180,7 @@ test('claude 직접 연결: 요청 형식·인증 분리·답변 추출',async()
 test('claude 직접 연결: 단계 스키마를 output_config로 보내고 개수·길이 제한은 설명으로 옮긴다',async()=>{
  const schema=stepResponseSchema([{name:'report',required:true},{name:'note',required:false}],true),before=structuredClone(schema);
  let body:any;
- await runModel('claude','작업',claudeEnv,async(_u,init)=>{body=JSON.parse(String(init?.body));return Response.json(message({content:[{type:'text',text:'{}'}]}));},{responseSchema:schema});
+ await runModel('claude','작업',claudeEnv,async(_u,init)=>{body=JSON.parse(String(init?.body));return Response.json(message({content:[{type:'text',text:'{}'}]}));},{output:{name:'workflow_step',schema}});
  assert.deepEqual(body.output_config,{format:{type:'json_schema',schema:{
   type:'object',additionalProperties:false,required:['outputs','verdict','issues'],properties:{
    outputs:{type:'object',additionalProperties:false,required:['report','note'],properties:{
@@ -191,10 +192,10 @@ test('claude 직접 연결: 단계 스키마를 output_config로 보내고 개�
 test('claude 직접 연결: 옮길 수 없는 스키마는 호출 전에 STRUCTURED_OUTPUT_UNSUPPORTED',async()=>{
  for(const schema of [{type:'object',additionalProperties:true},{type:'object',properties:{a:{oneOf:[{type:'string'}]}}},{$ref:'https://example.com/x'},
   {type:'string',nullable:true},{type:'string',anyOf:[{type:'null'}]},{enum:[{a:1}]},{type:'array',items:[{type:'string'}]}]){
-  assert.throws(()=>anthropicSchema(schema),{code:'unsupported_output'},JSON.stringify(schema));
-  assert.equal(await failureCode(runModel('claude','작업',claudeEnv,never,{responseSchema:schema})),'STRUCTURED_OUTPUT_UNSUPPORTED');
+  assert.throws(()=>relaxedSchema(schema),{code:'unsupported_output'},JSON.stringify(schema));
+  assert.equal(await failureCode(runModel('claude','작업',claudeEnv,never,{output:{name:'workflow_step',schema}})),'STRUCTURED_OUTPUT_UNSUPPORTED');
  }
- assert.deepEqual(anthropicSchema({type:'object',description:'설명',properties:{when:{type:'string',format:'date'},code:{type:'string',format:'custom'}},$defs:{a:{type:'null'}}}),
+ assert.deepEqual(relaxedSchema({type:'object',description:'설명',properties:{when:{type:'string',format:'date'},code:{type:'string',format:'custom'}},$defs:{a:{type:'null'}}}),
   {type:'object',description:'설명',additionalProperties:false,properties:{when:{type:'string',format:'date'},code:{type:'string',description:'{format: "custom"}'}},$defs:{a:{type:'null'}}});
 });
 test('claude 직접 연결: 거절·미완료·빈 답변·깨진 응답 분류',async()=>{

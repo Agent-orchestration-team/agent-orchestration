@@ -1,6 +1,7 @@
 import { AgentError, ProviderError, type FinishReason, type Provider, type ProviderId } from '../types.js';
 import { array, object, post, requireFinish, requireText, text, usageOf, type Transport } from './http.js';
 import { factchatCredentials, factchatEndpoint } from './config.js';
+import { outputFields } from './structured.js';
 import { toolDefinitions, type ToolCall } from '../tools/registry.js';
 import type { ToolSession } from '../tool-loop.js';
 export interface FactchatSettings { key: string; model: string; baseUrl: string; provider: ProviderId }
@@ -23,7 +24,7 @@ export function factchat(settings: FactchatSettings, transport: Transport = fetc
     const data = await post(factchatEndpoint(settings.baseUrl, 'chat/completions'), { Authorization: `Bearer ${settings.key}` }, {
       model: settings.model, messages: [{ role: 'system', content: r.system }, { role: 'user', content: r.prompt }],
       stream: false, max_tokens: r.maxOutputTokens,
-      ...(r.output ? { response_format: { type: 'json_schema', json_schema: { name: r.output.name, strict: true, schema: r.output.schema } } } : {}),
+      ...(r.output ? outputFields({ backend: 'factchat', provider: settings.provider }, r.output) : {}),
     }, transport, r.signal);
     const { message, finish, usage } = chatChoice(data);
     return { provider: settings.provider, model: settings.model, text: requireText(text(message.content), usage), finish, usage, responseId: text(data.id) || null };
