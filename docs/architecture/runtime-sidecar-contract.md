@@ -555,7 +555,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
   - 원래 실행의 결과를 재사용한 단계에는 `Running` 없이 `Completed` + `reused: true` 하나가 옵니다. 재사용 결과를 새 기록에 저장한 뒤 보냅니다.
   - 자동 수정 중에 멈춘 실행을 이어하면, 재사용한 시도마다 `Completed` + `reused: true`가 오고 다시 도는 시도부터 `Running`이 옵니다.
   - `sequence`는 새 실행에서 1부터 셉니다.
-  - 승인 지점(KAN-64부터, `task.run`·`task.resume`·`task.approve`): 승인이 필요한 단계가 실행할 준비가 되면 `Running` 없이, 기록을 저장한 뒤 `Attention` + `reason: "approval"`이 옵니다. 준비는 필수 포트가 찼고, 그 단계의 프롬프트를 모델 호출 없이 만들어 보아 문맥 한도(40,000자) 안에 든다는 뜻입니다. 한도를 넘으면 묻지 않고 승인 표시가 없을 때와 같이 `Failed`, 실행 오류 `CONTEXT_LIMIT`입니다(PR #128 리뷰 2). 그 뒤 단계에는 이벤트가 없습니다. 실행이 취소돼도 기다리는 단계에는 `Cancelled`·`Skipped`를 다시 보내지 않습니다. 승인으로 만든 실행에서 승인한 단계는 `Running` → `Completed`입니다.
+  - 승인 지점(KAN-64부터, `task.run`·`task.resume`·`task.approve`): 승인이 필요한 단계가 실행할 준비가 되면 `Running` 없이, 기록을 저장한 뒤 `Attention` + `reason: "approval"`이 옵니다. 준비는 필수 포트가 찼고, 그 단계의 프롬프트를 모델 호출 없이 만들어 보아 문맥 한도(40,000자) 안에 든다는 뜻입니다. 한도를 넘으면 묻지 않고 승인 표시가 없을 때와 같이 `Failed`, 실행 오류 `CONTEXT_LIMIT`입니다(PR #128 리뷰 2). 앞 단계가 기다린다는 것만으로는 그 뒤 단계에 이벤트가 오지 않습니다. 뺀 단계나 거절한 단계, 다른 단계의 실패로 막힌 단계에는 그 까닭의 `Skipped`가 옵니다. 실행이 취소돼도 기다리는 단계에는 `Cancelled`·`Skipped`를 다시 보내지 않습니다. 승인으로 만든 실행에서 승인한 단계는 `Running` → `Completed`입니다.
   - 확보된 결과로 계속(KAN-49부터)에서 사용자가 뺀 단계에는 `Skipped` + `reason: "excluded"`(새 값), 그 때문에 막힌 단계에는 `Skipped` + `reason: "upstream_failed"`(실패로 막힌 단계와 같음)가 옵니다. 둘 다 첫 저장 뒤, 다른 단계 이벤트보다 먼저 계획 순서(계획의 `nodes` 배열 순서, 요청 순서가 아님)로 옵니다. 뺀 단계에는 그 뒤 취소돼도 `Skipped` + `cancelled`를 다시 보내지 않습니다.
   - 거절(KAN-72부터): 거절한 단계에는 `Skipped` + `reason: "rejected"`, 그 때문에 막힌 단계에는 `Skipped` + `reason: "upstream_failed"`가 `excluded`와 같은 자리(첫 저장 뒤, 다른 이벤트보다 먼저 계획 순서)에 옵니다. 거절을 이어받은 실행에도 옵니다. 최종 검토까지 막혀 `APPROVAL_REJECTED`로 끝나는 실행은 그다음 재사용한 단계의 `Completed` + `reused: true`가 오고, 돌지 않은 나머지 단계(함께 승인했거나 결정하지 않은 단계 포함)에는 최종 저장 뒤 `Skipped` + `reason: "cancelled"`가 옵니다. 멈춘 단계가 없으므로 `Cancelled`는 없습니다.
 
@@ -567,7 +567,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | 검토가 수정 요청, 수정 한도를 넘었거나 작성 노드를 찾지 못함 | 검토 노드 `Attention`(사람이 봐야 함) | `needs_review` |
 | 실패 | 멈춘 단계 `Failed`, 그 후손 각각 `Skipped`(KAN-40부터 `reason: "upstream_failed"`, 독립 갈래는 계속) | `failed` |
 | 취소·시간 초과 | 멈춘 단계 `Cancelled`(실행 중이 아니었으면 다음 단계), 뒤 단계 각각 `Skipped`(KAN-40부터 `reason: "cancelled"`) | `cancelled`(`error`는 취소 `CANCELLED`, 시간 초과 `RUN_TIMEOUT`, KAN-42부터) |
-| 거절 때문에 최종 검토가 막힘(KAN-72부터) | 거절한 단계 `Skipped` + `rejected`, 막힌 단계 `Skipped` + `upstream_failed`, 재사용한 단계 `Completed` + `reused`, 나머지 `Skipped` + `cancelled` | `cancelled`(`error`는 `APPROVAL_REJECTED`) |
+| 거절 때문에 최종 검토가 막힘(KAN-72부터) | 거절한 단계 `Skipped` + `rejected`, 뺀 단계가 있으면 `Skipped` + `excluded`, 막힌 단계 `Skipped` + `upstream_failed`, 재사용한 단계 `Completed` + `reused`, 나머지 `Skipped` + `cancelled` | `cancelled`(`error`는 `APPROVAL_REJECTED`) |
 | 준비 검사에서 막힘 | 없음 | `failed`(error는 사유 코드) |
 
 자동 수정 예시(작성 `write`, 검토 `review`, 수정 1회. `sequence`는 KAN-40부터이고, 앞의 네 단계 이벤트 8개 뒤라 9부터):
