@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { executeDraft, type ExecutionRecord, type StepCall } from '../src/execution/run.js';
 import { resumeExecution, resumePlan, ResumeError, ResumeFromError } from '../src/execution/resume.js';
-import { AgentError } from '../src/types.js';
+import { ProviderError } from '../src/types.js';
 import { DEMO_REQUEST, sampleDraft } from '../src/generator/demo.js';
 import { createService } from '../src/ipc/service.js';
 import type { Message } from '../src/ipc/protocol.js';
@@ -51,7 +51,7 @@ async function original(saved: unknown, o: { fail?: Set<string>; reviews?: strin
     const p = JSON.parse(prompt);
     await ticks(o.delay?.[p.node.id] ?? 1);
     signal.throwIfAborted();
-    if ((http.get(p.node.id) ?? 0) > 0) { http.set(p.node.id, http.get(p.node.id)! - 1); throw new AgentError('API HTTP 503: 공급자 서비스 상태를 확인하세요.'); }
+    if ((http.get(p.node.id) ?? 0) > 0) { http.set(p.node.id, http.get(p.node.id)! - 1); throw new ProviderError('http', 'API HTTP 503: 공급자 서비스 상태를 확인하세요.', { status: 503 }); }
     if (o.fail?.has(p.node.id)) return 'not json';
     return answer(p, '원래', p.task.kind === 'final_review' ? (o.reviews?.[round++] ?? 'pass') : 'pass');
   };

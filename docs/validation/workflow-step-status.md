@@ -1,8 +1,8 @@
 # Workflow 실행 중 단계 상태 표시 검증
 
-KAN-25 · [#62](https://github.com/Agent-orchestration-team/agent-orchestration/issues/62) · 2026-12-21 KST
+KAN-25 · [#62](https://github.com/Agent-orchestration-team/agent-orchestration/issues/62) · 2026-12-22 KST 최초 통합 검증 · 2026-12-23 KST 재검증
 
-Windows에서 develop 75da8b8을 통합한 뒤 Node 24.22.3과 pnpm 10.34.9로 확인했다. Chrome 미리보기는 고정 예시 이벤트를 사용했다. 실제 단계 이벤트 연동은 KAN-20 이후 범위다.
+12월 22일 Windows에서 develop 75da8b8을 통합한 뒤 Node 24.22.3과 pnpm 10.34.9로 확인했다. Chrome 미리보기는 고정 예시 이벤트를 사용했다. 실제 단계 이벤트 연동은 KAN-20 이후 범위다.
 
 ## 브라우저에서 확인하는 방법
 
@@ -26,7 +26,7 @@ Windows에서 develop 75da8b8을 통합한 뒤 Node 24.22.3과 pnpm 10.34.9로 �
 - AC7–8. 다른 실행과 잘못된 순번의 이벤트 처리, 실행 종료 후 상태 정리, 키보드 실행, Steps 전환 및 결과 화면 이동을 확인했다. 모의 Tauri 호출에서 예시 이벤트가 발생하지 않음을 검사했다.
 - AC9. 브라우저의 어두운 색상 설정과 동작 줄이기를 함께 적용했을 때 활성 애니메이션은 0개였다. 별도 테마를 추가하지 않았다.
 
-## [리뷰 반영 후 재검증](https://github.com/Agent-orchestration-team/agent-orchestration/pull/133#issuecomment-7931581177)
+## [1차 리뷰 반영 후 재검증](https://github.com/Agent-orchestration-team/agent-orchestration/pull/133#issuecomment-7931581177)
 
 1. 재검토가 요청된 단계는 완료 수에서 제외한다. 수정 직후에는 진행 막대와 화면 읽기 문구가 모두 5단계 중 4단계 완료(80%)를 나타낸다. 재검토가 끝나야 5/5가 된다.
 2. 그래프 편집과 실행 상태 표시를 함께 확인했다. 단계 삭제 제한, 확대·축소와 원본 실행 동작을 유지했다.
@@ -35,12 +35,21 @@ Windows에서 develop 75da8b8을 통합한 뒤 Node 24.22.3과 pnpm 10.34.9로 �
 5. backend.run이 원본 이벤트를 전달하고 store에서 진행 상태를 계산한다. 첫 유효 이벤트의 runId를 채택하고 다른 실행이나 잘못된 순번은 무시한다.
 6. 이전 실행의 늦은 이벤트와 응답을 차단하는 조건 두 곳과 진입선 애니메이션 조건을 각각 제거하자 해당 테스트가 실패했다. 복원 후 관련 테스트 39건이 모두 통과했다.
 
+## 2차 리뷰 반영 및 재검증 · 2026-12-23 KST
+
+Windows에서 develop 6540ae5를 통합하고 Node 24.22.3과 pnpm 10.34.9로 확인했다.
+
+- 작성 단계가 두 개여도 검토 요청 한 번당 수정 횟수를 한 번만 올린다. 합성 이벤트로 두 카드가 첫 회차에 모두 1/2, 다음 회차에 모두 2/2를 표시하고 재검토 전에는 4/5를 유지하는지 확인했다.
+- 카드와 Steps 목록에서 승인 안내와 실행 단계 배지를 함께 표시한다. Chrome에서 편집, 원본 실행, 진입선, 결과 이동과 동작 줄이기를 확인했다.
+- WorkflowPage에서 실행 상태 전달을 제거하면 단계 이벤트가 없을 때 움직이는 연결선이 8개에서 0개로 줄어 테스트가 실패했다. 복원 후 승인 및 단계 테스트 48건이 통과했다. Windows Tauri Demo에서도 연결선 8개 영역의 변화와 answer.md 생성을 확인했다.
+- 표준 병렬 검사에서 편집 버튼과 입력란을 찾지 못한 세 테스트는 화면 모듈의 동적 로딩이 끝난 뒤 요소를 조회하도록 조정했다. 시간 제한과 기존 단언은 유지했다.
+
 ## 검사 결과와 한계
 
 | 검사 | 결과 |
 | --- | --- |
-| 프런트엔드 타입 검사, 테스트, 빌드 | 통과. 236건 통과 |
-| Runtime | check 통과. 테스트 385건 통과, 0건 실패, 1건 건너뜀. KAN-68 오류는 재현되지 않았다. |
-| Rust | Clippy와 check 통과. 라이브러리 테스트 실행 파일이 0xc0000139로 시작하지 못해 후속 IPC 검사 미실행 ([KAN-69 #130](https://github.com/Agent-orchestration-team/agent-orchestration/issues/130)) |
+| 프런트엔드 | 타입 검사와 빌드 통과. 기본 병렬 테스트 291/291 두 번 연속 통과 |
+| Runtime | check 통과. 468건 통과, 0건 실패, 2건 건너뜀 |
+| Rust | 단위 28건, reception_ipc 1건, workspace_ipc 8건 통과. Clippy 및 check 통과 |
 
-이번 PR 갱신에서는 KAN-69의 기존 Rust 테스트 시작 오류만 예외로 처리했다. 실제 단계 IPC 이벤트, Live 모델 호출 및 이어하기 전용 상태는 검증 범위에서 제외했다.
+실제 단계 이벤트 IPC 연동, 실행 중 승인 결정, Live 모델 호출은 수행하지 않았다.

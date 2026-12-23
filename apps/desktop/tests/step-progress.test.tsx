@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useWorkspace } from "../src/app/store";
@@ -53,6 +53,23 @@ it("uses failure evidence only for consecutive skips and distinguishes cancellat
   expect(send(state, "review", "Skipped", "upstream_failed").steps[4].summary).toBe("앞 단계가 끝나지 않아 실행하지 않았습니다.");
 });
 
+it("counts one revision per review request when two work steps restart", () => {
+  let state = initial.steps.reduce((progress, step) => send(progress, step.id, "Completed"), initial);
+  for (const round of [1, 2]) {
+    for (const id of ["recommend", "write"]) {
+      state = send(state, id, "Running");
+      expect(state.revisions).toBe(round);
+      const step = state.steps.find(item => item.id === id)!;
+      const view = render(<StepBadge step={step} />);
+      expect(screen.getByText(`수정 ${round}/2`)).toBeVisible();
+      view.unmount();
+      state = send(state, id, "Completed");
+    }
+    state = send(state, "review", "Running");
+    state = send(state, "review", "Completed");
+  }
+});
+
 it("shows revision requests, re-review and the final attention badge", () => {
   let state = initial;
   for (const attempt of [1, 2]) {
@@ -105,6 +122,47 @@ it("shows Output as pending during revision and re-review without counting it as
   act(() => useWorkspace.setState({ progress: send(rechecking, "review", "Completed") }));
   expect(bar).toHaveAttribute("aria-valuenow", "5");
   expect(output).toHaveTextContent("대기");
+});
+
+it("animates the WorkflowPage canvas during a run without step events", async () => {
+  const taskId = crypto.randomUUID();
+  vi.mocked(isTauri).mockReturnValue(true);
+  vi.mocked(invoke).mockResolvedValueOnce({
+    items: [{
+      kind: "workflow", taskId, mode: "demo", title: graph.name, status: "draft", graph, time: new Date().toISOString(),
+      request: "기획안 비교", goal: fixture.goal, markdown: fixture.planMarkdown,
+    }],
+    warnings: [],
+  });
+  // Give React Flow real node measurements in jsdom so the edge elements mount.
+  const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(188);
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(120);
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private notify: (entries: { target: Element }[]) => void) {}
+    observe(target: Element) {
+      if (target.classList.contains("react-flow__node")) queueMicrotask(() => {
+        if (target.isConnected) this.notify([{ target }]);
+      });
+    }
+    unobserve() {}
+    disconnect() {}
+  });
+  try {
+    const { container } = render(<WorkflowPage taskId={taskId} />);
+    const animated = () => container.querySelectorAll(".graph-container .react-flow__edge.animated");
+    await waitFor(() => expect(container.querySelectorAll(".react-flow__edge")).toHaveLength(graph.edges.length));
+    expect(animated()).toHaveLength(0);
+    act(() => useWorkspace.setState({ job: { kind: "run", taskId, title: graph.name, startedAt: Date.now() } }));
+    expect(screen.getByRole("progressbar", { name: "Workflow 실행 중" })).not.toHaveAttribute("aria-valuenow");
+    await waitFor(() => expect(animated()).toHaveLength(graph.edges.length));
+    act(() => useWorkspace.setState({ job: undefined }));
+    await waitFor(() => expect(animated()).toHaveLength(0));
+  } finally {
+    width.mockRestore();
+    height.mockRestore();
+    vi.unstubAllGlobals();
+    vi.mocked(invoke).mockReset();
+  }
 });
 
 it("keeps the Tauri payload unchanged and never publishes preview steps", async () => {

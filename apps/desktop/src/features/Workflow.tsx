@@ -11,6 +11,8 @@ import {
   Upload,
   LoaderCircle,
   RotateCcw,
+  Undo2,
+  Redo2,
   ArrowUpRight,
 } from "lucide-react";
 import { useWorkspace } from "../app/store";
@@ -23,7 +25,9 @@ import { canRemoveStep, portNames } from "../domain/graphEdit";
 import { useGraphEditor } from "../app/useGraphEditor";
 import MarkdownContent from "../components/markdown/MarkdownContent";
 import { attachmentTypes, readTextFiles } from "../domain/attachments";
+import { approvalPointIssue, approvalPoints, runStatus } from "../domain/approval";
 import { inputProblem, inputLimit, type InputField } from "../domain/run";
+import { isApprovalPoint } from "../domain/stepStatus";
 import { formatTime, queryErrorMessage, useQuery, type Graph as Plan, type GraphNode, type Run } from "../domain/workspace";
 import { QueryWarnings } from "./Library";
 
@@ -80,7 +84,11 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
   const workflow = page?.items.find(item => item.kind === "workflow");
   const original = workflow?.kind === "workflow" ? workflow.graph : undefined;
   const layout = useGraphLayout(taskId, original);
-  const editor = useGraphEditor(original, layout.positions);
+  const editor = useGraphEditor(taskId, workflow, layout.positions);
+  const save = editor.state;
+  const mac = navigator.platform.startsWith("Mac");
+  const undoLabel = mac ? "되돌리기 (⌘Z)" : "되돌리기 (Ctrl+Z)";
+  const redoLabel = mac ? "다시 하기 (⇧⌘Z)" : "다시 하기 (Ctrl+Y)";
   const running = s.job?.kind === "run" && s.job.taskId === taskId;
   const editProblem = running ? "실행 중에는 편집할 수 없습니다."
     : workflow?.status !== "draft" ? `${statusLabel(workflow?.status ?? "")} 상태의 계획은 편집할 수 없습니다.`
@@ -100,6 +108,24 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
   const [inspector, setInspector] = useState(true);
   const [tab, setTab] = useState<"preview" | "plan">("preview");
   const [confirming, setConfirming] = useState(false);
+  useLayoutEffect(() => {
+    if (!draft || editor.dialog || confirming) return;
+    function shortcut(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.repeat || event.altKey ||
+          (mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey) ||
+          document.querySelector('dialog[open], [aria-modal="true"]') ||
+          (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable],[role=textbox],dialog"))) return;
+      const key = event.key.toLowerCase();
+      const undo = key === "z" && !event.shiftKey;
+      const redo = (key === "z" && event.shiftKey) || (!mac && key === "y" && !event.shiftKey);
+      if (undo && editor.canUndo) editor.undo();
+      else if (redo && editor.canRedo) editor.redo();
+      else return;
+      event.preventDefault();
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [draft, editor, confirming, mac]);
   if (!page || !workflow || workflow.kind !== "workflow")
     return (
       <div className="page">
@@ -154,6 +180,11 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
             <h1>{workflow.title}</h1>
           </div>
           <Status value={workflow.status} />
+          {draft && <span className="subtle" role="status">
+            {save.status === "pending" && "저장 중…"}
+            {save.status === "saved" && `편집본 저장됨 · ${formatTime(save.time)}`}
+            {save.status === "failed" && <span className="status failed">저장하지 못했습니다</span>}
+          </span>}
         </div>
         <div className="actions">
           <button className="button secondary" disabled={!!editProblem} onClick={() => {
@@ -176,6 +207,19 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
         </div>
       )}
       <QueryWarnings warnings={page.warnings} />
+      {save.status === "failed" && (
+        <div className="notice error-notice" role="alert">
+          <p>편집본을 이 컴퓨터에 저장하지 못했습니다. 편집 내용은 이 화면에 남아 있지만 앱을 닫으면 사라집니다.</p>
+          {save.quota && <p>저장 공간이 부족합니다.</p>}
+          <button className="button secondary" onClick={editor.retry}>다시 저장</button>
+        </div>
+      )}
+      {save.status === "unreadable" && (
+        <div className="notice error-notice" role="alert">편집본을 불러오지 못했습니다. 저장된 원본 계획을 사용합니다.</div>
+      )}
+      {save.status === "deleteFailed" && (
+        <div className="notice error-notice" role="alert">편집본을 삭제하지 못했습니다. 편집본 버리기를 다시 시도하세요.</div>
+      )}
       <div className={`workspace-grid ${inspector ? "" : "inspector-hidden"}`}>
         <section className={`canvas-side ${draft ? "editing" : ""}`} onKeyDown={event => {
           if (!draft?.selected || protectedStep || event.nativeEvent.isComposing || event.repeat || event.defaultPrevented ||
@@ -198,6 +242,12 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
             </div>
             {draft && (
               <div className="actions edit-actions">
+                <button className="icon-button" aria-label={undoLabel} title={undoLabel} disabled={!editor.canUndo} onClick={editor.undo}>
+                  <Undo2 size={15} />
+                </button>
+                <button className="icon-button" aria-label={redoLabel} title={redoLabel} disabled={!editor.canRedo} onClick={editor.redo}>
+                  <Redo2 size={15} />
+                </button>
                 <button className="text-button" onClick={() => editor.setDialog("add")}><Plus size={13} />단계 추가</button>
                 <button className="text-button" onClick={() => editor.setDialog("connect")}>연결 추가</button>
                 {selectedEdge && <button className="text-button" onClick={() => editor.setDialog("replace")}>연결 변경</button>}
@@ -342,7 +392,8 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                       실행하지 않습니다.
                     </p>
                     <div className="mini-metrics">
-                      <span>{graph?.nodes.filter(node => node.type === "work_step").length ?? 0} Work Steps</span>
+                      <span>{original?.nodes.filter(node => node.type === "work_step").length ?? 0} Work Steps</span>
+                      {approvalPoints(original).length > 0 && <span>승인 지점 {approvalPoints(original).length}</span>}
                       <span>{mode === "live" ? "Live · 실제 AI" : mode === "demo" ? "Demo · 고정 예시" : "MODE UNKNOWN"}</span>
                     </div>
                   </div>
@@ -359,7 +410,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                           <strong>{formatTime(run.time)}</strong>
                           <small>{run.files.join(" · ") || "결과물 없음"}</small>
                         </span>
-                        <Status value={run.status} />
+                        <Status value={runStatus(run)} />
                       </button>
                     ))}
                     {!runs.length && <p className="subtle">아직 실행하지 않았습니다.</p>}
@@ -369,7 +420,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
             </div>
             <div className="inspector-footer">
               {editProblem && <p className="subtle">{editProblem}</p>}
-              {editor.draft && <p className="subtle">편집본은 이 화면에만 유지됩니다. 실행은 저장된 원본 계획으로 진행합니다.</p>}
+              {editor.draft && <p className="subtle">실행은 저장된 원본 계획으로 진행합니다.</p>}
               {problem && runnable && <p className="subtle">{problem}</p>}
               {!runnable && <p className="subtle">{problem}</p>}
               <button
@@ -416,6 +467,12 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                 </p>
               </div>
             ))}
+            {approvalPoints(original).length > 0 && (
+              <div className="issue info">
+                <span>승인</span>
+                <p>{approvalPointIssue(approvalPoints(original))}</p>
+              </div>
+            )}
             {problem && (
               <div className="issue error">
                 <span>오류</span>
@@ -534,6 +591,11 @@ export function StepDetail({ graph, node }: { graph: Plan; node: GraphNode }) {
           <h3>작업 지시</h3>
           <p>{node.task.instructions}</p>
         </div>
+      )}
+      {isApprovalPoint(node) && (
+        <p className="subtle">
+          승인 후 실행 · 실행이 이 단계 앞에서 멈추고 승인을 기다립니다.{node.task?.hitl_reason ? ` 확인 이유: ${node.task.hitl_reason}` : ""}
+        </p>
       )}
       {node.task?.partial_input && <p className="subtle">일부 입력 허용 · 앞 갈래 일부가 실패해도 확보된 결과만으로 의미 있는 단계입니다.</p>}
       {!node.task && (

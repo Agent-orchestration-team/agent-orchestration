@@ -97,6 +97,11 @@ struct Task {
     instructions: String,
     #[serde(default)]
     partial_input: bool,
+    // Approval point (KAN-63/64): passed on only when the plan has it. A value that does not read reads as absent.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    hitl_policy: Option<String>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    hitl_reason: Option<String>,
 }
 #[derive(Deserialize, Serialize)]
 struct Node {
@@ -149,6 +154,9 @@ struct Generation {
 struct Snapshot {
     version: u8,
     generation: Generation,
+    // The run's Input values (contract 3.10): what an approval request's Input references point at (KAN-64).
+    #[serde(default, deserialize_with = "lenient")]
+    inputs: Option<BTreeMap<String, String>>,
 }
 #[derive(Deserialize, Serialize)]
 struct Step {
@@ -178,6 +186,9 @@ struct Run {
     partial: Option<Partial>,
     #[serde(default, deserialize_with = "lenient")]
     node_runs: Option<Vec<NodeRun>>,
+    // Approval decisions of the run chain (KAN-64, contract 3.10), read leniently like the resume fields.
+    #[serde(default, deserialize_with = "lenient")]
+    approvals: Option<Vec<Approval>>,
 }
 fn lenient<'de, D, T>(d: D) -> std::result::Result<Option<T>, D::Error>
 where
@@ -198,10 +209,70 @@ struct Resume {
     from: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     excluded: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    approved: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rejected: Option<Vec<String>>,
+}
+/// The two fields that tell whether a run is the decision on a waiting run (KAN-72, contract 3.12). Read leniently:
+/// a record this reader refuses otherwise still counts, as it does for the Runtime.
+#[derive(Deserialize)]
+struct Decision {
+    #[serde(default, deserialize_with = "lenient")]
+    resumed_from: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    resume: Option<DecisionKind>,
+}
+#[derive(Deserialize)]
+struct DecisionKind {
+    kind: String,
+}
+#[derive(Deserialize, Serialize)]
+struct Approval {
+    node_id: String,
+    decision: String,
+    decided_at: String,
+    asked_in: String,
+}
+/// What a step waiting for approval would run with (KAN-64): the plan's reason, where each input port's value is in the
+/// same run (an Input port in the run's `inputs`, or a step output in `steps`), its empty ports.
+#[derive(Deserialize, Serialize)]
+struct ApprovalRequest {
+    requested_at: String,
+    reason: Option<String>,
+    input_refs: BTreeMap<String, InputRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    missing: Option<Vec<MissingInput>>,
+    // Records made before KAN-72 have none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reject_impact: Option<RejectImpact>,
+}
+/// What rejecting this step alone would do (KAN-72), as the Runtime computed it when the step began to wait.
+#[derive(Deserialize, Serialize)]
+struct RejectImpact {
+    blocked: Vec<String>,
+    partial: Vec<String>,
+    final_review_blocked: bool,
+}
+/// An Input node port (no `step_index`) or a work step's output port in `steps[step_index]`.
+#[derive(Deserialize, Serialize)]
+struct InputRef {
+    node_id: String,
+    port: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    step_index: Option<u32>,
+}
+#[derive(Deserialize, Serialize)]
+struct MissingInput {
+    port: String,
+    source_node: String,
+    reason: String,
 }
 #[derive(Deserialize, Serialize)]
 struct Partial {
     excluded: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rejected: Option<Vec<String>>,
 }
 // Only what the screen needs: times, errors and step outputs stay in the record.
 #[derive(Deserialize, Serialize)]
@@ -214,6 +285,8 @@ struct NodeRun {
     skip_reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reused_from: Option<ReusedFrom>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    approval_request: Option<ApprovalRequest>,
     attempts: Vec<Attempt>,
 }
 #[derive(Deserialize, Serialize)]
@@ -259,6 +332,8 @@ struct Page {
     warnings: Vec<Value>,
     size: usize,
     reads: usize,
+    /// The runs of the current plan that a record already read continues by approval (KAN-72).
+    decided: Vec<String>,
 }
 impl Page {
     fn add(&mut self, item: Value) -> Result<()> {
@@ -401,6 +476,8 @@ fn visit_task(
         Some(id) => vec![id.to_owned()],
         None => ids(&runs).map_err(at(format!("{task}/runs/")))?,
     };
+    let first = page.items.len();
+    page.decided.clear();
     for id in run_ids {
         page.count()?;
         let result = match runs.dir(&id) {
@@ -413,6 +490,43 @@ fn visit_task(
                 return Err(code.into());
             }
             page.warn(task, Some(&id), &file, code);
+        }
+    }
+    mark_decided(&runs, q, page, first).map_err(at(format!("{task}/runs/")))?;
+    Ok(())
+}
+/// The run this record decides on: the one it continues by approval (KAN-72, contract 3.12).
+fn decision(text: &str) -> Option<String> {
+    let record: Decision = serde_json::from_str(text).ok()?;
+    record
+        .resume
+        .filter(|r| r.kind == "approval")
+        .and(record.resumed_from)
+}
+/// Adds `approvalDecided: true` to the rows of waiting runs that already have a decision (KAN-72): a run of the same plan
+/// continues them by approval. The waiting record itself never changes, and the decision marks in `approvals/` are not
+/// read. A list has read every run of the plan by now; `get_run` has read one, so the others are read here, within the
+/// same read limit, until the decision is found.
+fn mark_decided(runs: &Dir, q: &Query, page: &mut Page, first: usize) -> Result<()> {
+    let waits = |r: &Value| r["kind"] == "run" && r["status"] == "waiting_approval";
+    if !page.items[first..].iter().any(waits) {
+        return Ok(());
+    }
+    if let Some(run) = q.run() {
+        for id in ids(runs)?.iter().filter(|id| *id != run) {
+            if page.decided.iter().any(|d| d == run) {
+                break;
+            }
+            page.count()?;
+            // A record that cannot be read says nothing about a decision (its own row already warns).
+            if let Ok(text) = runs.dir(id).and_then(|dir| content(&dir, "execution.json")) {
+                page.decided.extend(decision(&text));
+            }
+        }
+    }
+    for row in page.items[first..].iter_mut().filter(|r| waits(r)) {
+        if page.decided.iter().any(|d| row["runId"] == d.as_str()) {
+            row["approvalDecided"] = json!(true);
         }
     }
     Ok(())
@@ -430,12 +544,23 @@ fn visit_run(
     q: &Query,
     page: &mut Page,
 ) -> Result<()> {
-    let run: Run = parse(dir, "execution.json")?;
+    let text = content(dir, "execution.json")?;
+    // Before the checks below: a record refused as a run can still be a decision.
+    if !matches!(q, Query::ListArtifacts {} | Query::GetArtifact { .. }) {
+        page.decided.extend(decision(&text));
+    }
+    let run: Run = serde_json::from_str(&text).map_err(|_| "INVALID_RECORD")?;
     if run.id != id
         || run.updated_at.is_empty()
         || !matches!(
             run.status.as_str(),
-            "checked" | "running" | "completed" | "needs_review" | "failed" | "cancelled"
+            "checked"
+                | "running"
+                | "completed"
+                | "needs_review"
+                | "failed"
+                | "cancelled"
+                | "waiting_approval"
         )
         || run.steps.iter().any(|s| {
             s.node_id.is_empty()
@@ -461,14 +586,13 @@ fn visit_run(
     for name in FILES {
         let expected = match name {
             "answer.md" => run.status == "completed",
+            // A run waiting for approval (KAN-64) writes no unfinished draft or review: approving continues it.
             "draft.md" => {
-                run.status != "completed"
-                    && run.status != "running"
+                !matches!(run.status.as_str(), "completed" | "running" | "waiting_approval")
                     && run.steps.iter().any(|s| s.verdict.is_none())
             }
             _ => {
-                run.status != "completed"
-                    && run.status != "running"
+                !matches!(run.status.as_str(), "completed" | "running" | "waiting_approval")
                     && run.steps.iter().any(|s| s.verdict.is_some())
             }
         };
@@ -509,6 +633,11 @@ fn visit_run(
                 ("resume", json!(run.resume)),
                 ("partial", json!(run.partial)),
                 ("node_runs", json!(run.node_runs)),
+                ("approvals", json!(run.approvals)),
+                (
+                    "inputs",
+                    json!(run.snapshot.as_ref().and_then(|s| s.inputs.as_ref())),
+                ),
             ] {
                 if !value.is_null() {
                     row[key] = value;

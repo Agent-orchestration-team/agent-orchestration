@@ -48,7 +48,8 @@ export function advanceProgress(state: StepProgress, message: unknown): StepProg
 
   const review = state.steps.find(item => item.review);
   const revising = status === "Running" && !step.review && step.status === "Completed" && review?.status === "Completed";
-  const revisions = state.revisions + (revising ? 1 : 0);
+  // One review request can restart several work steps before the next review.
+  const revisions = state.revisions + (revising && !review.requested ? 1 : 0);
   const steps = state.steps.map(item => {
     if (revising && item === review) return { ...item, requested: true };
     if (item !== step) return item;

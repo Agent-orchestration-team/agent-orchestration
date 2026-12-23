@@ -22,6 +22,7 @@ import {
 import { GripVertical, FileInput, Sparkles, FileOutput, ShieldCheck } from "lucide-react";
 import { Status, StepBadge } from "./ui";
 import type { ActiveStep } from "../domain/stepProgress";
+import { planNote, type StepNote } from "../domain/stepStatus";
 import type { Graph as Plan, GraphNode, GraphEdge } from "../domain/workspace";
 import { connectionProblem, edgeId, portNames } from "../domain/graphEdit";
 import { useWorkspace } from "../app/store";
@@ -34,6 +35,7 @@ type StepData = {
   node: GraphNode;
   status?: string;
   step?: ActiveStep;
+  note: StepNote;
   index: number;
   inputs: PortPlacement[];
   outputs: PortPlacement[];
@@ -60,6 +62,17 @@ export function defaultPositions(graph: Plan): Positions {
     counts.set(level, row + 1);
   }
   return positions;
+}
+
+/** The badge and the pill of a step. A plan has no badge, only the pill of an approval point. */
+function StepMarks({ step, status, pill }: { step?: ActiveStep; status?: string; pill?: string }) {
+  if (!step && !status && !pill) return null;
+  return (
+    <span className="step-marks">
+      {step ? <StepBadge step={step} /> : status && <Status value={status} />}
+      {pill && <span className="pill">{pill}</span>}
+    </span>
+  );
 }
 
 /** Work Step numbers count work steps only; Input and Output keep their role names. */
@@ -98,7 +111,7 @@ function Step({ id, data, selected }: NodeProps<Node<StepData>>) {
     });
   }
   return (
-    <div className={`graph-step ${data.node.type} ${selected ? "selected" : ""}`} data-status={data.step?.status}>
+    <div className={`graph-step ${data.node.type} ${selected ? "selected" : ""} ${data.status === "skipped" ? "skipped" : ""}`} data-status={data.step?.status}>
       <div className="step-head">
         <Icon size={15} />
         <span>{data.index ? `${review ? "REVIEW" : "WORK STEP"} ${String(data.index).padStart(2, "0")}` : data.node.type.toUpperCase()}</span>
@@ -106,8 +119,8 @@ function Step({ id, data, selected }: NodeProps<Node<StepData>>) {
       </div>
       <div className="step-body">
         <strong>{data.node.name}</strong>
-        <p>{data.step?.summary ?? (nodeSummary(data.node) || (data.editing && <span className="subtle">목적을 입력하세요</span>))}</p>
-        {data.step ? <StepBadge step={data.step} /> : data.status && <Status value={data.status} />}
+        <p>{data.step?.summary ?? data.note.summary ?? (nodeSummary(data.node) || (data.editing && <span className="subtle">목적을 입력하세요</span>))}</p>
+        <StepMarks step={data.step} status={data.status} pill={data.note.pill} />
       </div>
       {handles(data.inputs, "target")}
       {handles(data.outputs, "source")}
@@ -144,6 +157,7 @@ export const Graph = memo(function Graph({
   positions,
   statuses = noStatuses,
   steps,
+  notes,
   running = false,
   selected,
   onSelect,
@@ -156,10 +170,12 @@ export const Graph = memo(function Graph({
   positions: Positions;
   statuses?: Record<string, string>;
   steps?: ActiveStep[];
+  /** What a run record says about each step. Without it the cards show the plan. */
+  notes?: Record<string, StepNote>;
   running?: boolean;
   selected?: string;
   onSelect(id?: string): void;
-  onMove?(positions: Positions): void;
+  onMove?(positions: Positions, dragging?: boolean): void;
   list?: boolean;
 }) {
   // Nodes are rebuilt from props, so keep React Flow's measured sizes here; a node
@@ -207,12 +223,13 @@ export const Graph = memo(function Graph({
           index: node.type === "work_step" ? ++work : 0,
           status: statuses[node.id],
           step: displayStep(node),
+          note: notes?.[node.id] ?? planNote(node),
           inputs: ports("input"),
           outputs: ports("output"),
         },
       };
     });
-  }, [graph, positions, statuses, steps, selected, sizes, editor, replacing]);
+  }, [graph, positions, statuses, steps, notes, selected, sizes, editor, replacing]);
   const edges = useMemo<Edge[]>(
     () =>
       graph.edges.map((edge, index) => {
@@ -250,15 +267,15 @@ export const Graph = memo(function Graph({
     return (
       <div className="step-list">
         {graph.nodes.map((node, i) => {
-          const step = nodes[i].data.step;
+          const { step, note, status } = nodes[i].data;
           return (
             <button key={node.id} className={`list-step ${selected === node.id ? "active" : ""}`} onClick={() => onSelect(node.id)}>
               <span className="step-index">{String(i + 1).padStart(2, "0")}</span>
               <div>
                 <strong>{node.name}</strong>
-                <p>{step?.summary ?? (nodeSummary(node) || stepLabel(graph, node))}</p>
+                <p>{step?.summary ?? note.summary ?? (nodeSummary(node) || stepLabel(graph, node))}</p>
               </div>
-              {step ? <StepBadge step={step} /> : statuses[node.id] && <Status value={statuses[node.id]} />}
+              <StepMarks step={step} status={status} pill={note.pill} />
             </button>
           );
         })}
@@ -294,7 +311,8 @@ export const Graph = memo(function Graph({
     const moved = applyNodeChanges(changes, nodes);
     const next = { ...positions };
     for (const node of moved) next[node.id] = node.position;
-    if (changes.some(item => item.type === "position")) onMove(next);
+    if (changes.some(item => item.type === "position"))
+      onMove(next, changes.some(item => item.type === "position" && item.dragging));
   };
   return (
     <ReactFlow
