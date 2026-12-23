@@ -96,7 +96,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
   - `run.start`·`run.resume`·`run.rerun`·`run.approve`: 응답 `data.run.runId`(**KAN-29 ②부터**, `src/workflow/runner.ts`의 이벤트 전송). 그 전에는 `runId`가 없고 최종 응답에서 받습니다.
 - 선택 필드(`task.run`은 **KAN-40부터**, `task.resume`은 **KAN-46부터**, `task.approve`는 **KAN-64부터**):
   - `sequence`: 실행 안에서 1부터 1씩 늘어나는 순번. 저장 순서와 같습니다.
-  - `reason`: `Skipped`의 사유. `upstream_failed`(선행 단계가 실패해 실행하지 못함)나 `cancelled`(취소로 시작하지 못함), KAN-49부터 `excluded`(확보된 결과로 계속에서 사용자가 뺀 단계, `task.resume`와 그 뺀 단계를 이어받은 `task.approve`), KAN-72부터 `rejected`(사용자가 승인을 거절한 단계, `task.approve`와 그 거절을 이어받은 실행). KAN-64부터 `Attention`에도 `approval`(승인을 기다리는 단계)이 붙습니다. 검토 한도 초과의 `Attention`에는 지금처럼 `reason`이 없습니다. 그 밖의 상태에는 없습니다.
+  - `reason`: `Skipped`의 사유. `upstream_failed`(선행 단계가 실패했거나, 뺀 단계·거절한 단계 때문에 막혀 실행하지 못함)나 `cancelled`(취소되거나 거절로 실행이 끝나 시작하지 못함), KAN-49부터 `excluded`(확보된 결과로 계속에서 사용자가 뺀 단계, `task.resume`와 그 뺀 단계를 이어받은 `task.approve`), KAN-72부터 `rejected`(사용자가 승인을 거절한 단계, `task.approve`와 그 거절을 이어받은 실행). KAN-64부터 `Attention`에도 `approval`(승인을 기다리는 단계)이 붙습니다. 검토 한도 초과의 `Attention`에는 지금처럼 `reason`이 없습니다. 그 밖의 상태에는 없습니다.
 - 선택 필드(`task.resume`은 **KAN-46부터**, `task.approve`는 **KAN-64부터**):
   - `reused: true`: 원래 실행의 결과를 모델 호출 없이 재사용한 단계의 `Completed`에만 붙습니다([4.4](#44-taskrun의-이벤트-kan-28)). 다른 이벤트에는 없습니다.
   - `task.resume`·`task.approve` 이벤트에도 `runId`(새 실행 ID)·`sequence`·`reason`이 `task.run`과 같은 뜻으로 붙습니다.
@@ -541,7 +541,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `Completed` | Completed | |
 | `Attention` | Attention | 승인을 기다리는 단계. 화면은 승인 행동(`run.approve`)을 제공합니다 |
 | `Failed` | Failed | 원인은 최종 응답의 `steps[].error`·`errorCode` |
-| `Skipped` | Skipped | 앞 단계의 실패·취소로 실행하지 않은 단계. 앱 실행은 `reason`으로 둘을 구분합니다(`task.run`은 KAN-40부터, `task.resume`은 KAN-46부터, `task.approve`는 KAN-64부터). `upstream_failed`는 '선행 실패로 실행 안 됨'으로 표시합니다(FR-ERR-01) |
+| `Skipped` | Skipped | 앞 단계의 실패나 실행의 취소로 실행하지 않은 단계. `task.resume`·`task.approve`에서는 사용자가 뺀 단계(`excluded`)와 거절한 단계(`rejected`), 그 때문에 막힌 단계도 받습니다. 앱 실행은 까닭을 `reason`으로 구분하고, 메서드마다 오는 값은 [2.4](#24-이벤트-runtime--호스트-실행-중)에 있습니다. 앞 단계의 실패로 막힌 `upstream_failed`는 '선행 실패로 실행 안 됨'으로 표시합니다(FR-ERR-01) |
 | `Cancelled` | **대응하는 상태 없음** | [열린 문제 1](#열린-문제) |
 
 ### 4.4 `task.run`의 이벤트 (KAN-28)
@@ -551,7 +551,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 - 체크포인트(`runs/<runId>/execution.json`)를 저장한 다음에 이벤트를 보냅니다(`src/execution/run.ts`의 `persist` 다음 `emit`).
 - `task.run` 이벤트에는 실행 ID `runId`가 더 붙습니다. 기존 필드(`requestId`·`event`·`stepId`·`status`)의 이름과 뜻은 그대로입니다(`src/ipc/protocol.ts:31-32`). `run.start` 계열 이벤트에는 KAN-29 ②부터 붙습니다(2.4).
 - `Attention`은 "사람이 봐야 함"이라는 뜻으로만 씁니다.
-- `task.resume`(KAN-46부터)과 `task.approve`(KAN-64부터)는 같은 규칙을 따르고, 재사용한 단계만 다릅니다.
+- `task.resume`(KAN-46부터)과 `task.approve`(KAN-64부터)에도 위 규칙이 같습니다: `stepId`는 작업 단계의 노드 ID이고, 기존 상태 값만 쓰고, 저장한 다음에 보내고, `runId`와 순번 `sequence`가 붙습니다. 다르거나 더해지는 것은 아래 항목입니다: 재사용, 승인 지점(`task.run`에도 옴), 뺀 단계, 거절.
   - 원래 실행의 결과를 재사용한 단계에는 `Running` 없이 `Completed` + `reused: true` 하나가 옵니다. 재사용 결과를 새 기록에 저장한 뒤 보냅니다.
   - 자동 수정 중에 멈춘 실행을 이어하면, 재사용한 시도마다 `Completed` + `reused: true`가 오고 다시 도는 시도부터 `Running`이 옵니다.
   - `sequence`는 새 실행에서 1부터 셉니다.
