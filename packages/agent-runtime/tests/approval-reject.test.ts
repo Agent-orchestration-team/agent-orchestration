@@ -260,6 +260,40 @@ test('실패한 단계 빼기와 함께: exclude의 막힘 판단은 이어받�
   await assert.rejects(again(worse.record, { exclude: ['b', 'c'] }), (e: unknown) => e instanceof ResumeExcludeError && e.reason === 'final_review_blocked');
 });
 
+test('KAN-74: 승인 대기로 큐에서 빠진 뒤 단계는 pending으로 남고, 자리를 기다리는 단계의 queued는 그대로다. queued로 저장된 옛 기록도 결과가 같다', async () => {
+  // d reads b (blocked behind the left-out x) and c: ready once c is done, then out of the queue when w waits, as b comes after w.
+  const deps = { x: [], c: [], w: ['c'], b: ['x', 'w'], d: ['b', 'c'], e: ['w'], review: ['d', 'e'] };
+  for (const concurrency of [1, 2, 4]) {
+    const failed = (await first(plan(deps, ['w'], ['d']), { fail: ['x'], concurrency })).record;
+    const w = await again(failed, { exclude: ['x'], concurrency });
+    const label = `동시 ${concurrency}`;
+    assert.equal(w.record.status, 'waiting_approval', label);
+    assert.deepEqual(states(w.record), { x: 'skipped:excluded', c: 'completed', w: 'waiting_approval', b: 'blocked', d: 'pending', e: 'pending', review: 'pending' }, label);
+    assert.deepEqual(node(w.record, 'd').attempts, [], label);
+    assert.deepEqual(w.events, ['x:Skipped:excluded', 'b:Skipped:upstream_failed', 'c:Completed:reused', 'w:Attention:approval'], label);
+    // While d was ready and in the queue, it was saved as queued.
+    assert.ok(w.saves.some(s => node(s, 'c').status === 'completed' && node(s, 'd').status === 'queued'), label);
+    // A record saved before this fix has d queued: every way on gives the same states, calls and events.
+    const old = structuredClone(w.record);
+    node(old, 'd').status = 'queued';
+    const expected: [ResumeOptions, string, string | null, Record<string, string>][] = [
+      [{ decide: { reject: ['w'], decidedAt: AT } }, 'cancelled', 'APPROVAL_REJECTED', { x: 'skipped:excluded', c: 'completed', w: 'skipped:rejected', b: 'blocked', d: 'skipped', e: 'blocked', review: 'blocked' }],
+      [{ decide: { approve: ['w'], decidedAt: AT } }, 'completed', null, { x: 'skipped:excluded', c: 'completed', w: 'completed', b: 'blocked', d: 'completed', e: 'completed', review: 'completed' }],
+      [{ from: ['c'] }, 'waiting_approval', null, { x: 'skipped:excluded', c: 'completed', w: 'waiting_approval', b: 'blocked', d: 'pending', e: 'pending', review: 'pending' }],
+    ];
+    for (const [options, status, error, after] of expected) {
+      const [now, before] = [await again(w.record, { ...options, concurrency }), await again(old, { ...options, concurrency })];
+      for (const r of [now, before]) assert.deepEqual([r.record.status, r.record.error, states(r.record)], [status, error, after], `${label} ${JSON.stringify(options)}`);
+      assert.deepEqual([before.calls, before.events, before.record.output], [now.calls, now.events, now.record.output], label);
+    }
+  }
+  // A ready step on another branch, waiting for the only slot: still queued in the record saved when w begins to wait.
+  const saves: ExecutionRecord[] = [];
+  const slot = await executeDraft(plan({ w: [], a: ['w'], free: [], review: ['a', 'free'] }, ['w']), INPUTS, recorder().call, sig(), { concurrency: 1, retryDelayMs: 0 }, { checkpoint: async c => { saves.push(c); } });
+  assert.deepEqual(states(saves.find(s => node(s, 'w').status === 'waiting_approval')!), { w: 'waiting_approval', a: 'pending', free: 'queued', review: 'pending' });
+  assert.deepEqual(states(slot), { w: 'waiting_approval', a: 'pending', free: 'completed', review: 'pending' });
+});
+
 test('거절의 영향: 그 단계만 거절했을 때 새로 막히는 단계·일부 입력으로 도는 단계·최종 검토. 이미 빠진 것은 세지 않는다', async () => {
   // The brief's case: a→c→m, b→m, m takes partial input. Each alone leaves m running; both together block it.
   const saved = plan({ a: [], b: [], c: ['a'], m: ['c', 'b'], review: ['m'] }, ['a', 'b'], ['m']);

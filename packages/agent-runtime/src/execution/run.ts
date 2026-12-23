@@ -307,7 +307,10 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
       }
       Object.assign(r, { status: 'waiting_approval', approval_request: { requested_at: now(), reason: n.task!.hitl_reason ?? null,
         input_refs: refs, ...(missing.length ? { missing } : {}), reject_impact: rejectImpact(workflow, gone, n.id) } });
-      queue.drop([...descendants(n.id)]);
+      const below = descendants(n.id);
+      queue.drop(below);
+      // One behind a left-out or rejected step may be queued already: out of the queue, it is pending again (contract 3.10).
+      for (const d of record.node_runs!) if (d.status === 'queued' && below.has(d.node_id)) d.status = 'pending';
       await persist();
       emit(n.id, 'Attention', 'approval');
       return false;
