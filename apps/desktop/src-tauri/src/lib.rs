@@ -2,6 +2,8 @@ mod agent_task;
 #[cfg(target_os = "macos")]
 mod macos_chrome;
 mod reception;
+pub mod sidecar;
+pub mod sidecar_commands;
 mod workspace;
 
 fn project_root() -> &'static std::path::Path {
@@ -38,19 +40,24 @@ pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
     builder.invoke_handler(tauri::generate_handler![
         reception::receive_user_input,
         agent_task::agent_task,
-        workspace::workspace_query
+        workspace::workspace_query,
+        sidecar_commands::sidecar_run_start,
+        sidecar_commands::sidecar_run_cancel
     ])
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     register_commands(tauri::Builder::default())
-        .setup(|_app| {
+        .setup(|app| {
+            use tauri::Manager;
+            let manager = sidecar::SidecarManager::for_app(app.handle());
+            sidecar_commands::install_step_event_emitter(&manager, app.handle().clone());
+            app.manage(manager);
             // macOS keeps AppKit's traffic lights, re-centred in the web titlebar.
             #[cfg(target_os = "macos")]
             {
-                use tauri::Manager;
-                if let Some(window) = _app.get_webview_window("main") {
+                if let Some(window) = app.get_webview_window("main") {
                     macos_chrome::install(&window)?;
                 }
             }
@@ -58,9 +65,13 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|_app, _event| {
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Exit = _event {
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                use tauri::Manager;
+                if let Some(manager) = app.try_state::<sidecar::SidecarManager>() {
+                    manager.shutdown();
+                }
+                #[cfg(target_os = "macos")]
                 macos_chrome::uninstall();
             }
         });
