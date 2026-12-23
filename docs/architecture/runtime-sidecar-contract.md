@@ -21,7 +21,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | 이벤트 `sequence`, `Skipped`의 `reason`(2.4, 4.4) | 안 나감 | `task.run`에서 나감 |
 | 동시에 `Running`인 단계가 여럿(4.4) | 없음(동시 1개 고정) | 있음(기본 4, `AGENT_RUN_CONCURRENCY` 1~8) |
 | 선행 실패 뒤 시작 안 한 단계의 기록 상태 | `skipped`(실행이 실패에서 멈춤) | `blocked` + `blocked_by`(독립 갈래는 계속) |
-| API 재시도(429·5xx 1회), `attempts[].cause: "retry"`, `queued` 상태 | 없음 | 있음 |
+| API 재시도(429·5xx 최대 2회), `attempts[].cause: "retry"`, `queued` 상태 | 없음 | 있음 |
 | 응답 `data`(`task.run`·`agent_task`) | 그대로 | 그대로 |
 
 ## 1. 프로세스와 전송
@@ -617,7 +617,9 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
   - 실패로 이미 `Failed`·`Skipped(upstream_failed)`를 받은 단계에는 다시 보내지 않습니다.
 - 자동 수정: 검토 앞의 작성 단계(검토에만 들어가는 작업 단계)가 여럿이면 모두 다시 돕니다. 그들의 이벤트는 섞여 옵니다. 수정 한도는 그대로입니다.
 - API 재시도:
-  - 다시 시도할 수 있는 API 오류(`API_HTTP_429`, `API_HTTP_5xx`)는 잠깐(기본 1초) 기다렸다가 한 번 더 시도합니다.
+  - 다시 시도할 수 있는 API 오류(`API_HTTP_429`, `API_HTTP_5xx`)는 첫 시도 뒤 최대 2번 다시 시도합니다(KAN-54).
+  - 서버가 `Retry-After`(초 또는 HTTP-date)를 주면 그 값만큼, 없거나 읽을 수 없으면 지수 백오프(기본 1초, 2초)로 기다립니다.
+  - 서버가 60초보다 긴 대기를 요구하면 다시 시도하지 않고 그 API 오류로 단계가 실패합니다.
   - 재시도 동안 단계는 `Running`으로 남고 `Running`을 다시 보내지 않습니다. 시도마다 실행 기록 `attempts[]`에 남습니다(`cause: "retry"`).
   - 출력 계약 위반·JSON 오류·그 밖의 HTTP 오류·취소된 단계는 다시 시도하지 않습니다.
 

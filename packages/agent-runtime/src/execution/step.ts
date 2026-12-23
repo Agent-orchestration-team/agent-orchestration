@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { PORT_OUTPUT_CHARS, stepResponseSchema } from './schema.js';
 import { modelFailure, parseModelJson, stopFailure } from './errors.js';
+import { ProviderError } from '../types.js';
 import type { WorkflowNode } from '../generator/schema.js';
 import { buildStepContext, STEP_CONTEXT_CHARS, type ContextSources, type StepContext, type StepRevision } from './context.js';
 
@@ -42,7 +43,9 @@ export type StepResult =
   | { ok: true; outputs: Record<string, string>; verdict: 'pass' | 'needs_revision' | null; issues: string[] }
   | { ok: false; code: string; message: string; phase: StepPhase; fields: string[]; cause: unknown;
       /** Worth one more attempt: rate limit or server error (API_HTTP_429, API_HTTP_5xx). Output contract failures never are. */
-      retryable: boolean };
+      retryable: boolean;
+      /** The wait the server asked for before another attempt; null when it gave none or the failure is not retryable. */
+      retryAfterMs: number | null };
 /** Retryable by the current error codes; KAN-17 may replace this with the provider's own classification. */
 export const isRetryable = (code: string) => /^API_HTTP_(429|5\d\d)$/.test(code);
 
@@ -107,8 +110,9 @@ export async function runStep(request: StepRequest, call: StepCall): Promise<Ste
   } catch (e) {
     if (e instanceof HookError) throw e.cause;
     // A stopped step reports the cancellation itself, never a connection error, and is never retried (KAN-32 review).
-    if (signal.aborted) return { ok: false, ...stopFailure(signal), phase, fields: [], cause: e, retryable: false };
+    if (signal.aborted) return { ok: false, ...stopFailure(signal), phase, fields: [], cause: e, retryable: false, retryAfterMs: null };
     const failure = failureOf(e, phase);
-    return { ok: false, ...failure, phase, cause: e, retryable: phase === 'model_call' && isRetryable(failure.code) };
+    const retryable = phase === 'model_call' && isRetryable(failure.code);
+    return { ok: false, ...failure, phase, cause: e, retryable, retryAfterMs: retryable && e instanceof ProviderError ? e.retryAfterMs : null };
   }
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runModel } from '../src/run.js';
-import { MAX_RESPONSE_BYTES, type Transport } from '../src/providers/http.js';
+import { MAX_RESPONSE_BYTES, retryAfterMs, type Transport } from '../src/providers/http.js';
 import { modelFailure } from '../src/execution/errors.js';
 import { isRetryable } from '../src/execution/step.js';
 import { stepResponseSchema } from '../src/execution/schema.js';
@@ -94,6 +94,26 @@ test('계획 생성: 본문 취소가 실패해도 HTTP 상태 오류 유지',as
  const provider=createOpenAIProvider({key:'k',model:'m'},async()=>broken);
  await assert.rejects(provider.generate({system:'s',context:'c',maxOutputTokens:10,signal:new AbortController().signal}),
   e=>e instanceof GenerationError && e.code==='HTTP_401' && e.retryable===false);
+});
+// --- KAN-54: the server's wait time ---
+test('Retry-After: 초 단위와 HTTP-date만 읽고, 지난 시각은 0, 그 밖의 값은 없음으로 본다',()=>{
+ const now=Date.parse('Wed, 23 Dec 2026 10:00:00 GMT');
+ for(const [value,expected] of [['0',0],['7',7000],[' 7 ',7000],['Wed, 23 Dec 2026 10:00:30 GMT',30_000],['Wed, 23 Dec 2026 09:59:00 GMT',0],
+  [null,null],['',null],['-5',null],['1.5',null],['soon',null],['2026-12-23',null],['Wed, 99 Dec 2026 10:00:00 GMT',null]] as const)
+  assert.equal(retryAfterMs(value,now),expected,String(value));
+});
+test('HTTP 오류는 서버 대기 시간을 담고 기존 분류를 유지한다',async()=>{
+ const fail=(status:number,headers:Record<string,string>)=>providerError(runModel('openai','hi',env,async()=>new Response('SECRET RAW',{status,headers})));
+ for(const [status,retryable] of [[429,true],[503,true],[400,false]] as const){
+  const error=await fail(status,{'retry-after':'12'});
+  assert.deepEqual([error.code,error.status,error.retryable,error.retryAfterMs],['http',status,retryable,12_000]);
+  assert.equal(modelFailure(error).code,`API_HTTP_${status}`);assert.ok(!error.message.includes('SECRET'));
+ }
+ const dated=await fail(429,{'retry-after':new Date(Date.now()+3_600_000).toUTCString()});
+ assert.ok(dated.retryAfterMs!>3_500_000&&dated.retryAfterMs!<=3_600_000,String(dated.retryAfterMs));
+ assert.equal((await fail(429,{})).retryAfterMs,null);
+ assert.equal((await fail(429,{'retry-after':'SECRET'})).retryAfterMs,null);
+ assert.equal((await providerError(runModel('openai','hi',env,async()=>{throw new Error('x');}))).retryAfterMs,null);
 });
 // --- KAN-17: common contract and coded errors ---
 const providerError=async(p:Promise<unknown>)=>{try{await p;}catch(e){assert.ok(e instanceof ProviderError,String(e));return e;} assert.fail('오류가 나야 합니다');};

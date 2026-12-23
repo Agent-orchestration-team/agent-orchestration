@@ -22,10 +22,13 @@ export class ProviderError extends AgentError {
   /** HTTP status, only for `http`. */
   readonly status: number | null;
   readonly usage: Usage | null;
-  constructor(readonly code: ProviderErrorCode, message: string, detail: { retryable?: boolean; status?: number; usage?: Usage | null } = {}) {
+  /** How long the server asked to wait before another try (`Retry-After`), only for `http`. Null when absent or unreadable. */
+  readonly retryAfterMs: number | null;
+  constructor(readonly code: ProviderErrorCode, message: string, detail: { retryable?: boolean; status?: number; usage?: Usage | null; retryAfterMs?: number | null } = {}) {
     super(message);
     this.retryable = detail.retryable ?? false;
     this.status = detail.status ?? null;
     this.usage = detail.usage ?? null;
+    this.retryAfterMs = detail.retryAfterMs ?? null;
   }
 }

@@ -1,6 +1,6 @@
 # 개발 진행 상황
 
-최종 갱신 **2026-12-18 · Asia/Seoul**. 이 문서는 현재 구현 상태의 기준 문서다. 대화 기록이 없는 에이전트도 [제품 개요](overview.md), [README](../../README.md), [통합 아키텍처](../architecture/integrated-architecture.md)와 함께 읽고 이어서 작업한다.
+최종 갱신 **2026-12-23 · Asia/Seoul**. 이 문서는 현재 구현 상태의 기준 문서다. 대화 기록이 없는 에이전트도 [제품 개요](overview.md), [README](../../README.md), [통합 아키텍처](../architecture/integrated-architecture.md)와 함께 읽고 이어서 작업한다.
 
 ## 현재 위치
 
@@ -110,6 +110,8 @@
 2026-12-18, UI 설계 명세에 이어하기 표시 추가(KAN-59, [PR #113](https://github.com/Agent-orchestration-team/agent-orchestration/pull/113)): [UI 설계 명세](../design/ui-spec.md) 5.5에 재사용됨·뺀 단계·일부 입력·부분 결과·중단됨·이어한 실행의 문구와 모양을 적고, 5.1의 건너뜀 원인을 이벤트 `reason`과 기록 `node_runs` 기준으로 고쳤다. UI 결정 D6~D11은 총괄이 2026-12-18에 확정했고, 같은 날 Runs 목록의 이어한 실행은 원래 실행 번호 없이 「이어한 실행」으로만 보이도록 다시 정했다. 문서만 바뀌었고 화면 구현은 KAN-53(#102)이다. 조작 방식·흐름은 정하지 않았다(11장). 병합 커밋 `46924b7`의 검사는 다음 병합으로 취소됐고, 문서만 바뀌어 테스트 수는 적지 않는다.
 
 2026-12-18, 실행 기록 조회가 이어하기 정보를 넘김(KAN-60, [PR #115](https://github.com/Agent-orchestration-team/agent-orchestration/pull/115)): `workspace_query`의 `get_run`이 `execution.json`의 `resumed_from`·`resume`·`partial`·`node_runs`를 기록의 이름 그대로 화면에 넘긴다. 목록 줄은 참일 때만 붙는 `resumed`·`hasPartial`만 받는다(실행이 많은 목록의 응답 크기 제한 때문). 형식이 어긋난 값은 그 값만 빼고 나머지 기록을 읽는다. 화면 표시는 바뀌지 않았고 KAN-53(#102)의 선행이다. UI 설계 명세 5.5 머리와 10장 C8을 이 기준으로 고쳤다(KAN-61). 프런트엔드 209개, Runtime 386개, Rust 단위 22개·수신 IPC 1개·Workspace IPC 4개 통과(병합 커밋 `f3c94c1` 검사). 고정 기록 테스트로 확인했고, 실제 Runtime이 만든 기록, 실제 앱 창, Windows에서는 확인하지 않았다. Live 미실행.
+
+2026-12-23, 자동 재시도 2회와 서버 대기 시간(KAN-54): 앱 계획 실행이 429·5xx를 첫 시도 뒤 최대 2회 다시 시도한다. Provider 오류가 `Retry-After`(초·HTTP-date)를 담고, 값이 있으면 그만큼, 없으면 지수 백오프(1초, 2초)로 기다린다. 서버가 60초보다 긴 대기를 요구하면 다시 시도하지 않고 그 API 오류로 끝난다. 시도마다 실행 기록에 `cause: retry`가 남는다. 계획 생성의 재시도 정책은 그대로다. Windows(Node 24.22.2)에서 Runtime 타입 검사와 테스트 474개 중 472개 통과, 2개 건너뜀(변경 전부터 건너뛰던 수와 같음). 모의 HTTP 응답 검증이며 Live 미실행.
 
 ## 다음 순서
 
