@@ -58,6 +58,8 @@ const update = (run: Run, id: string, change: Partial<NodeRun>) => Object.assign
 beforeEach(() => {
   useWorkspace.setState(initial, true);
   ipc.mockReset();
+  // A plan's edited copy is saved here (KAN-23); the next test would open it.
+  localStorage.clear();
   list = [];
 });
 
@@ -474,6 +476,74 @@ it("counts the steps and approval points of the saved plan in Preview while the 
   // Closing the editor keeps the copy; the counts still belong to the saved plan.
   click("편집 마치기");
   expect(counts()).toEqual(saved);
+});
+
+it("runs and counts the saved plan when the app opens again with an edited copy of it", async () => {
+  const run = parallel();
+  const plan = async () => {
+    await open(run);
+    act(() => useWorkspace.getState().navigate({ screen: "workflow", taskId: run.taskId }));
+    return screen.findByRole("button", { name: "편집" });
+  };
+  const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const counts = () => all(".mini-metrics span").slice(0, 2).map(item => item.textContent);
+  await plan();
+  const saved = counts();
+  expect(saved[1]).toBe("승인 지점 1");
+  // The copy loses the approval point and gets two more steps.
+  click("편집");
+  fireEvent.click(card("a"));
+  click("단계 삭제");
+  for (let i = 0; i < 2; i++) {
+    click("단계 추가");
+    click("Work Step");
+  }
+  // open() closes the screen, which saves the copy, and starts the app with a new store.
+  await plan();
+  expect(screen.getByText(/^이 계획에는 편집본이 있습니다/)).toBeVisible();
+  const asksForSavedPlan = async () => {
+    expect(counts()).toEqual(saved);
+    click("Workflow 실행");
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText(/편집본은 반영되지 않습니다/)).toBeVisible();
+    expect(dialog.getByText("‘a’ 단계 앞에서 실행이 멈추고 승인을 기다립니다.")).toBeVisible();
+    fireEvent.click(dialog.getByRole("button", { name: "돌아가기" }));
+  };
+  // The saved plan is on screen until the copy is opened; the run is the same either way.
+  expect(cardText("a")).toContain("승인 후 실행");
+  await asksForSavedPlan();
+  click("편집본 열기");
+  expect(screen.getByText(/^편집본 저장됨/)).toBeVisible();
+  expect(all(".graph-step strong").map(name => name.textContent)).not.toContain("a");
+  await asksForSavedPlan();
+});
+
+it("brings the mark and reason of an approval point back with undo, and leaves the run's request box alone", async () => {
+  const run = parallel();
+  await open(run, "flow");
+  select("a");
+  const request = () => boxes(inspector()).map(box => box.textContent);
+  const asked = request();
+  expect(asked.join()).toContain("승인 요청");
+  act(() => useWorkspace.getState().navigate({ screen: "workflow", taskId: run.taskId }));
+  const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+  const marked = () => all(".graph-step .pill").map(pill => pill.closest(".graph-step")!.querySelector("strong")!.textContent);
+  fireEvent.click(await screen.findByRole("button", { name: "편집" }));
+  fireEvent.click(card("a"));
+  click("단계 삭제");
+  expect(marked()).toEqual([]);
+  click(/^되돌리기/);
+  expect(marked()).toEqual(["a"]);
+  fireEvent.click(card("a"));
+  expect(within(inspector()).getByText(/^승인 후 실행 · 실행이 이 단계 앞에서 멈추고/)).toBeVisible();
+  click(/^다시 하기/);
+  expect(marked()).toEqual([]);
+  // The run record keeps the plan it ran, whatever the copy looks like.
+  act(() => useWorkspace.getState().navigate({ screen: "run", taskId: run.taskId, runId: run.runId }));
+  fireEvent.click(await screen.findByRole("button", { name: "실행 흐름 보기" }));
+  select("a");
+  expect(cardText("a")).toContain("승인 대기");
+  expect(request()).toEqual(asked);
 });
 
 it("tells a run that stopped for approval apart from one that ended, when the person is elsewhere", async () => {
