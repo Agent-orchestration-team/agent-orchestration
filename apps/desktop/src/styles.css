@@ -407,6 +407,7 @@ code {
 .sidebar-item small {
   font-size: 12px;
   margin-left: auto;
+  white-space: nowrap;
 }
 .sidebar-new {
   margin-top: auto;
@@ -1432,9 +1433,22 @@ code {
   min-height: 33px;
   max-height: 50px;
 }
-.step-body .status {
+.step-body .status,
+.step-body .pill {
   margin-top: 9px;
   font-size: 8px;
+}
+/* A badge with its pill. They wrap in a 188px card. */
+.step-marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 5px;
+}
+/* A step that did not run: its head and title are faded. The reason, badge and pill stay readable. */
+.graph-step.skipped > .step-head,
+.graph-step.skipped .step-body > strong {
+  opacity: 0.45;
 }
 .react-flow__handle {
   background: var(--surface) !important;
@@ -1834,12 +1848,41 @@ code {
 .intervention .eyebrow {
   font-size: 8px;
 }
-.intervention h3 {
+.intervention h3,
+.intervention h4 {
   font-size: 12px;
   color: #8e7551;
 }
+.intervention h4 {
+  font-size: 11px;
+  font-weight: 600;
+  margin: 14px 0 7px;
+}
 .intervention p {
   font-size: 10px !important;
+}
+.intervention strong {
+  font-size: 11px;
+}
+.intervention > p:last-child,
+.intervention > div:last-child > p {
+  margin-bottom: 0;
+}
+.inspector-content > .status + .intervention,
+.inspector-content > .status + p {
+  margin-top: 12px;
+}
+/* Text shown exactly as written in the plan or the record. */
+.verbatim {
+  white-space: pre-wrap;
+}
+.intervention summary {
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.result-metrics + .intervention,
+.result-metrics + .notice {
+  margin: 18px 0 0;
 }
 .intervention .button {
   font-size: 10px;

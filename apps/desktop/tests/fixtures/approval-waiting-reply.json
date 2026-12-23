@@ -1,0 +1,226 @@
+[
+  {
+    "name": "list",
+    "query": {
+      "action": "list_runs"
+    },
+    "reply": {
+      "items": [
+        {
+          "files": [],
+          "hasWorkflow": true,
+          "kind": "run",
+          "mode": "demo",
+          "runId": "00000000-0000-4000-8000-000000000021",
+          "status": "waiting_approval",
+          "taskId": "00000000-0000-4000-8000-000000000020",
+          "time": "2026-12-22T00:00:00.000Z",
+          "title": "손 계획"
+        }
+      ],
+      "warnings": []
+    }
+  },
+  {
+    "name": "waiting",
+    "query": {
+      "action": "get_run",
+      "runId": "00000000-0000-4000-8000-000000000021",
+      "taskId": "00000000-0000-4000-8000-000000000020"
+    },
+    "reply": {
+      "items": [
+        {
+          "error": null,
+          "files": [],
+          "graph": {
+            "edges": [
+              {
+                "source_node": "input",
+                "source_port": "source",
+                "target_node": "a",
+                "target_port": "in_input"
+              },
+              {
+                "source_node": "a",
+                "source_port": "result",
+                "target_node": "review",
+                "target_port": "in_a"
+              },
+              {
+                "source_node": "input",
+                "source_port": "source",
+                "target_node": "review",
+                "target_port": "in_input"
+              },
+              {
+                "source_node": "review",
+                "source_port": "result",
+                "target_node": "output",
+                "target_port": "report"
+              }
+            ],
+            "name": "손 계획",
+            "nodes": [
+              {
+                "id": "input",
+                "input_ports": [],
+                "name": "입력",
+                "output_ports": [
+                  {
+                    "description": "source 자료",
+                    "name": "source",
+                    "required": true,
+                    "type": "text"
+                  }
+                ],
+                "task": null,
+                "type": "input"
+              },
+              {
+                "id": "a",
+                "input_ports": [
+                  {
+                    "description": "in_input 자료",
+                    "name": "in_input",
+                    "required": true,
+                    "type": "text"
+                  }
+                ],
+                "name": "a",
+                "output_ports": [
+                  {
+                    "description": "result 자료",
+                    "name": "result",
+                    "required": true,
+                    "type": "text"
+                  }
+                ],
+                "task": {
+                  "instructions": "지시",
+                  "kind": "work",
+                  "partial_input": false,
+                  "purpose": "목적"
+                },
+                "type": "work_step"
+              },
+              {
+                "id": "review",
+                "input_ports": [
+                  {
+                    "description": "in_a 자료",
+                    "name": "in_a",
+                    "required": true,
+                    "type": "text"
+                  },
+                  {
+                    "description": "in_input 자료",
+                    "name": "in_input",
+                    "required": true,
+                    "type": "text"
+                  }
+                ],
+                "name": "review",
+                "output_ports": [
+                  {
+                    "description": "result 자료",
+                    "name": "result",
+                    "required": true,
+                    "type": "text"
+                  }
+                ],
+                "task": {
+                  "hitl_policy": "before_run",
+                  "hitl_reason": "보내기 전에 확인",
+                  "instructions": "지시",
+                  "kind": "final_review",
+                  "partial_input": false,
+                  "purpose": "목적"
+                },
+                "type": "work_step"
+              },
+              {
+                "id": "output",
+                "input_ports": [
+                  {
+                    "description": "report 자료",
+                    "name": "report",
+                    "required": true,
+                    "type": "text"
+                  }
+                ],
+                "name": "출력",
+                "output_ports": [],
+                "task": null,
+                "type": "output"
+              }
+            ]
+          },
+          "hasWorkflow": true,
+          "inputs": {
+            "source": "원본 자료"
+          },
+          "kind": "run",
+          "mode": "demo",
+          "node_runs": [
+            {
+              "attempts": [
+                {
+                  "cause": "initial",
+                  "sequence": 1,
+                  "status": "completed",
+                  "step_index": 0
+                }
+              ],
+              "node_id": "a",
+              "status": "completed"
+            },
+            {
+              "approval_request": {
+                "input_refs": {
+                  "in_a": {
+                    "node_id": "a",
+                    "port": "result",
+                    "step_index": 0
+                  },
+                  "in_input": {
+                    "node_id": "input",
+                    "port": "source"
+                  }
+                },
+                "reason": "보내기 전에 확인",
+                "reject_impact": {
+                  "blocked": [],
+                  "final_review_blocked": true,
+                  "partial": []
+                },
+                "requested_at": "2026-12-22T00:00:00.000Z"
+              },
+              "attempts": [],
+              "node_id": "review",
+              "status": "waiting_approval"
+            }
+          ],
+          "output": {},
+          "runId": "00000000-0000-4000-8000-000000000021",
+          "status": "waiting_approval",
+          "steps": [
+            {
+              "attempt": 1,
+              "issues": [],
+              "node_id": "a",
+              "outputs": {
+                "result": "a 결과"
+              },
+              "verdict": null
+            }
+          ],
+          "taskId": "00000000-0000-4000-8000-000000000020",
+          "time": "2026-12-22T00:00:00.000Z",
+          "title": "손 계획"
+        }
+      ],
+      "warnings": []
+    }
+  }
+]

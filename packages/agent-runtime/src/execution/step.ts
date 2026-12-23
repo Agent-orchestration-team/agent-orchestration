@@ -24,7 +24,9 @@ export interface StepRequest {
   /** Automatic revisions so far in this run. */
   reviewRound: number;
   /** Inputs this step runs without (KAN-49): the step accepts partial input and these sources have no output. */
-  missing?: { port: string; source_node: string; reason: 'excluded' | 'blocked' }[];
+  missing?: { port: string; source_node: string; reason: 'excluded' | 'blocked' | 'rejected' }[];
+  /** Some of those inputs are missing because the person rejected a step (KAN-72): the source itself, or one behind a blocked source. */
+  rejection?: boolean;
   limits: {
     /** Whole step prompt limit. */
     contextChars: number;
@@ -76,19 +78,28 @@ class StepOutputError extends Error {
   constructor(readonly code: 'MODEL_INVALID_JSON' | 'MODEL_OUTPUT_SCHEMA_INVALID', readonly fields: string[]) { super(code); }
 }
 
+/**
+ * The step prompt from the Context Builder, without a model call (KAN-64: an approval point checks it before it waits).
+ * Throws ContextLimitError (CONTEXT_LIMIT) when it exceeds the whole-prompt limit. runStep uses it too, so both agree.
+ */
+export function stepPrompt(request: Omit<StepRequest, 'signal' | 'beforeCall'>): string {
+  const { node, intent, inputs, revision, reviewRound, missing, rejection, limits, sources } = request;
+  const context = buildStepContext({ node, intent, inputs, revision: revision?.node_id === node.id ? revision : null,
+    reviewRound, outputChars: limits.outputChars, ...(missing?.length ? { missing, ...(rejection ? { rejection } : {}) } : {}),
+    ...(sources ? { sources } : {}) }, limits.contextChars);
+  if (!context.ok) throw new ContextLimitError(context);
+  return context.prompt;
+}
+
 /** One attempt of one work step: build the prompt, call the model, check the answer. */
 export async function runStep(request: StepRequest, call: StepCall): Promise<StepResult> {
-  const { node: n, inputs, revision, signal } = request;
+  const { node: n, signal } = request;
   let phase: StepPhase = 'input_routing';
   try {
     const isReview = n.task!.kind === 'final_review';
     // One definition: requested from the model and checked against its reply (KAN-16).
     const output = stepOutput(n.output_ports, isReview);
-    const context = buildStepContext({ node: n, intent: request.intent, inputs, revision: revision?.node_id === n.id ? revision : null,
-      reviewRound: request.reviewRound, outputChars: request.limits.outputChars, ...(request.missing?.length ? { missing: request.missing } : {}),
-      ...(request.sources ? { sources: request.sources } : {}) }, request.limits.contextChars);
-    if (!context.ok) throw new ContextLimitError(context);
-    const prompt = context.prompt;
+    const prompt = stepPrompt(request);
     try { await request.beforeCall?.(); } catch (cause) { throw new HookError(cause); }
     signal.throwIfAborted();
     phase = 'model_call';

@@ -12,7 +12,7 @@ const rationale = z.object({
   kind: z.enum(['reference_applied', 'reference_adapted', 'model_proposal']),
   reference_id: text.nullable(), location: text.nullable(), reason: text,
 }).strict();
-const task = z.object({
+const generatedTask = z.object({
   kind: z.enum(['work', 'final_review']), purpose: text, instructions: text,
   completion_criteria: strings.min(1), rationale,
   prerequisites: z.array(z.object({
@@ -26,7 +26,15 @@ const task = z.object({
   // Legacy records omit it and read as false. Only a mark: execution does not use it yet (KAN-49).
   partial_input: z.boolean().default(false),
 }).strict();
-export const DraftResponseSchema = z.object({
+// KAN-63 (approval design 4.1, 4.6): the step asks the user before it runs. Plans and plan checks accept the mark, but the
+// generation response schema below does not: a value open there could be produced by the model before the readers
+// and the runtime support it (A2 adds it). No default, so plans that omit it parse unchanged; read it with hitlPolicy().
+const task = generatedTask.extend({
+  hitl_policy: z.enum(['none', 'before_run']).optional(),
+  // One line (approval design 4.1): surrounding whitespace is trimmed, a line break inside is a schema error.
+  hitl_reason: z.string().trim().min(1).max(400).regex(/^[^\r\n]*$/, '확인 이유는 한 줄이어야 합니다.').optional(),
+}).strict();
+const draft = <T extends z.ZodType>(task: T) => z.object({
   schema_version: z.literal('0.1'), status: z.enum(['needs_clarification', 'draft']),
   intent: z.object({ goal: z.string().max(4000), requirements: strings, assumptions: strings, deliverable: z.string().max(4000) }).strict(),
   questions: z.array(text).max(3),
@@ -39,8 +47,13 @@ export const DraftResponseSchema = z.object({
     edges: z.array(z.object({ source_node: id, source_port: id, target_node: id, target_port: id }).strict()).max(200),
   }).strict().nullable(),
 }).strict();
+export const DraftResponseSchema = draft(task);
+/** What the model may return: the plan without the approval mark. Sent as the response schema and checked on generation. */
+export const GeneratedDraftSchema = draft(generatedTask);
 export type DraftResponse = z.infer<typeof DraftResponseSchema>;
 export type WorkflowNode = NonNullable<DraftResponse['workflow']>['nodes'][number];
+/** A task without the mark (older plans and runs, and every generated plan) does not ask. */
+export const hitlPolicy = (task: { hitl_policy?: 'none' | 'before_run' | undefined } | null | undefined): 'none' | 'before_run' => task?.hitl_policy ?? 'none';
 export const GeneratorRequestSchema = z.object({
   request: z.string().trim().min(1).max(20000),
   execution_input_mode: z.enum(['manual', 'request']).optional(),
@@ -64,7 +77,7 @@ export const GeneratorRequestSchema = z.object({
 });
 export type GeneratorRequest = z.infer<typeof GeneratorRequestSchema>;
 export function responseJsonSchema(): Record<string, unknown> {
-  const schema = z.toJSONSchema(DraftResponseSchema) as Record<string, unknown>;
+  const schema = z.toJSONSchema(GeneratedDraftSchema) as Record<string, unknown>;
   delete schema.$schema;
   // Legacy records may omit prerequisites and partial_input; wire responses must explicitly include them.
   function stripDefaults(value: unknown): void {
