@@ -19,7 +19,9 @@ import { Graph, stepLabel } from "../components/Graph";
 import { Dialog, Empty, Status, statusLabel } from "../components/ui";
 import MarkdownContent from "../components/markdown/MarkdownContent";
 import { attachmentTypes, readTextFiles } from "../domain/attachments";
+import { approvalPointIssue, approvalPoints, runStatus } from "../domain/approval";
 import { inputProblem, inputLimit, type InputField } from "../domain/run";
+import { isApprovalPoint } from "../domain/stepStatus";
 import { formatTime, queryErrorMessage, useQuery, type Graph as Plan, type GraphNode, type Run } from "../domain/workspace";
 import { QueryWarnings } from "./Library";
 
@@ -243,6 +245,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                     </p>
                     <div className="mini-metrics">
                       <span>{graph?.nodes.filter(node => node.type === "work_step").length ?? 0} Work Steps</span>
+                      {approvalPoints(graph).length > 0 && <span>승인 지점 {approvalPoints(graph).length}</span>}
                       <span>{mode === "live" ? "Live · 실제 AI" : mode === "demo" ? "Demo · 고정 예시" : "MODE UNKNOWN"}</span>
                     </div>
                   </div>
@@ -259,7 +262,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                           <strong>{formatTime(run.time)}</strong>
                           <small>{run.files.join(" · ") || "결과물 없음"}</small>
                         </span>
-                        <Status value={run.status} />
+                        <Status value={runStatus(run)} />
                       </button>
                     ))}
                     {!runs.length && <p className="subtle">아직 실행하지 않았습니다.</p>}
@@ -310,6 +313,12 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                 </p>
               </div>
             ))}
+            {approvalPoints(graph).length > 0 && (
+              <div className="issue info">
+                <span>승인</span>
+                <p>{approvalPointIssue(approvalPoints(graph))}</p>
+              </div>
+            )}
             {problem && (
               <div className="issue error">
                 <span>오류</span>
@@ -428,6 +437,11 @@ export function StepDetail({ graph, node }: { graph: Plan; node: GraphNode }) {
           <h3>작업 지시</h3>
           <p>{node.task.instructions}</p>
         </div>
+      )}
+      {isApprovalPoint(node) && (
+        <p className="subtle">
+          승인 후 실행 · 실행이 이 단계 앞에서 멈추고 승인을 기다립니다.{node.task?.hitl_reason ? ` 확인 이유: ${node.task.hitl_reason}` : ""}
+        </p>
       )}
       {node.task?.partial_input && <p className="subtle">일부 입력 허용 · 앞 갈래 일부가 실패해도 확보된 결과만으로 의미 있는 단계입니다.</p>}
       {!node.task && (

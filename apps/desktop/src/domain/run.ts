@@ -42,6 +42,8 @@ export function inputProblem(fields: InputField[], blockers: string[], values: R
 export function runErrorMessage(code: string) {
   // KAN-42: the person's cancellation. RUN_TIMEOUT and records before KAN-42 (CANCELLED_OR_TIMEOUT) keep the time-limit message.
   if (code === "CANCELLED") return "취소됨: 실행을 멈췄습니다. 실행 기록을 확인하세요.";
+  // KAN-72: the person rejected a step the final review needs, so the run ended without a result.
+  if (code === "APPROVAL_REJECTED") return "거절한 단계 없이는 결과를 만들 수 없어 실행을 끝냈습니다.";
   if (code.includes("TIMEOUT")) return "실행 제한 시간이 지났습니다. 실행 기록을 확인하세요.";
   if (/^API_HTTP_[45]\d\d$/.test(code)) return `모델 요청에 실패했습니다. 계정 권한과 한도를 확인하세요. (${code})`;
   if (code === "CONTEXT_LIMIT") return "단계 입력과 작업 지시가 전체 문맥 한도(40,000자)를 초과했습니다.";
@@ -95,7 +97,7 @@ export function validateRun(value: unknown, taskId: string, mode: PlanMode): Run
     return { ...files, kind: "completed", message: "Workflow 실행 완료", markdown: value.markdown };
   if (value.markdown !== "") return bad;
   if (value.status === "waiting_approval" && value.error == null && !draft && !review && !value.issues.length)
-    return { ...files, kind: "waiting_approval", message: "승인을 기다립니다. 실행 기록에서 기다리는 단계를 확인하세요." };
+    return { ...files, kind: "waiting_approval", message: "승인을 기다리며 멈췄습니다 · 실행 기록에서 기다리는 단계를 확인하세요." };
   if (value.status === "needs_review" && value.error == null && draft && review)
     return { ...files, kind: "needs_review", message: "검토가 필요합니다. 초안과 검토 의견을 확인하세요." };
   if ((value.status === "failed" || value.status === "cancelled") && text(value.error)) {

@@ -3,6 +3,7 @@ import { Plus, Search, ArrowUpRight, FileText, Workflow as WorkflowIcon } from "
 import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import { Empty, PageHead, Status, statusLabel } from "../components/ui";
+import { runStatus } from "../domain/approval";
 import { formatTime, queryErrorMessage, useQuery, type Query, type Warning } from "../domain/workspace";
 import { ArtifactPreview } from "./Run";
 import { samples } from "./Home";
@@ -148,7 +149,7 @@ export function RunsPage() {
   const [search, setSearch] = useState("");
   const { page, fallback } = useList({ action: "list_runs" });
   const runs = (page?.items ?? []).filter(item => item.kind === "run");
-  const visible = runs.filter(run => `${run.title} ${run.runId} ${statusLabel(run.status)}`.toLowerCase().includes(search.toLowerCase()));
+  const visible = runs.filter(run => `${run.title} ${run.runId} ${statusLabel(runStatus(run))}`.toLowerCase().includes(search.toLowerCase()));
   return (
     <div className="page">
       <PageHead kicker="EXECUTION HISTORY" title="Runs" description="승인한 실행의 결과와 단계별 기록을 확인하세요." />
@@ -166,7 +167,7 @@ export function RunsPage() {
             </div>
             <div>
               <span>확인 필요</span>
-              <strong>{runs.filter(run => ["needs_review", "failed", "cancelled", "running"].includes(run.status)).length}</strong>
+              <strong>{runs.filter(run => ["needs_review", "failed", "cancelled", "running", "waiting_approval"].includes(runStatus(run))).length}</strong>
             </div>
           </div>
           <div className="toolbar">
@@ -195,10 +196,14 @@ export function RunsPage() {
                         <strong>{run.title}</strong>
                         <small>
                           {modeLabel(run.mode)} · Run {run.runId.slice(0, 8)}
+                          {run.resumed && " · 이어한 실행"}
                         </small>
                       </td>
                       <td>
-                        <Status value={run.status} />
+                        <div className="step-marks">
+                          <Status value={runStatus(run)} />
+                          {run.hasPartial && run.files.length > 0 && <span className="pill">부분 결과</span>}
+                        </div>
                       </td>
                       <td>{when(run.time)}</td>
                       <td>{run.files.length}</td>
