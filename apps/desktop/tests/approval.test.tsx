@@ -451,6 +451,31 @@ it("keeps the approval points of a plan while it is edited, and asks for the sav
   expect(all(".list-step .pill")).toHaveLength(1);
 });
 
+it("counts the steps and approval points of the saved plan in Preview while the copy changes", async () => {
+  const run = parallel();
+  await open(run);
+  act(() => useWorkspace.getState().navigate({ screen: "workflow", taskId: run.taskId }));
+  const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const counts = () => {
+    click("Preview");
+    return all(".mini-metrics span").slice(0, 2).map(item => item.textContent);
+  };
+  fireEvent.click(await screen.findByRole("button", { name: "편집" }));
+  const saved = counts();
+  expect(saved).toEqual([expect.stringMatching(/^[1-9]\d* Work Steps$/), "승인 지점 1"]);
+  click("단계 추가");
+  click("Work Step");
+  expect(cardText("새 작업 단계")).toEqual(["목적을 입력하세요"]);
+  expect(counts()).toEqual(saved);
+  fireEvent.click(card("a"));
+  click("단계 삭제");
+  expect(all(".graph-step .pill")).toHaveLength(0);
+  expect(counts()).toEqual(saved);
+  // Closing the editor keeps the copy; the counts still belong to the saved plan.
+  click("편집 마치기");
+  expect(counts()).toEqual(saved);
+});
+
 it("tells a run that stopped for approval apart from one that ended, when the person is elsewhere", async () => {
   const run = waiting();
   const folder = `/tasks/${run.taskId}/runs/${run.runId}/`;

@@ -366,7 +366,7 @@ test('무작위 그래프: 거절한 결과는 "그 단계를 뺀 결과"와 같
 
 // --- desktop paths ---
 const cwd = fileURLToPath(new URL('../', import.meta.url));
-const screenRun = fileURLToPath(new URL('../../../apps/desktop/src/domain/run.ts', import.meta.url));
+const screenRun = new URL('../../../apps/desktop/src/domain/run.ts', import.meta.url).href;
 async function withRoot(fn: (root: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'approval-reject-'));
   try { await fn(root); } finally { await rm(root, { recursive: true, force: true }); }

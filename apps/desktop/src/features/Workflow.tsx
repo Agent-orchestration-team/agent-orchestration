@@ -304,8 +304,8 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                       실행하지 않습니다.
                     </p>
                     <div className="mini-metrics">
-                      <span>{graph?.nodes.filter(node => node.type === "work_step").length ?? 0} Work Steps</span>
-                      {approvalPoints(graph).length > 0 && <span>승인 지점 {approvalPoints(graph).length}</span>}
+                      <span>{original?.nodes.filter(node => node.type === "work_step").length ?? 0} Work Steps</span>
+                      {approvalPoints(original).length > 0 && <span>승인 지점 {approvalPoints(original).length}</span>}
                       <span>{mode === "live" ? "Live · 실제 AI" : mode === "demo" ? "Demo · 고정 예시" : "MODE UNKNOWN"}</span>
                     </div>
                   </div>
