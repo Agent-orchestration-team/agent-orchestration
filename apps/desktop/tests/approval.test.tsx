@@ -553,6 +553,6 @@ it("tells a run that stopped for approval apart from one that ended, when the pe
     taskId: run.taskId, runId: run.runId, mode: "demo", status: "waiting_approval", markdown: "", draft: null, review: null, error: null, issues: [], artifacts: [], recordPath: folder + "execution.json",
   }));
   history.replaceState(null, "", "/");
-  await act(() => useWorkspace.getState().runPlan(run.taskId, "demo", run.title));
+  await act(() => useWorkspace.getState().runPlan(run.taskId, "demo", run.title, run.graph!));
   expect(useWorkspace.getState().error).toBe("승인을 기다리며 멈췄습니다 · 실행 기록에서 기다리는 단계를 확인하세요.");
 });

@@ -19,9 +19,10 @@ import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import { useGraphLayout } from "../app/useGraphLayout";
 import { Graph, stepLabel } from "../components/Graph";
+import { Dialog, Empty, Status, StepBadge, statusLabel } from "../components/ui";
+import type { StepProgress } from "../domain/stepProgress";
 import { canRemoveStep, portNames } from "../domain/graphEdit";
 import { useGraphEditor } from "../app/useGraphEditor";
-import { Dialog, Empty, Status, statusLabel } from "../components/ui";
 import MarkdownContent from "../components/markdown/MarkdownContent";
 import { attachmentTypes, readTextFiles } from "../domain/attachments";
 import { approvalPointIssue, approvalPoints, runStatus } from "../domain/approval";
@@ -38,7 +39,45 @@ export function planInputs(graph: Plan | null | undefined): InputField[] {
     .map(port => ({ name: port.name, description: port.description ?? "", required: port.required ?? true, type: port.type ?? "text" }));
 }
 
+function ProgressBar({ progress }: { progress: StepProgress }) {
+  const { steps, revisions } = progress;
+  const done = steps.filter(step => step.status === "Completed" && !step.requested).length;
+  const running = steps.filter(step => step.status === "Running").map(step => ` · ‘${step.name}’ 실행 중`).join("");
+  const revision = revisions ? ` · 자동 수정 ${revisions}/2` : "";
+  return (
+    <div className="run-progress" role="progressbar" aria-valuenow={done} aria-valuemax={steps.length}
+      aria-label={`${steps.length}단계 중 ${done}단계 완료${running}${revision}`}>
+      <span style={{ width: `${(done / steps.length) * 100}%` }} />
+    </div>
+  );
+}
+
+function ProgressPreview({ progress }: { progress: StepProgress }) {
+  const { steps, revisions } = progress;
+  const current = steps.flatMap((step, index) =>
+    step.status === "Running" ? [`‘${step.name}’(${index + 1}/${steps.length})`] : [],
+  );
+  return (
+    <>
+      <div className="notice small" role="status">
+        <strong>{current.length ? `실행 중 · ${current.join(", ")}` : "실행 중"}</strong>
+        {revisions > 0 && <div>검토가 수정을 요청했습니다 · 자동 수정 {revisions}/2</div>}
+      </div>
+      <div className="activity-list step-activity">
+        {steps.map(step => (
+          <div className="activity-item" key={step.id}>
+            <span className={`activity-dot ${step.status === "Completed" ? "done" : step.status === "Failed" ? "error" : ""}`} />
+            <strong>{step.name}</strong>
+            <StepBadge step={step} />
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
 export function WorkflowPage({ taskId }: { taskId: string }) {
+  const progress = useWorkspace(state => state.job?.taskId === taskId ? state.progress : undefined);
   const s = useWorkspace(useShallow(state => ({ inputs: state.inputs[taskId], job: state.job, navigate: state.navigate, plans: state.plans[taskId], revision: state.revision, runErrors: state.runErrors[taskId], runPlan: state.runPlan, select: state.select, selected: state.selected })));
   const [retry, setRetry] = useState(0);
   const { page, error } = useQuery({ action: "get_workflow", taskId }, s.revision + retry);
@@ -162,7 +201,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
           </button>
         </div>
       </header>
-      {running && (
+      {progress?.steps.length ? <ProgressBar progress={progress} /> : running && (
         <div className="run-progress indeterminate" role="progressbar" aria-label="Workflow 실행 중">
           <span />
         </div>
@@ -245,6 +284,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                 graph={graph}
                 positions={draft?.positions ?? layout.positions}
                 running={running}
+                steps={progress?.steps}
                 list={list}
                 selected={selected}
                 onSelect={select}
@@ -329,7 +369,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                       <p>{workflow.goal}</p>
                     </div>
                   )}
-                  {running && (
+                  {progress ? <ProgressPreview progress={progress} /> : running && (
                     <div className="notice small" role="status">
                       <strong>실행 중입니다.</strong> 단계별 진행은 실행이 끝난 뒤 실행 기록에 표시됩니다. 최대 약 5분이 걸릴 수 있습니다.
                     </div>
@@ -449,7 +489,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
               disabled={!!problem || !!s.job}
               onClick={() => {
                 setConfirming(false);
-                void s.runPlan(taskId, mode, workflow.title);
+                if (original) void s.runPlan(taskId, mode, workflow.title, original);
               }}
             >
               실행 승인

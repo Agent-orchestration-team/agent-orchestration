@@ -1371,6 +1371,17 @@ code {
   /* Ports straddle the card boundary; keep their full hit targets exposed. */
   overflow: visible;
 }
+.step-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.graph-step[data-status="Skipped"] .step-head,
+.graph-step[data-status="Skipped"] .step-body > :is(strong, p),
+.graph-step[data-status="Skipped"] .react-flow__handle {
+  opacity: 0.45;
+}
+.graph-step[data-status="Running"],
 .graph-step.selected {
   border-color: var(--node-accent);
   box-shadow: 0 0 0 2px var(--node-ring);
@@ -1907,6 +1918,14 @@ code {
   align-items: flex-start;
   padding: 0 0 20px;
   position: relative;
+}
+.step-activity .activity-item {
+  align-items: center;
+  padding-bottom: 10px;
+}
+.step-activity .activity-item strong {
+  flex: 1;
+  overflow-wrap: anywhere;
 }
 .activity-item:before {
   content: '';
