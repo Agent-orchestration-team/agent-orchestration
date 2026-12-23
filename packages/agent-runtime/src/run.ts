@@ -5,7 +5,7 @@ import { AgentError, ProviderError, type ModelResult } from "./types.js";
 import { openai } from "./providers/openai.js";
 import { gemini } from "./providers/gemini.js";
 import type { Transport } from "./providers/http.js";
-import { STEP_CONTEXT_CHARS } from "./execution/run.js";
+import { STEP_CONTEXT_CHARS } from "./execution/context.js";
 
 export async function runModel(provider: string, prompt: string, env: NodeJS.ProcessEnv = process.env, transport: Transport = fetch, options: { system?: string; signal?: AbortSignal; responseSchema?: Record<string, unknown>; maxOutputTokens?: number } = {}): Promise<ModelResult> {
   providerId(provider);
