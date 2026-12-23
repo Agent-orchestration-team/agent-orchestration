@@ -141,7 +141,7 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 
 | 경로 | 스키마 | OpenAI 직접 | 학교 Gateway(FactChat) | Gemini 직접 |
 | --- | --- | --- | --- | --- |
-| 단계 실행 | `stepResponseSchema`(`src/execution/schema.ts:3-15`) | `text.format`, 이름 `workflow_step`, `strict: true`(`src/providers/openai.ts:7`) | `response_format.json_schema`, 이름 `workflow_step`(`src/providers/factchat.ts:21`) | 호출 전에 거부(`src/run.ts:13-14`) |
+| 단계 실행 | `stepResponseSchema`(`src/execution/schema.ts:3-15`) | `text.format`, 이름 `workflow_step`, `strict: true`(`src/providers/openai.ts:7`) | `response_format.json_schema`, 이름 `workflow_step`(`src/providers/factchat.ts:21`) | `generationConfig.responseFormat.text`, 이름 없음(`src/providers/gemini.ts`, KAN-18) |
 | 계획 생성 | `responseJsonSchema()` | `text.format`, 이름 `workflow_draft`(`src/generator/provider.ts:61`) | `response_format.json_schema`, 이름 `workflow_draft`(`:58`) | 지원 안 함. `CONFIG_UNSUPPORTED`(`:106`) |
 
 **스키마 모양** — `stepResponseSchema`는 `{outputs, verdict, issues}`입니다.
@@ -170,7 +170,7 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 
 **지원하지 않을 때**
 
-- 단계 실행: Gemini 직접 연결이면 호출 전에 "구조화 실행" 문구로 실패하고 `STRUCTURED_OUTPUT_UNSUPPORTED`가 됩니다(`src/run.ts:13-14`, `src/execution/errors.ts:10`, 화면 `apps/desktop/src/domain/run.ts:46`).
+- 단계 실행: 스키마를 Claude·Gemini 본사 형식으로 옮길 수 없으면 그 요청만 호출 전에 `STRUCTURED_OUTPUT_UNSUPPORTED`로 실패합니다(`src/providers/anthropic.ts`의 `anthropicSchema`, `src/providers/gemini.ts`의 `geminiSchema`).
 - 계획 생성: Gemini·Claude 직접 연결은 설정 단계에서 막힙니다(`src/generator/provider.ts:106`).
 
 ### 3.2 출력 계약 (D5·D7 확정, 나머지 제안)
@@ -223,7 +223,7 @@ OutputContract
 | --- | --- | --- | --- |
 | OpenAI | `content[].type==='refusal'` → "거절"(`src/providers/openai.ts:12`) | `status!=='completed'` → "정상 완료"(`:13`) | `requireText`(`src/providers/http.ts:60-63`) |
 | FactChat | `message.refusal` → "거절"(`src/providers/factchat.ts:9`) | `finish_reason!=='stop'` → "정상 완료"(`:10-11`) | `requireText` |
-| Gemini | 구분 없음 | `finishReason!=='STOP'`이면 안전 차단도 "정상 완료"(`src/providers/gemini.ts:13`) | `requireText` |
+| Gemini | 안전 필터 차단(`promptFeedback.blockReason`, `finishReason: SAFETY` 등) → `blocked`. 종류는 진단 문구에만(`src/providers/gemini.ts`, 도구 루프 공통, KAN-18) | 그 밖에 `STOP`이 아니면 `incomplete` | `requireText` |
 
 **새 공급자를 더할 때 지금 고쳐야 하는 곳**
 
@@ -475,7 +475,7 @@ AI 쪽 작업은 실제 모델 호출 없이 개발·검증합니다. 목표는 
 | SDK | 공급자 SDK는 Adapter 내부에서만 | SDK 없이 HTTP 직접(`src/providers/http.ts:35-59`). 기획과 어긋나지 않음 |
 | 오류 분류 | Error Category와 공급자별 재시도 정책 분리(08. 위험요소 및 대응) | 문구 부분 문자열로 분류(`src/execution/errors.ts:9-15`). 단계 실행은 재시도 없음, 계획 생성만 재시도(`src/generator/generate.ts:62-74`) |
 | Prompt / Context | Work Step은 Prompt 하나 중심, System Context·Tool 정보·선행 Output은 Runtime이 조합(04. Workflow 설계) | 계획의 `task`(목적·지시·완료 조건 등 여러 필드)를 그대로 JSON에 넣음(`src/execution/run.ts:97`). 조합은 실행 엔진 함수 안에 있음(`:95-108`) |
-| Structured Output | `response_format` 공통 필드 | OpenAI·Gateway는 strict JSON Schema(`src/providers/openai.ts:7`, `factchat.ts:21`), Gemini 직접은 미지원(`src/run.ts:13-14`) |
+| Structured Output | `response_format` 공통 필드 | OpenAI·Gateway는 strict JSON Schema(`src/providers/openai.ts:7`, `factchat.ts:21`), Gemini 직접은 `responseFormat`(`src/providers/gemini.ts`) |
 | Agent Loop | Work Step `Execution: Auto/Model/Agent`, Tools `Auto/선택` | 앱 경로는 단발 호출만. 도구 루프는 Sidecar 경로에만(`src/workflow/executors.ts:17`) |
 | Tool 계약 | `ToolRequest`/`ToolResult`, Tool Registry → Local(Rust Gateway)·MCP·Remote | Runtime 안의 `text_stats` 하나(`src/tools/registry.ts`). Gateway·MCP 없음 |
 | 실행 기록 단위 | Run·NodeRun·Attempt, 재시도는 Attempt로 남김(05. 도메인 및 실행 모델) | `ExecutionRecord.steps[]`에 시도마다 한 줄(`attempt` 번호, `src/execution/run.ts:31,120`). API 재시도·형식 재시도는 기록 없음 |

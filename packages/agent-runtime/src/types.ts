@@ -22,10 +22,13 @@ export class ProviderError extends AgentError {
   /** HTTP status, only for `http`. */
   readonly status: number | null;
   readonly usage: Usage | null;
-  constructor(readonly code: ProviderErrorCode, message: string, detail: { retryable?: boolean; status?: number; usage?: Usage | null } = {}) {
+  /** Which safety filter stopped it, only for `blocked`. A documented name chosen by the adapter, for diagnostics only (D6). */
+  readonly blockKind: string | null;
+  constructor(readonly code: ProviderErrorCode, message: string, detail: { retryable?: boolean; status?: number; usage?: Usage | null; blockKind?: string | null } = {}) {
     super(message);
     this.retryable = detail.retryable ?? false;
     this.status = detail.status ?? null;
     this.usage = detail.usage ?? null;
+    this.blockKind = detail.blockKind ?? null;
   }
 }

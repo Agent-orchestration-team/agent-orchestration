@@ -41,8 +41,25 @@ test('스키마 미지원 모델의 HTTP 400을 일반 출력으로 자동 재�
   await assert.rejects(runModel('openai', '작업', { AI_BACKEND: 'factchat', FACTCHAT_API_KEY: 'secret', OPENAI_MODEL: 'test' }, async () => { calls++; return new Response('', { status: 400 }); }, { responseSchema: schema }), /HTTP 400/);
   assert.equal(calls, 1);
 });
-test('본사 Gemini 구조화 실행은 호출 전에 명시적으로 차단', async () => {
-  let calls = 0;
-  await assert.rejects(runModel('gemini', '작업', { AI_BACKEND: 'direct', GEMINI_API_KEY: 'secret', GEMINI_MODEL: 'test' }, async () => { calls++; return Response.json({}); }, { responseSchema: schema }), /구조화 실행/);
-  assert.equal(calls, 0);
+// The adapter only carries the schema; checking the answer stays in execution/step.ts, so the diagnostic phase is the same for every provider.
+test('본사 Gemini 직접 연결로 구조화 실행: 완료, 형식 위반 단계, 차단 종류 기록', async () => {
+  type Answer = { outputs: Record<string, string>; verdict: unknown; issues: string[] };
+  const run = (reply: (answer: Answer, review: boolean) => unknown) => executeDraft({ outcome: 'draft', request: DEMO_REQUEST, response: sampleDraft() }, { proposals: 'A/B/C 자료', requirements: '첨부만 사용' },
+    async (prompt, signal, responseSchema) => (await runModel('gemini', prompt, { AI_BACKEND: 'direct', GEMINI_API_KEY: 'secret', GEMINI_MODEL: 'test' }, async (_url, init) => {
+      const wire = JSON.parse(String(init?.body)).generationConfig.responseFormat.text.schema, review = wire.properties.verdict.type === 'string';
+      return Response.json(reply({ outputs: Object.fromEntries(wire.properties.outputs.required.map((p: string) => [p, '결과'])), verdict: review ? 'pass' : null, issues: [] }, review));
+    }, { signal, responseSchema: responseSchema! })).text, new AbortController().signal);
+  const stop = (text: string) => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text }] } }] });
+  const done = await run(answer => stop(JSON.stringify(answer)));
+  assert.equal(done.status, 'completed', JSON.stringify(done.diagnostic));
+  // A work step's verdict is read as null whatever the model sent.
+  assert.equal((await run((answer, review) => stop(JSON.stringify(review ? answer : { ...answer, verdict: 'pass' })))).status, 'completed');
+  const prose = await run(answer => stop('설명 ' + JSON.stringify(answer)));
+  assert.deepEqual([prose.status, prose.error, prose.diagnostic?.phase], ['failed', 'MODEL_INVALID_JSON', 'json_parse']);
+  const extra = await run(answer => stop(JSON.stringify({ ...answer, issues: 'x' })));
+  assert.deepEqual([extra.status, extra.error, extra.diagnostic?.phase], ['failed', 'MODEL_OUTPUT_SCHEMA_INVALID', 'output_validation']);
+  assert.match(JSON.stringify(extra.diagnostic), /issues: invalid_type/);
+  const blocked = await run(() => ({ candidates: [{ finishReason: 'SAFETY' }] }));
+  assert.deepEqual([blocked.status, blocked.error, blocked.diagnostic?.phase], ['failed', 'MODEL_REFUSAL', 'model_call']);
+  assert.match(blocked.diagnostic!.message, /차단: SAFETY\)/);
 });

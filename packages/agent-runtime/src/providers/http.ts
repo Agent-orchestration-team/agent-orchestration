@@ -72,10 +72,10 @@ export function usageOf(input: unknown, output: unknown, total: unknown): Usage 
   const count = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
   return count(input) && count(output) && count(total) ? { input_tokens: input, output_tokens: output, total_tokens: total } : null;
 }
-/** Turns an abnormal finish into its coded error. `subject` names the request in the message, e.g. "OpenAI 응답이". */
-export function requireFinish(finish: FinishReason, subject: string, usage: Usage | null, toolsAllowed = false): void {
+/** Turns an abnormal finish into its coded error. `subject` names the request in the message, e.g. "OpenAI 응답이". `blockKind` is a known filter name. */
+export function requireFinish(finish: FinishReason, subject: string, usage: Usage | null, toolsAllowed = false, blockKind: string | null = null): void {
   if (finish === "completed" || (finish === "tool_calls" && toolsAllowed)) return;
   if (finish === "refused") throw new ProviderError("refused", `${subject} 거절되었습니다.`, { usage });
-  if (finish === "blocked") throw new ProviderError("blocked", `${subject} 안전 필터에 막혀 거절되었습니다.`, { usage });
+  if (finish === "blocked") throw new ProviderError("blocked", `${subject} 안전 필터에 막혀 거절되었습니다.`, { usage, blockKind });
   throw new ProviderError("incomplete", `${subject} 정상 완료되지 않았습니다. 출력 한도와 모델 지원 여부를 확인하세요.`, { usage });
 }
