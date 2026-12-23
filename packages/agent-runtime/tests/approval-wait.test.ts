@@ -638,6 +638,10 @@ test('문맥 한도(리뷰 재현: 원문·첨부 20,000자씩): 승인 지점�
   assert.deepEqual(shape(marked.record), shape(plain.record));
   assert.deepEqual(marked.events, plain.events);
   assert.deepEqual(marked.record.diagnostic, plain.record.diagnostic);
+  // The diagnostic names each input with its length and origin (KAN-15), though the check before the wait found the limit.
+  assert.match(marked.record.diagnostic!.message, /40,000자.*현재 \d{2},\d{3}자/);
+  assert.deepEqual(marked.record.diagnostic!.fields.slice(0, 2), ['in_input', 'in_attachment'].map((p, i) => `inputs.${p} ← input.${['source', 'attachment'][i]}: 20002자`));
+  assert.match(marked.record.diagnostic!.fields[2]!, /^instructions: \d+자$/);
   // Inputs that fit: the same mark waits as before.
   const fits = await run(['a'], { source: '가'.repeat(15_000), attachment: '나'.repeat(15_000) });
   assert.equal(fits.record.status, 'waiting_approval');

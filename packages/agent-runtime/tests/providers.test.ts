@@ -3,6 +3,15 @@ import { test } from 'node:test';
 import { runModel } from '../src/run.js';
 import { MAX_RESPONSE_BYTES, type Transport } from '../src/providers/http.js';
 import { modelFailure } from '../src/execution/errors.js';
+import { isRetryable } from '../src/execution/step.js';
+import { stepResponseSchema } from '../src/execution/schema.js';
+import { responseJsonSchema } from '../src/generator/schema.js';
+import { anthropic, anthropicSchema } from '../src/providers/anthropic.js';
+import { openai } from '../src/providers/openai.js';
+import { createToolSession } from '../src/providers/tool-session.js';
+import { assertWorkflowConfig } from '../src/workflow/executors.js';
+import { WorkflowSchema } from '../src/workflow/schema.js';
+import { AgentError, ProviderError, type ProviderErrorCode } from '../src/types.js';
 import { createOpenAIProvider, GenerationError } from '../src/generator/provider.js';
 const failureCode=async(p:Promise<unknown>)=>{try{await p;}catch(e){return modelFailure(e).code;} assert.fail('오류가 나야 합니다');};
 const env = { OPENAI_API_KEY:'test-openai', OPENAI_MODEL:'test-gpt', GEMINI_API_KEY:'test-google', GEMINI_MODEL:'test-gemini' };
@@ -22,7 +31,7 @@ for (const provider of ['openai','gemini'] as const) {
    assert.ok(init?.signal); assert.equal(init?.redirect,'error');
    return Response.json(outputs[provider]);
   };
-  assert.deepEqual(await runModel(provider,'테스트 ✅',env,transport),{provider,model:provider==='openai'?'test-gpt':`test-${provider}`,text:'답변'});
+  assert.deepEqual(await runModel(provider,'테스트 ✅',env,transport),{provider,model:provider==='openai'?'test-gpt':`test-${provider}`,text:'답변',finish:'completed',usage:null,responseId:null});
   assert.equal(calls,1);
  });
  test(`${provider}: 완료되지 않은 응답을 성공 처리하지 않음`, async () => {
@@ -85,4 +94,148 @@ test('계획 생성: 본문 취소가 실패해도 HTTP 상태 오류 유지',as
  const provider=createOpenAIProvider({key:'k',model:'m'},async()=>broken);
  await assert.rejects(provider.generate({system:'s',context:'c',maxOutputTokens:10,signal:new AbortController().signal}),
   e=>e instanceof GenerationError && e.code==='HTTP_401' && e.retryable===false);
+});
+// --- KAN-17: common contract and coded errors ---
+const providerError=async(p:Promise<unknown>)=>{try{await p;}catch(e){assert.ok(e instanceof ProviderError,String(e));return e;} assert.fail('오류가 나야 합니다');};
+const never:Transport=async()=>{throw new Error('must not call');};
+test('공통 오류 코드는 문구와 관계없이 기존 화면 코드로 바뀐다',()=>{
+ const expected:Record<Exclude<ProviderErrorCode,'http'>,string>={config:'MODEL_CONFIG_ERROR',timeout:'API_TIMEOUT',too_large:'MODEL_RESPONSE_TOO_LARGE',
+  refused:'MODEL_REFUSAL',blocked:'MODEL_REFUSAL',incomplete:'MODEL_INCOMPLETE',empty:'MODEL_EMPTY_OUTPUT',unsupported_output:'STRUCTURED_OUTPUT_UNSUPPORTED',
+  invalid_response:'MODEL_CONNECTION_ERROR',network:'MODEL_CONNECTION_ERROR',cancelled:'CANCELLED'};
+ // The message names another failure on purpose: only the code decides.
+ for(const [code,screen] of Object.entries(expected))assert.equal(modelFailure(new ProviderError(code as ProviderErrorCode,'거절 60초 .env API HTTP 500:')).code,screen);
+ assert.equal(modelFailure(new ProviderError('http','거절',{status:429})).code,'API_HTTP_429');
+ assert.equal(modelFailure(new AgentError('모델이 거절')).code,'MODEL_CONNECTION_ERROR');
+ assert.equal(modelFailure(new Error('거절')).code,'MODEL_CALL_FAILED');
+});
+test('설정 오류·연결 실패·깨진 JSON·빈 답변의 코드',async()=>{
+ assert.equal((await providerError(runModel('openai','hi',{},never))).code,'config');
+ assert.equal((await providerError(runModel('openai','hi',{AI_BACKEND:'typo'},never))).code,'config');
+ const network=await providerError(runModel('openai','hi',env,async()=>{throw new Error('SECRET');}));
+ assert.equal(network.code,'network');assert.equal(network.retryable,true);
+ assert.equal((await providerError(runModel('openai','hi',env,async()=>new Response('<html>')))).code,'invalid_response');
+ assert.equal((await providerError(runModel('openai','hi',env,async()=>Response.json({status:'completed',output:[]})))).code,'empty');
+});
+test('안전 차단은 세 공급자 모두 MODEL_REFUSAL (일반 호출과 도구 호출)',async()=>{
+ const school={AI_BACKEND:'factchat',FACTCHAT_API_KEY:'k',OPENAI_MODEL:'m'};
+ const cases:[string,NodeJS.ProcessEnv,unknown][]=[
+  ['openai',env,{status:'incomplete',incomplete_details:{reason:'content_filter'},output:[]}],
+  ['gemini',env,{candidates:[{finishReason:'SAFETY'}]}],
+  ['gemini',env,{promptFeedback:{blockReason:'SAFETY'}}],
+  ['openai',school,{choices:[{finish_reason:'content_filter',message:{content:''}}]}],
+ ];
+ for(const [provider,settings,payload] of cases)for(const pending of [runModel(provider,'hi',settings,async()=>Response.json(payload)),
+  createToolSession(provider,'hi','지시',settings,async()=>Response.json(payload)).next([])]){
+  const error=await providerError(pending);assert.equal(error.code,'blocked');assert.equal(modelFailure(error).code,'MODEL_REFUSAL');
+ }
+});
+test('사용량·응답 ID를 공통 모양으로 돌려주고, 미완료 오류에도 사용량을 남긴다',async()=>{
+ const usage={input_tokens:3,output_tokens:4,total_tokens:7};
+ const o=await runModel('openai','hi',env,async()=>Response.json({...outputs.openai,id:'resp_1',usage}));
+ assert.deepEqual([o.finish,o.usage,o.responseId],['completed',usage,'resp_1']);
+ const g=await runModel('gemini','hi',env,async()=>Response.json({...outputs.gemini,responseId:'g1',usageMetadata:{promptTokenCount:3,candidatesTokenCount:1,thoughtsTokenCount:3,totalTokenCount:7}}));
+ assert.deepEqual([g.usage,g.responseId],[usage,'g1']);
+ const f=await runModel('gemini','hi',{AI_BACKEND:'factchat',FACTCHAT_API_KEY:'k',GEMINI_MODEL:'m'},async()=>Response.json({id:'c1',choices:[{finish_reason:'stop',message:{content:'답변'}}],usage:{prompt_tokens:3,completion_tokens:4,total_tokens:7}}));
+ assert.deepEqual([f.usage,f.responseId],[usage,'c1']);
+ assert.deepEqual((await providerError(runModel('openai','hi',env,async()=>Response.json({status:'incomplete',output:[],usage})))).usage,usage);
+});
+test('출력 토큰 한도: 직접 8,192, Gateway 16,384, 호출하는 쪽 값 우선',async()=>{
+ const direct={...env,AI_BACKEND:'direct',CLAUDE_API_KEY:'k',CLAUDE_MODEL:'m'},school={...direct,AI_BACKEND:'factchat',FACTCHAT_API_KEY:'k'};
+ const sent=async(provider:string,settings:NodeJS.ProcessEnv,options={})=>{
+  let body:any;await assert.rejects(runModel(provider,'hi',settings,async(_u,init)=>{body=JSON.parse(String(init?.body));return Response.json({});},options));
+  return body.max_output_tokens??body.max_tokens??body.generationConfig.maxOutputTokens;
+ };
+ for(const provider of ['openai','gemini','claude']){
+  assert.equal(await sent(provider,direct),8192);assert.equal(await sent(provider,school),16384);
+  assert.equal(await sent(provider,direct,{maxOutputTokens:1234}),1234);assert.equal(await sent(provider,school,{maxOutputTokens:1234}),1234);
+ }
+});
+test('계획 생성 요청도 같은 계약에 담긴다 (이름·스키마를 호출하는 쪽이 정함)',async()=>{
+ let body:any;
+ await openai({key:'k',model:'m'},async(_u,init)=>{body=JSON.parse(String(init?.body));return Response.json(outputs.openai);})
+  .generate({system:'s',prompt:'c',maxOutputTokens:10,output:{name:'workflow_draft',schema:responseJsonSchema()}});
+ assert.deepEqual(body.text.format,{type:'json_schema',name:'workflow_draft',strict:true,schema:responseJsonSchema()});
+});
+
+// --- KAN-17: Anthropic direct. Response shapes follow the official docs:
+// https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons
+// https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules
+const claudeEnv={AI_BACKEND:'direct',CLAUDE_API_KEY:'test-anthropic',CLAUDE_MODEL:'test-claude',OPENAI_API_KEY:'test-openai',FACTCHAT_API_KEY:'test-school'};
+const message=(extra:object={})=>({id:'msg_1',type:'message',role:'assistant',content:[{type:'thinking',thinking:'비공개 추론'},{type:'text',text:'답변'}],
+ stop_reason:'end_turn',stop_sequence:null,stop_details:null,usage:{input_tokens:10,cache_creation_input_tokens:null,cache_read_input_tokens:2,output_tokens:5},...extra});
+test('claude 직접 연결: 요청 형식·인증 분리·답변 추출',async()=>{
+ let calls=0;
+ const result=await runModel('claude','테스트 ✅',claudeEnv,async(url,init)=>{
+  calls++;const h=new Headers(init?.headers);
+  assert.equal(String(url),'https://api.anthropic.com/v1/messages');assert.equal(init?.method,'POST');
+  assert.equal(h.get('x-api-key'),'test-anthropic');assert.equal(h.get('anthropic-version'),'2026-10-21');assert.equal(h.get('authorization'),null);
+  assert.deepEqual(JSON.parse(String(init?.body)),{model:'test-claude',max_tokens:8192,system:'지시',messages:[{role:'user',content:'테스트 ✅'}]});
+  assert.ok(init?.signal);assert.equal(init?.redirect,'error');
+  return Response.json(message());
+ },{system:'지시'});
+ assert.deepEqual(result,{provider:'claude',model:'test-claude',text:'답변',finish:'completed',usage:{input_tokens:12,output_tokens:5,total_tokens:17},responseId:'msg_1'});
+ assert.equal(calls,1);
+});
+test('claude 직접 연결: 단계 스키마를 output_config로 보내고 개수·길이 제한은 설명으로 옮긴다',async()=>{
+ const schema=stepResponseSchema([{name:'report',required:true},{name:'note',required:false}],true),before=structuredClone(schema);
+ let body:any;
+ await runModel('claude','작업',claudeEnv,async(_u,init)=>{body=JSON.parse(String(init?.body));return Response.json(message({content:[{type:'text',text:'{}'}]}));},{responseSchema:schema});
+ assert.deepEqual(body.output_config,{format:{type:'json_schema',schema:{
+  type:'object',additionalProperties:false,required:['outputs','verdict','issues'],properties:{
+   outputs:{type:'object',additionalProperties:false,required:['report','note'],properties:{
+    report:{type:'string',description:'{minLength: 1, maxLength: 20000}'},note:{type:'string',description:'{maxLength: 20000}'}}},
+   verdict:{type:'string',enum:['pass','needs_revision']},
+   issues:{type:'array',items:{type:'string',description:'{minLength: 1}'},description:'{maxItems: 30}'}}}}});
+ assert.deepEqual(schema,before,'호출한 쪽의 스키마를 바꾸지 않는다');
+});
+test('claude 직접 연결: 옮길 수 없는 스키마는 호출 전에 STRUCTURED_OUTPUT_UNSUPPORTED',async()=>{
+ for(const schema of [{type:'object',additionalProperties:true},{type:'object',properties:{a:{oneOf:[{type:'string'}]}}},{$ref:'https://example.com/x'},
+  {type:'string',nullable:true},{type:'string',anyOf:[{type:'null'}]},{enum:[{a:1}]},{type:'array',items:[{type:'string'}]}]){
+  assert.throws(()=>anthropicSchema(schema),{code:'unsupported_output'},JSON.stringify(schema));
+  assert.equal(await failureCode(runModel('claude','작업',claudeEnv,never,{responseSchema:schema})),'STRUCTURED_OUTPUT_UNSUPPORTED');
+ }
+ assert.deepEqual(anthropicSchema({type:'object',description:'설명',properties:{when:{type:'string',format:'date'},code:{type:'string',format:'custom'}},$defs:{a:{type:'null'}}}),
+  {type:'object',description:'설명',additionalProperties:false,properties:{when:{type:'string',format:'date'},code:{type:'string',description:'{format: "custom"}'}},$defs:{a:{type:'null'}}});
+});
+test('claude 직접 연결: 거절·미완료·빈 답변·깨진 응답 분류',async()=>{
+ for(const [payload,code,screen] of [
+  [message({stop_reason:'refusal',stop_details:{type:'refusal',category:'cyber',explanation:'RAW'}}),'refused','MODEL_REFUSAL'],
+  ...['max_tokens','model_context_window_exceeded','schema_enforcement_failed','pause_turn','tool_use','new_reason',null]
+   .map(stop_reason=>[message({stop_reason}),'incomplete','MODEL_INCOMPLETE'] as const),
+  [{},'incomplete','MODEL_INCOMPLETE'],
+  [message({content:[]}),'empty','MODEL_EMPTY_OUTPUT'],
+ ] as const){
+  const error=await providerError(runModel('claude','hi',claudeEnv,async()=>Response.json(payload)));
+  assert.equal(error.code,code);assert.equal(modelFailure(error).code,screen);assert.ok(!error.message.includes('RAW'));
+  if('usage' in payload)assert.equal(error.usage?.total_tokens,17);
+ }
+ assert.equal(await failureCode(runModel('claude','hi',claudeEnv,async()=>new Response('not json'))),'MODEL_CONNECTION_ERROR');
+});
+test('claude 직접 연결: HTTP 401·429·529와 크기 초과',async()=>{
+ for(const [status,retryable] of [[401,false],[429,true],[529,true]] as const){
+  const error=await providerError(runModel('claude','hi',claudeEnv,async()=>new Response('SECRET RAW ERROR',{status})));
+  assert.deepEqual([error.code,error.status,error.retryable],['http',status,retryable]);
+  assert.equal(modelFailure(error).code,`API_HTTP_${status}`);assert.equal(isRetryable(modelFailure(error).code),retryable);
+  assert.ok(!error.message.includes('SECRET'));
+ }
+ const chunk=new Uint8Array(64*1024).fill(32);
+ for(const big of [()=>new Response(new ReadableStream({pull(c){c.enqueue(chunk);}})),()=>new Response('{}',{headers:{'content-length':String(MAX_RESPONSE_BYTES+1)}})])
+  assert.equal(await failureCode(runModel('claude','hi',claudeEnv,async()=>big())),'MODEL_RESPONSE_TOO_LARGE');
+});
+test('claude 직접 연결: 취소 신호를 전달하고, 이미 취소했으면 호출하지 않는다',async()=>{
+ const c=new AbortController();
+ const pending=providerError(runModel('claude','hi',claudeEnv,(_u,init)=>new Promise((_r,reject)=>{init!.signal!.addEventListener('abort',()=>reject(init!.signal!.reason));queueMicrotask(()=>c.abort());}),{signal:c.signal}));
+ assert.equal((await pending).code,'cancelled');
+ assert.equal((await providerError(anthropic({key:'k',model:'m'},never).generate({prompt:'p',system:'s',maxOutputTokens:1,signal:c.signal}))).code,'cancelled');
+});
+test('claude 직접 연결: 키·모델 누락은 호출 전 안내, 학교 키로 대체하지 않음',async()=>{
+ const missing=await providerError(runModel('claude','hi',{...claudeEnv,CLAUDE_API_KEY:' '},never));
+ assert.equal(missing.message,'.env에 CLAUDE_API_KEY를 입력하세요.');assert.equal(modelFailure(missing).code,'MODEL_CONFIG_ERROR');
+ assert.match((await providerError(runModel('claude','hi',{...claudeEnv,CLAUDE_MODEL:''},never))).message,/CLAUDE_MODEL/);
+});
+test('claude 직접 연결: 도구 단계는 호출·저장 전에 막는다 (키가 다른 공급자로 가지 않음)',()=>{
+ assert.throws(()=>createToolSession('claude','hi','지시',claudeEnv,never),{code:'config'});
+ const workflow=(tools:boolean)=>WorkflowSchema.parse({schemaVersion:1,id:'w',name:'w',steps:[{id:'a',agent:'writer',provider:'claude',...(tools?{tools:{maxModelCalls:2,maxToolCalls:1}}:{})}]});
+ assert.throws(()=>assertWorkflowConfig(workflow(true),claudeEnv),{code:'config'});
+ assert.doesNotThrow(()=>assertWorkflowConfig(workflow(false),claudeEnv));
 });

@@ -10,6 +10,7 @@ import { stopFailure } from './errors.js';
 import { ReadyQueue, runSlots, saveQueue } from './scheduler.js';
 import { writerIds, type Attempt, type NodeRun } from './node-runs.js';
 import { exclusionPlan, rejectImpact } from './partial.js';
+import { outputLengthTargets } from './context.js';
 
 export { STEP_CONTEXT_CHARS, type StepCall } from './step.js';
 export { nodeRunsOf, type NodeRun, type Attempt } from './node-runs.js';
@@ -20,8 +21,6 @@ export type StepStatus = 'Running' | 'Completed' | 'Attention' | 'Failed' | 'Can
 /** sequence counts events of one run from 1 (KAN-40); reason explains a Skipped step. */
 /** reused (KAN-46): a resumed run took this step's result from the original record without a model call. */
 export type StepObserver = (event: { stepId: string; status: StepStatus; runId: string; sequence: number; reason?: EventReason; reused?: true }) => void;
-// Reserve the remaining space for original inputs, task instructions and JSON framing.
-const INTERMEDIATE_OUTPUT_CHARS = STEP_CONTEXT_CHARS * 0.6;
 
 export const ExecutionInput = z.record(z.string(), z.string().min(1).max(20000));
 export const RevisionOptions = z.object({ maxRevisions: z.number().int().min(0).max(3).default(2) }).strict();
@@ -265,29 +264,15 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     };
     // The ports a node reads, from the results so far. A left-out or blocked source has no result (KAN-49): its ports stay empty.
     const route = (n: Workflow['nodes'][number]) => {
-      const inputs: Record<string, string> = {};
+      const inputs: Record<string, string> = {}, sources: Record<string, string> = {};
       for (const e of workflow.edges.filter(e => e.target_node === n.id)) {
         const v = results.get(e.source_node)?.[e.source_port];
-        if (v !== undefined) inputs[e.target_port] = v;
+        if (v !== undefined) { inputs[e.target_port] = v; sources[e.target_port] = `${e.source_node}.${e.source_port}`; }
       }
       const missing = (left.partial.get(n.id) ?? []).map(m => rejected.includes(m.source_node) ? { ...m, reason: 'rejected' as const } : m);
       // A source blocked behind a rejected step is missing because of the rejection too: the prompt says so.
       const rejection = missing.some(m => m.reason === 'rejected' || left.blocked.get(m.source_node)?.some(id => rejected.includes(id)));
-      return { inputs, missing, cut: missing.length ? { missing, rejection } : {} };
-    };
-    // A work product may feed several consumers. Budget for the tightest downstream
-    // fan-in; leave room for JSON, task instructions and the original request.
-    const outputTargets = (n: Workflow['nodes'][number]) => {
-      const outputLengthTargets: Record<string, number> = {};
-      for (const port of n.output_ports) {
-        const consumers = workflow.edges.filter(edge => edge.source_node === n.id && edge.source_port === port.name
-          && workflow.nodes.some(target => target.id === edge.target_node && target.type === 'work_step'));
-        if (consumers.length) {
-          const fanIn = Math.max(...consumers.map(edge => workflow.edges.filter(input => input.target_node === edge.target_node).length));
-          outputLengthTargets[port.name] = Math.floor(INTERMEDIATE_OUTPUT_CHARS / fanIn);
-        }
-      }
-      return outputLengthTargets;
+      return { inputs, sources, missing, cut: missing.length ? { missing, rejection } : {} };
     };
     // Approval points (KAN-64, design 3.1): a ready step marked before_run and not approved in this run chain does not run.
     // It waits without an attempt and without a slot; the steps after it stay pending and leave the queue. Other branches
@@ -333,7 +318,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
         const fits = () => {
           try {
             stepPrompt({ node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, ...cut,
-              limits: { contextChars: STEP_CONTEXT_CHARS, outputChars: outputTargets(n) } });
+              limits: { contextChars: STEP_CONTEXT_CHARS, outputChars: outputLengthTargets(workflow, n) } });
             return true;
           } catch { return false; }
         };
@@ -347,17 +332,18 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
       };
       begin(tracked?.attempts.length ? 'revision' : 'initial');
       try {
-        const { inputs, missing, cut } = route(n);
+        const { inputs, sources, missing, cut } = route(n);
         // Only a step that accepts partial input may leave out the ports of a missing source; any other empty port fails.
         for (const p of n.input_ports) if (p.required && !inputs[p.name]?.trim() && !missing.some(m => m.port === p.name)) throw new Error('MISSING_STEP_INPUT');
         if (n.type === 'output') { record.output = inputs; return true; }
         const isReview = n.task!.kind === 'final_review';
-        const outputLengthTargets = outputTargets(n);
+        // A work product may feed several consumers: the Context Builder budgets for the tightest downstream fan-in.
+        const outputChars = outputLengthTargets(workflow, n);
         let result: Awaited<ReturnType<typeof runStep>>;
         for (let retry = 0; ; retry++) {
           result = await runStep({
             node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, ...cut,
-            limits: { contextChars: STEP_CONTEXT_CHARS, outputChars: outputLengthTargets }, signal,
+            limits: { contextChars: STEP_CONTEXT_CHARS, outputChars }, sources: { inputs: sources, inputNode: inputNode.id }, signal,
             beforeCall: async () => {
               await persist();
               // A retry keeps the step Running; only the first call of an attempt chain reports it.

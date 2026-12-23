@@ -171,7 +171,7 @@ export const Graph = memo(function Graph({
   running?: boolean;
   selected?: string;
   onSelect(id?: string): void;
-  onMove?(positions: Positions): void;
+  onMove?(positions: Positions, dragging?: boolean): void;
   list?: boolean;
 }) {
   // Nodes are rebuilt from props, so keep React Flow's measured sizes here; a node
@@ -297,7 +297,8 @@ export const Graph = memo(function Graph({
     const moved = applyNodeChanges(changes, nodes);
     const next = { ...positions };
     for (const node of moved) next[node.id] = node.position;
-    if (changes.some(item => item.type === "position")) onMove(next);
+    if (changes.some(item => item.type === "position"))
+      onMove(next, changes.some(item => item.type === "position" && item.dragging));
   };
   return (
     <ReactFlow

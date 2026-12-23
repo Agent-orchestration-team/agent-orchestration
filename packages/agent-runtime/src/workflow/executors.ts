@@ -1,12 +1,13 @@
 import { runAgent, type RunDependencies } from '../agent-runner.js';
 import type { StepExecutor, Workflow } from './schema.js';
 import { executeToolStep, demoToolStep } from './tool-executor.js';
-import { resolveSettings } from '../providers/config.js';
+import { resolveSettings, resolveToolSettings } from '../providers/config.js';
 
 export function assertWorkflowConfig(workflow: Workflow, env: NodeJS.ProcessEnv) {
   for (const provider of new Set(workflow.steps.map(s => s.provider))) {
     resolveSettings(provider, env);
   }
+  for (const step of workflow.steps) if (step.tools) resolveToolSettings(step.provider, env);
 }
 export function liveExecutor(deps: RunDependencies = {}): StepExecutor {
   return async (input) => {
