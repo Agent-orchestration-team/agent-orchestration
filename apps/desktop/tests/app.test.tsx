@@ -62,6 +62,140 @@ function type(text: string) {
   fireEvent.change(request(), { target: { value: text } });
 }
 
+const clickButton = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+it("keeps the same canvas while adding and deleting and protects focused canvas fields", async () => {
+  history.replaceState(null, "", `/workflows/${taskId}`);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "편집" }));
+  const canvas = document.querySelector<HTMLElement>(".canvas-side .react-flow")!;
+  expect(canvas).toBeInTheDocument();
+  clickButton("단계 추가");
+  clickButton("Work Step");
+  expect(canvas).toBeInTheDocument();
+  // A dialog is outside the keyboard handler. Put a real field inside its event path.
+  const input = document.createElement("input");
+  canvas.append(input);
+  input.focus();
+  expect(input).toHaveFocus();
+  expect(fireEvent.keyDown(input, { key: "Delete" })).toBe(true);
+  expect(screen.getByText(/8단계 · 8개 연결/)).toBeVisible();
+  input.remove();
+  fireEvent.keyDown(canvas, { key: "Delete" });
+  expect(screen.getByText(/7단계 · 8개 연결/)).toBeVisible();
+  expect(canvas).toBeInTheDocument();
+});
+
+it("splits the selected connection at the canvas + and keeps both original endpoints", async () => {
+  // Give React Flow node dimensions so jsdom can mount its real edges and label portal.
+  const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(188);
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(120);
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private notify: (entries: { target: Element }[]) => void) {}
+    observe(target: Element) {
+      if (target.classList.contains("react-flow__node")) queueMicrotask(() => {
+        if (target.isConnected) this.notify([{ target }]);
+      });
+    }
+    unobserve() {}
+    disconnect() {}
+  });
+  try {
+    history.replaceState(null, "", `/workflows/${taskId}`);
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "편집" }));
+    clickButton("Steps");
+    fireEvent.click(screen.getByRole("button", { name: /기획안과 조건 입력 · user_request → 기획안 정리/ }));
+    clickButton("Canvas");
+    fireEvent.click(await screen.findByRole("button", { name: "연결 사이에 작업 단계 추가" }));
+    expect(screen.getByText(/8단계 · 9개 연결/)).toBeVisible();
+    clickButton("Steps");
+    expect(screen.getByRole("button", { name: /기획안과 조건 입력 · user_request → 새 작업 단계 · input/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /새 작업 단계 · output → 기획안 정리 · data/ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /기획안과 조건 입력 · user_request → 기획안 정리/ })).toBeNull();
+  } finally {
+    width.mockRestore();
+    height.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps draft steps and positions in memory and runs only the saved plan", async () => {
+  const saved = structuredClone(graph);
+  const key = `agent-workspace:layout:${taskId}`;
+  const layout = JSON.stringify({ input: { x: 40, y: 60 } });
+  localStorage.setItem(key, layout);
+  history.replaceState(null, "", `/workflows/${taskId}`);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "편집" }));
+  clickButton("배치 초기화");
+  clickButton("Steps");
+  for (const name of ["Input", "Work Step", "Output"]) {
+    clickButton("단계 추가");
+    clickButton(name);
+  }
+  expect(screen.getByText(/10단계 · 8개 연결/)).toBeVisible();
+  for (const name of [/새 출력/, /새 입력/, /06 최종 검토/, /01 기획안과 조건 입력/]) {
+    const step = screen.getByRole("button", { name });
+    fireEvent.click(step);
+    expect(screen.getByRole("button", { name: "단계 삭제" })).toBeDisabled();
+    expect(screen.getByText("Input·Output·최종 검토 단계는 지울 수 없습니다.")).toBeVisible();
+    fireEvent.keyDown(step, { key: "Delete" });
+    fireEvent.keyDown(step, { key: "Backspace" });
+    expect(screen.getByText(/10단계 · 8개 연결/)).toBeVisible();
+  }
+  const work = screen.getByRole("button", { name: /새 작업 단계/ });
+  fireEvent.click(work);
+  fireEvent.keyDown(work, { key: "Delete" });
+  expect(screen.getByText(/9단계 · 8개 연결/)).toBeVisible();
+  clickButton("편집 마치기");
+  expect(screen.getByText(/7단계 · 8개 연결/)).toBeVisible();
+  expect(localStorage.getItem(key)).toBe(layout);
+  expect(graph).toEqual(saved);
+  expect(calls("agent_task")).toHaveLength(0);
+  clickButton("편집본 열기");
+  expect(screen.getByText(/9단계 · 8개 연결/)).toBeVisible();
+  clickButton("Preview");
+  fireEvent.change(screen.getByRole("textbox", { name: /회의록 원문/ }), { target: { value: "회의" } });
+  clickButton("Workflow 실행");
+  expect(screen.getByText(/편집본은 반영되지 않습니다/)).toBeVisible();
+  clickButton("실행 승인");
+  expect(await screen.findByText("최종 답변 본문")).toBeVisible();
+  expect(calls("agent_task")[0].payload).toEqual({ action: "run", taskId, inputs: { notes: "회의" } });
+});
+
+it("edits connections, protects form focus, cleans up incident edges and discards the draft", async () => {
+  history.replaceState(null, "", `/workflows/${taskId}`);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "편집" }));
+  clickButton("Steps");
+  clickButton("연결 추가");
+  const dialog = within(screen.getByRole("dialog"));
+  const submit = dialog.getByRole("button", { name: "연결 추가" });
+  expect(within(dialog.getByLabelText("출발")).queryByRole("option", { name: /검토된 산출물 전달/ })).toBeNull();
+  expect(within(dialog.getByLabelText("도착")).getByRole("option", { name: /검토된 산출물 전달/ })).toBeInTheDocument();
+  fireEvent.click(submit);
+  expect(dialog.getByRole("alert")).toHaveTextContent("이미 같은 연결");
+  fireEvent.change(dialog.getByLabelText("도착"), { target: { value: "1" } });
+  fireEvent.click(submit);
+  expect(screen.getByText(/7단계 · 9개 연결/)).toBeVisible();
+  clickButton("연결 변경");
+  const change = within(screen.getByRole("dialog"));
+  fireEvent.keyDown(change.getByLabelText("도착"), { key: "Delete" });
+  fireEvent.change(change.getByLabelText("도착"), { target: { value: "2" } });
+  fireEvent.click(change.getByRole("button", { name: "연결 변경" }));
+  expect(screen.getByText(/7단계 · 9개 연결/)).toBeVisible();
+  fireEvent.keyDown(screen.getByRole("button", { name: "연결 삭제" }), { key: "Backspace" });
+  expect(screen.getByText(/7단계 · 8개 연결/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /02 기획안 정리/ }));
+  clickButton("단계 삭제");
+  expect(screen.getByText(/6단계 · 6개 연결/)).toBeVisible();
+  clickButton("편집본 버리기");
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "편집본 버리기" }));
+  expect(screen.getByText(/7단계 · 8개 연결/)).toBeVisible();
+  expect(screen.queryByText(/편집본 있음/)).toBeNull();
+});
+
 it("turns a request into a saved plan, collects inputs, asks for approval and opens the result", async () => {
   render(<App />);
   expect(screen.getByRole("heading", { name: "어떤 일을 함께 해볼까요?" })).toBeVisible();
@@ -362,6 +496,9 @@ it("shows the partial-input note in the run inspector only for the marked step",
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: "실행 흐름 보기" }));
   await screen.findByText(/WORKFLOW RUN/);
+  expect(screen.queryByRole("button", { name: "편집" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "단계 추가" })).toBeNull();
+  expect(document.querySelector(".react-flow__handle.connectable")).toBeNull();
   act(() => useWorkspace.getState().select("review"));
   expect(await screen.findByText(note)).toBeVisible();
   act(() => useWorkspace.getState().select("write"));

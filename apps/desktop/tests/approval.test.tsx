@@ -422,6 +422,35 @@ it("tells where a plan will stop, before it runs (spec 4.1 D13, 6)", async () =>
   expect(within(dialog).getByText("‘review’ 단계 앞에서 실행이 멈추고 승인을 기다립니다.").previousElementSibling).toHaveTextContent("승인");
 });
 
+it("keeps the approval points of a plan while it is edited, and asks for the saved plan's points before it runs", async () => {
+  const run = parallel();
+  await open(run);
+  act(() => useWorkspace.getState().navigate({ screen: "workflow", taskId: run.taskId }));
+  const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  fireEvent.click(await screen.findByRole("button", { name: "편집" }));
+  expect(cardText("a")).toEqual(["목적", "승인 후 실행"]);
+  // A new step has no purpose and is not an approval point; both cards can be connected.
+  click("단계 추가");
+  click("Work Step");
+  expect(cardText("새 작업 단계")).toEqual(["목적을 입력하세요"]);
+  for (const name of ["a", "새 작업 단계"]) expect(card(name).querySelector(".react-flow__handle.connectable")).not.toBeNull();
+  fireEvent.click(card("a"));
+  expect(card("a").className).toContain("selected");
+  expect(within(inspector()).getByText(/^승인 후 실행 · 실행이 이 단계 앞에서 멈추고/)).toBeVisible();
+  click("Steps");
+  expect(all(".list-step .pill").map(pill => pill.closest("button")!.querySelector("strong")!.textContent)).toEqual(["a"]);
+  click("단계 삭제");
+  expect(all(".list-step .pill")).toHaveLength(0);
+  // The run uses the saved plan, which still stops before the step deleted from the copy.
+  click("Workflow 실행");
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByText(/편집본은 반영되지 않습니다/)).toBeVisible();
+  expect(dialog.getByText("‘a’ 단계 앞에서 실행이 멈추고 승인을 기다립니다.")).toBeVisible();
+  fireEvent.click(dialog.getByRole("button", { name: "돌아가기" }));
+  click("편집 마치기");
+  expect(all(".list-step .pill")).toHaveLength(1);
+});
+
 it("tells a run that stopped for approval apart from one that ended, when the person is elsewhere", async () => {
   const run = waiting();
   const folder = `/tasks/${run.taskId}/runs/${run.runId}/`;
