@@ -2,12 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import {
-  decodeStructured, defineStructuredOutput, parseLooseModelJson, relaxedSchema, stepRequest, structuredInstruction,
-  structuredRequestFields, structuredSupport, StructuredOutputUnsupportedError, wireOf, type StructuredMode,
+  decodeStructured, defineStructuredOutput, outputFields, parseLooseModelJson, relaxedSchema, structuredInstruction,
+  structuredRequestFields, structuredSupport, wireOf, type StructuredMode,
 } from '../src/providers/structured.js';
 import { stepOutput, stepResponseSchema } from '../src/execution/schema.js';
 import { responseJsonSchema, workflowDraftOutput } from '../src/generator/schema.js';
-import { createGenerationProvider } from '../src/generator/provider.js';
+import { createGenerationProvider, createOpenAIProvider, GenerationError } from '../src/generator/provider.js';
+import { generateWorkflow } from '../src/generator/generate.js';
+import { ProviderError } from '../src/types.js';
+import { MAX_RESPONSE_BYTES, type Transport } from '../src/providers/http.js';
 import { modelFailure } from '../src/execution/errors.js';
 import { runModel } from '../src/run.js';
 import { executeDraft } from '../src/execution/run.js';
@@ -18,7 +21,7 @@ const sample = defineStructuredOutput('sample_out', z.object({ answer: z.string(
 const as = (mode: StructuredMode) => ({ ...wireOf(sample), mode });
 
 // Keywords Anthropic's structured outputs reject, and its explicit limits (docs, "Schema complexity limits").
-const REJECTED = ['minLength', 'maxLength', 'pattern', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'maxItems', 'uniqueItems'];
+const REJECTED = ['minLength', 'maxLength', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'maxItems', 'uniqueItems'];
 function audit(schema: unknown) {
   const found = new Set<string>(); let optional = 0, unions = 0, minItems = 0;
   const walk = (node: unknown): void => {
@@ -47,7 +50,10 @@ test('정의 하나를 연결의 방식(strict·relaxed·prompt)에 맞는 요�
   assert.deepEqual(structuredRequestFields('openai_responses', as('strict')),
     { text: { format: { type: 'json_schema', name: 'sample_out', strict: true, schema: sample.schema } } });
   const relaxed = structuredRequestFields('chat_completions', as('relaxed')) as any;
-  assert.deepEqual(relaxed.response_format.json_schema.schema.properties.answer, { type: 'string' });
+  assert.deepEqual(relaxed.response_format.json_schema.schema.properties.answer, { type: 'string', description: '{minLength: 1}' });
+  // Anthropic's own field has no name or strict.
+  assert.deepEqual(structuredRequestFields('anthropic_messages', as('relaxed')),
+    { output_config: { format: { type: 'json_schema', schema: relaxedSchema(sample.schema) } } });
   // Prompt mode asks for nothing in the body: the full schema goes into the system instruction instead.
   assert.deepEqual(structuredRequestFields('chat_completions', as('prompt')), {});
   assert.equal(structuredInstruction(as('strict')), '');
@@ -55,18 +61,19 @@ test('정의 하나를 연결의 방식(strict·relaxed·prompt)에 맞는 요�
   assert.match(structuredInstruction(as('prompt')), /JSON 객체 하나만 출력/);
 });
 
-test('연결별 지원 표: Claude는 실행 relaxed·생성 prompt, 본사 Gemini는 미지원', () => {
+test('연결별 지원 표: Gateway Claude는 실행 relaxed·생성 prompt, 본사 Claude는 실행만, 본사 Gemini는 미지원', () => {
   const gateway = (provider: string) => structuredSupport({ backend: 'factchat', provider });
   assert.deepEqual(gateway('openai'), { route: 'chat_completions', step: 'strict', generator: 'strict' });
   assert.deepEqual(gateway('gemini'), { route: 'chat_completions', step: 'strict', generator: 'strict' });
   assert.deepEqual(gateway('claude'), { route: 'chat_completions', step: 'relaxed', generator: 'prompt' });
   assert.deepEqual(structuredSupport({ backend: 'direct', provider: 'openai' }), { route: 'openai_responses', step: 'strict', generator: 'strict' });
   assert.deepEqual(structuredSupport({ backend: 'direct', provider: 'gemini' }), { route: null, step: null, generator: null });
-  assert.deepEqual(stepRequest({ backend: 'factchat', provider: 'claude' }, sample), { ...wireOf(sample), mode: 'relaxed' });
-  assert.throws(() => stepRequest({ backend: 'direct', provider: 'gemini' }, sample), StructuredOutputUnsupportedError);
+  assert.deepEqual(structuredSupport({ backend: 'direct', provider: 'claude' }), { route: 'anthropic_messages', step: 'relaxed', generator: null });
+  assert.deepEqual(outputFields({ backend: 'factchat', provider: 'claude' }, sample), structuredRequestFields('chat_completions', as('relaxed')));
+  assert.throws(() => outputFields({ backend: 'direct', provider: 'gemini' }, sample), (e: unknown) => e instanceof ProviderError && e.code === 'unsupported_output');
 });
 
-test('relaxed 스키마는 거절 키워드만 빼고 모양·열거·필수 항목과 포트 이름은 그대로 둔다', () => {
+test('relaxed 스키마는 제한만 설명으로 옮기고 모양·열거·필수 항목과 포트 이름은 그대로 둔다', () => {
   const schema = {
     type: 'object', additionalProperties: false, required: ['pattern', 'items'],
     properties: {
@@ -81,16 +88,16 @@ test('relaxed 스키마는 거절 키워드만 빼고 모양·열거·필수 항
   assert.deepEqual(relaxedSchema(schema), {
     type: 'object', additionalProperties: false, required: ['pattern', 'items'],
     properties: {
-      pattern: { type: 'string' },
-      items: { type: 'array', minItems: 1, items: { type: 'integer', enum: [1, 2] } },
-      maybe: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+      pattern: { type: 'string', pattern: '^a', description: '{minLength: 1, maxLength: 20}' },
+      items: { type: 'array', description: '{minItems: 4, maxItems: 30, uniqueItems: true}', items: { type: 'integer', enum: [1, 2], description: '{minimum: 0, maximum: 9}' } },
+      maybe: { anyOf: [{ type: 'string', description: '{maxLength: 5}' }, { type: 'null' }] },
       one: { type: 'array', minItems: 1, items: { const: 'x' } },
     },
   });
   assert.deepEqual(schema, before); // never mutates the definition
 });
 
-test('relaxed로 보내는 실행·계획 스키마는 Anthropic 문서의 거절 키워드가 없고 명시 한도 안이다', () => {
+test('relaxed로 바꾼 실행·계획 스키마는 Anthropic 문서의 거절 키워드가 없고 명시 한도 안이다', () => {
   const ports = ['report', 'pattern', 'note'].map((name, i) => ({ name, required: i < 2 }));
   for (const schema of [stepResponseSchema(ports, false), stepResponseSchema(ports, true), responseJsonSchema()]) {
     assert.ok(audit(schema).rejected.length > 0); // the definitions keep their limits for the validator
@@ -172,7 +179,7 @@ async function requestBodies(env: Record<string, string>, provider: string, answ
   const reply = await generator.generate({ system: '계획 지시', context: 'c', maxOutputTokens: 1000, signal: new AbortController().signal });
   const step = stepOutput([{ name: 'report', required: true }], true);
   const prefix = provider.toUpperCase();
-  await runModel(provider, '작업', { ...env, [`${prefix}_MODEL`]: 'm' }, transport, { structured: wireOf(step), system: '실행 지시' });
+  await runModel(provider, '작업', { ...env, [`${prefix}_MODEL`]: 'm' }, transport, { output: wireOf(step), system: '실행 지시' });
   return { generator, reply, step, plan: bodies[0], run: bodies[1], urls };
 }
 const GATEWAY = { AI_BACKEND: 'factchat', FACTCHAT_API_KEY: 'secret' };
@@ -190,7 +197,7 @@ for (const provider of ['openai', 'gemini']) test(`학교 Gateway ${provider}: �
 test('학교 Gateway Claude: 실행 단계는 relaxed response_format, 계획 생성은 prompt 방식', async () => {
   const fenced = `계획입니다.\n\`\`\`json\n${JSON.stringify(sampleDraft())}\n\`\`\``;
   const { generator, reply, plan, run, step } = await requestBodies(GATEWAY, 'claude', fenced);
-  // Step: provider-enforced, without the keywords Claude rejects.
+  // Step: provider-enforced, limits moved to descriptions.
   assert.deepEqual(run.response_format.json_schema.schema, relaxedSchema(step.schema));
   assert.deepEqual(audit(run.response_format.json_schema.schema).rejected, []);
   assert.equal(run.messages[0].content, '실행 지시');
@@ -211,12 +218,24 @@ test('OpenAI 본사: 계획 생성과 실행 단계 모두 strict text.format', 
   assert.equal(plan.instructions, '계획 지시');
 });
 
+test('Claude 본사: 실행 단계는 relaxed output_config로 보내고 계획 생성은 호출 전에 막는다', async () => {
+  const env = { AI_BACKEND: 'direct', CLAUDE_API_KEY: 'secret', CLAUDE_MODEL: 'm' };
+  const step = stepOutput([{ name: 'report', required: true }], true);
+  let body: any;
+  await runModel('claude', '작업', env, async (_url, init) => {
+    body = JSON.parse(String(init?.body));
+    return Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{}' }] });
+  }, { output: wireOf(step) });
+  assert.deepEqual(body.output_config, { format: { type: 'json_schema', schema: relaxedSchema(step.schema) } });
+  assert.throws(() => createGenerationProvider({ ...env, WORKFLOW_PROVIDER: 'claude' }), (e: any) => e.code === 'CONFIG_UNSUPPORTED');
+});
+
 test('본사 Gemini는 구조화 요청만 호출 전에 STRUCTURED_OUTPUT_UNSUPPORTED로 막고 일반 요청은 그대로 보낸다', async () => {
   const env = { AI_BACKEND: 'direct', GEMINI_API_KEY: 'secret', GEMINI_MODEL: 'm' };
   let calls = 0;
   const transport = (async () => { calls++; return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '답' }] } }] }); }) as typeof fetch;
-  const error = await runModel('gemini', '작업', env, transport, { structured: wireOf(sample) }).catch(e => e);
-  assert.ok(error instanceof StructuredOutputUnsupportedError);
+  const error = await runModel('gemini', '작업', env, transport, { output: wireOf(sample) }).catch(e => e);
+  assert.ok(error instanceof ProviderError && error.code === 'unsupported_output');
   assert.equal(calls, 0);
   assert.equal(modelFailure(error).code, 'STRUCTURED_OUTPUT_UNSUPPORTED');
   assert.equal((await runModel('gemini', '작업', env, transport)).text, '답');
@@ -228,7 +247,7 @@ test('실행 기록에 미지원 공급자·JSON 구문 오류·형식 위반이
   const saved = { outcome: 'draft', request: DEMO_REQUEST, response: sampleDraft() };
   const inputs = { proposals: '원본', requirements: '조건' };
   const run = (call: Parameters<typeof executeDraft>[2]) => executeDraft(saved, inputs, call, new AbortController().signal);
-  const unsupported = await run(async () => { throw new StructuredOutputUnsupportedError(); });
+  const unsupported = await run(async () => { throw new ProviderError('unsupported_output', '미지원'); });
   assert.deepEqual([unsupported.error, unsupported.diagnostic?.phase], ['STRUCTURED_OUTPUT_UNSUPPORTED', 'model_call']);
   const invalidJson = await run(async () => 'not json');
   assert.deepEqual([invalidJson.error, invalidJson.diagnostic?.phase], ['MODEL_INVALID_JSON', 'json_parse']);
@@ -240,12 +259,75 @@ test('실행 기록에 미지원 공급자·JSON 구문 오류·형식 위반이
 test('실행 단계는 stepOutput 정의로 요청하고 같은 정의로 응답을 검증한다', async () => {
   const saved = { outcome: 'draft', request: DEMO_REQUEST, response: sampleDraft() };
   const wires: unknown[] = [];
-  const record = await executeDraft(saved, { proposals: '원본', requirements: '조건' }, async (prompt, _signal, structured) => {
-    wires.push(structured);
+  const record = await executeDraft(saved, { proposals: '원본', requirements: '조건' }, async (prompt, _signal, output) => {
+    wires.push(output);
     const task = JSON.parse(prompt);
     return JSON.stringify({ outputs: Object.fromEntries(task.output_ports.map((p: { name: string }) => [p.name, '결과'])), verdict: task.task.kind === 'final_review' ? 'pass' : null, issues: [] });
   }, new AbortController().signal);
   assert.equal(record.status, 'completed');
   const nodes = sampleDraft().workflow!.nodes.filter(n => n.task);
   assert.deepEqual(wires, nodes.map(n => wireOf(stepOutput(n.output_ports, n.task!.kind === 'final_review'))));
+});
+
+// --- Plan generation on the common Provider contract (D1) ---
+const plan = (transport: Transport, gateway = false) => gateway
+  ? createGenerationProvider({ ...GATEWAY, WORKFLOW_PROVIDER: 'openai', WORKFLOW_MODEL: 'm' }, transport)
+  : createOpenAIProvider({ key: 'secret', model: 'm' }, transport);
+const planCall = (signal = new AbortController().signal) => ({ system: 's', context: 'c', maxOutputTokens: 1000, signal });
+const planFailure = async (transport: Transport, gateway = false, signal?: AbortSignal): Promise<GenerationError> => {
+  const error = await plan(transport, gateway).generate(planCall(signal)).then(() => null, e => e);
+  assert.ok(error instanceof GenerationError, String(error));
+  return error;
+};
+
+test('계획 생성: 공통 오류가 기존 계획 오류 코드·재시도 여부로 바뀌고 원문을 남기지 않는다', async () => {
+  const cases: [string, Transport, string, boolean][] = [
+    ...([[400, false], [401, false], [408, true], [429, true], [500, true], [503, true], [529, true]] as const)
+      .map(([status, retryable]): [string, Transport, string, boolean] => [String(status), async () => new Response('SECRET', { status }), `HTTP_${status}`, retryable]),
+    ['크기 초과', async () => new Response('{}', { headers: { 'content-length': String(MAX_RESPONSE_BYTES + 1) } }), 'RESPONSE_TOO_LARGE', false],
+    ['깨진 본문', async () => new Response('SECRET not json'), 'API_RESPONSE_INVALID', false],
+    ['연결 실패', async () => { throw new Error('SECRET'); }, 'NETWORK_ERROR', true],
+  ];
+  for (const gateway of [false, true]) for (const [name, transport, code, retryable] of cases) {
+    const error = await planFailure(transport, gateway);
+    assert.deepEqual([error.code, error.retryable], [code, retryable], name);
+    assert.ok(!error.message.includes('SECRET'), name);
+  }
+});
+
+test('계획 생성: 안전 차단은 MODEL_REFUSAL(D6), 예상 밖 도구 호출은 API_RESPONSE_INVALID, 실패에도 사용량을 남긴다', async () => {
+  const usage = { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 };
+  const chat = (choice: object): Transport => async () => Response.json({ choices: [choice], usage });
+  for (const [choice, code] of [
+    [{ finish_reason: 'content_filter', message: { content: '' } }, 'MODEL_REFUSAL'],
+    [{ finish_reason: 'length', message: { content: '{}' } }, 'INCOMPLETE_RESPONSE'],
+    [{ finish_reason: 'stop', message: { content: '{}', tool_calls: [{}] } }, 'API_RESPONSE_INVALID'],
+    [{ finish_reason: 'stop', message: { content: ' ' } }, 'EMPTY_RESPONSE'],
+  ] as const) {
+    const error = await planFailure(chat(choice), true);
+    assert.deepEqual([error.code, error.retryable, error.usage?.total_tokens], [code, false, 7]);
+  }
+  const blocked = await planFailure(async () => Response.json({ status: 'incomplete', incomplete_details: { reason: 'content_filter' }, output: [] }));
+  assert.equal(blocked.code, 'MODEL_REFUSAL');
+});
+
+test('계획 생성: 이미 취소했으면 호출하지 않고 CANCELLED', async () => {
+  const never: Transport = async () => { throw new Error('must not call'); };
+  assert.equal((await planFailure(never, false, AbortSignal.abort())).code, 'CANCELLED');
+});
+
+test('계획 생성: 재시도 가능한 오류는 정해진 횟수만 다시 부른다', async () => {
+  let calls = 0;
+  const reply = { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(sampleDraft()) }] }] };
+  const flaky = await generateWorkflow(DEMO_REQUEST, plan(async () => ++calls === 1 ? new Response('', { status: 503 }) : Response.json(reply)), { retryDelayMs: 0 });
+  assert.deepEqual([flaky.outcome, flaky.stats.api_retries, calls], ['draft', 1, 2]);
+  calls = 0;
+  const denied = await generateWorkflow(DEMO_REQUEST, plan(async () => { calls++; return new Response('', { status: 401 }); }), { retryDelayMs: 0 });
+  assert.deepEqual([denied.error?.code, calls], ['HTTP_401', 1]);
+});
+
+test('OpenAI 본사: 구조화 답이 여러 조각으로 와도 JSON이 깨지지 않게 잇는다', async () => {
+  const json = JSON.stringify(sampleDraft()), cut = json.indexOf('"goal":"') + 10; // inside a string value
+  const transport: Transport = async () => Response.json({ status: 'completed', output: [{ type: 'message', content: [json.slice(0, cut), json.slice(cut)].map(text => ({ type: 'output_text', text })) }] });
+  assert.deepEqual((await plan(transport).generate(planCall())).value, sampleDraft());
 });

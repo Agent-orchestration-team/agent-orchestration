@@ -21,14 +21,14 @@ test('작업마다 포트 이름과 검토 상태를 API 스키마로 전달', a
   }, new AbortController().signal);
   assert.equal(result.status, 'completed'); assert.equal(calls, 5);
 });
-for (const provider of ['openai', 'gemini', 'claude']) test(`${provider} 학교 Gateway 요청에 strict JSON schema 포함(Claude는 거절 키워드 제외)`, async () => {
+for (const provider of ['openai', 'gemini', 'claude']) test(`${provider} 학교 Gateway 요청에 strict JSON schema 포함(Claude는 제한을 설명으로 옮김)`, async () => {
   const result = await runModel(provider, '작업', { AI_BACKEND: 'factchat', FACTCHAT_API_KEY: 'secret', [`${provider.toUpperCase()}_MODEL`]: 'test-model' }, async (url, init) => {
     assert.match(String(url), /gateway\/chat\/completions\/$/);
     const body = JSON.parse(String(init?.body));
     const sent = provider === 'claude' ? relaxedSchema(schema) : schema;
     assert.deepEqual(body.response_format, { type: 'json_schema', json_schema: { name: 'workflow_step', strict: true, schema: sent } });
     return Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{}' } }] });
-  }, { structured: { name: 'workflow_step', schema } });
+  }, { output: { name: 'workflow_step', schema } });
   assert.equal(result.text, '{}');
 });
 test('OpenAI 본사 Responses API 형식에 맞춰 schema 전달', async () => {
@@ -37,15 +37,15 @@ test('OpenAI 본사 Responses API 형식에 맞춰 schema 전달', async () => {
     const body = JSON.parse(String(init?.body));
     assert.deepEqual(body.text.format, { type: 'json_schema', name: 'workflow_step', strict: true, schema });
     return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: '{}' }] }] });
-  }, { structured: { name: 'workflow_step', schema } });
+  }, { output: { name: 'workflow_step', schema } });
 });
 test('스키마 미지원 모델의 HTTP 400을 일반 출력으로 자동 재시도하지 않음', async () => {
   let calls = 0;
-  await assert.rejects(runModel('openai', '작업', { AI_BACKEND: 'factchat', FACTCHAT_API_KEY: 'secret', OPENAI_MODEL: 'test' }, async () => { calls++; return new Response('', { status: 400 }); }, { structured: { name: 'workflow_step', schema } }), /HTTP 400/);
+  await assert.rejects(runModel('openai', '작업', { AI_BACKEND: 'factchat', FACTCHAT_API_KEY: 'secret', OPENAI_MODEL: 'test' }, async () => { calls++; return new Response('', { status: 400 }); }, { output: { name: 'workflow_step', schema } }), /HTTP 400/);
   assert.equal(calls, 1);
 });
 test('본사 Gemini 구조화 실행은 호출 전에 명시적으로 차단', async () => {
   let calls = 0;
-  await assert.rejects(runModel('gemini', '작업', { AI_BACKEND: 'direct', GEMINI_API_KEY: 'secret', GEMINI_MODEL: 'test' }, async () => { calls++; return Response.json({}); }, { structured: { name: 'workflow_step', schema } }), /구조화 실행/);
+  await assert.rejects(runModel('gemini', '작업', { AI_BACKEND: 'direct', GEMINI_API_KEY: 'secret', GEMINI_MODEL: 'test' }, async () => { calls++; return Response.json({}); }, { output: { name: 'workflow_step', schema } }), /구조화 실행/);
   assert.equal(calls, 0);
 });

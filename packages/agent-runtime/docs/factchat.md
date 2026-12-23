@@ -66,7 +66,7 @@ WORKFLOW_MODEL=
 npm.cmd run generate -- --request "기획안 세 개를 비교하고 추천 보고서를 만드는 절차를 만들어줘. 첨부 자료만 사용해." --no-search
 ```
 
-생성기는 Gateway의 `response_format.json_schema`를 요청한다. Claude 모델은 예외로, 생성기 스키마를 Claude가 거절하므로 스키마를 시스템 지시에 넣고 응답을 로컬 검증·보정한다. 실행 단계는 Claude가 거절하는 키워드(글자 수·개수 제한 등)만 뺀 스키마를 요청하고 빠진 제약은 로컬에서 검사한다. 자세한 근거는 [Structured Output 틀](structured-output.md)에 있다. 해당 모델이 Structured Outputs를 지원하지 않으면 오류를 표시한다. 일반 텍스트 출력으로 몰래 바꾸거나 다른 공급자·모델로 자동 대체하지 않는다. 생성 그래프는 여전히 순차 초안이며 자동으로 실행하지 않는다.
+생성기는 Gateway의 `response_format.json_schema`를 요청한다. Claude 모델은 예외로, 생성기 스키마를 Claude가 거절하므로 스키마를 시스템 지시에 넣고 응답을 로컬 검증·보정한다. 실행 단계는 글자 수·개수 제한 등을 설명으로 옮긴 스키마를 요청하고 그 제약은 로컬에서 검사한다. 자세한 근거는 [Structured Output 틀](structured-output.md)에 있다. 해당 모델이 Structured Outputs를 지원하지 않으면 오류를 표시한다. 일반 텍스트 출력으로 몰래 바꾸거나 다른 공급자·모델로 자동 대체하지 않는다. 생성 그래프는 여전히 순차 초안이며 자동으로 실행하지 않는다.
 
 학교 Gateway를 쓰는 생성기 CLI는 호출당 출력 토큰 기본값을 16384로 사용한다. `--max-output-tokens`로 조정할 수 있다. 내부 추론 토큰을 같은 예산에서 소비하는 모델이 있으므로 출력 잘림이나 빈 응답이 나타나면 모델 지원과 한도를 확인한다. 일반 채팅·역할 Agent·도구 호출도 학교 모드에서 16384를 사용한다. 실제 소모량은 응답에 따라 다르다.
 
@@ -83,7 +83,7 @@ npm.cmd run generate -- --request "기획안 세 개를 비교하고 추천 보�
 ## 연결 방식과 키 우선순위
 
 - `AI_BACKEND=factchat`: 반드시 `FACTCHAT_API_KEY`를 사용한다. 이 키가 없으면 중단한다. 본사 키로 대신 호출하지 않는다.
-- `AI_BACKEND=direct`: 이전 OpenAI/Gemini 본사 연결을 사용한다. 각각의 본사 키가 필요하다. Claude 본사 네이티브 연결은 이번 범위에 포함하지 않는다.
+- `AI_BACKEND=direct`: OpenAI/Gemini/Claude 본사 연결을 사용한다. 각각의 본사 키가 필요하다. Claude는 `CLAUDE_API_KEY`와 `CLAUDE_MODEL`로 채팅과 단계 실행만 지원하며, 계획 생성과 도구 호출은 학교 Gateway가 필요하다(KAN-17, 모의 HTTP로만 검증).
 - `AI_BACKEND` 생략: FactChat 키 또는 주소가 있으면 factchat, 둘 다 없으면 이전 버전 호환을 위해 direct.
 - 이전에 예시로 안내한 `OPENAI_BASE_URL`은 사용하지 않는다. 학교 연결은 `FACTCHAT_BASE_URL`로 통일했다.
 - 기본 주소는 `https://factchat-cloud.mindlogic.ai/v1/gateway`다. 채팅 페이지 링크나 끝에 `/chat/completions`가 이미 붙은 주소를 넣지 않는다.

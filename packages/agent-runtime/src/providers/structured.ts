@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { AgentError } from '../types.js';
+import { ProviderError, type OutputFormat } from '../types.js';
 
 /**
  * Structured Output: one definition carries both sides of a structured model call.
@@ -9,43 +9,37 @@ import { AgentError } from '../types.js';
  * keywords a provider rejects); the validator always decides. A connection that cannot request the format
  * fails before the call; it never falls back to plain text.
  */
-export interface StructuredWire { name: string; schema: Record<string, unknown> }
-export interface StructuredOutput<T> extends StructuredWire { validator: z.ZodType<T> }
+export interface StructuredOutput<T> extends OutputFormat { validator: z.ZodType<T> }
 
 /**
  * How a connection asks for the schema.
  *   strict   the schema as defined, enforced by the provider
- *   relaxed  enforced by the provider without the keywords it rejects (relaxedSchema); the validator still checks them
+ *   relaxed  enforced by the provider, with the limits Claude does not take moved to descriptions (relaxedSchema); the validator still checks them
  *   prompt   not enforced by the provider: the schema goes into the system instruction and the answer is checked locally
  */
 export type StructuredMode = 'strict' | 'relaxed' | 'prompt';
-/** The request field that carries the schema: `response_format` (Chat Completions) or `text.format` (OpenAI Responses). */
-export type StructuredRoute = 'chat_completions' | 'openai_responses';
-export interface StructuredRequest extends StructuredWire { mode: StructuredMode }
-/** A request the provider enforces: what runModel and the provider adapters carry. */
-export interface EnforcedRequest extends StructuredWire { mode: 'strict' | 'relaxed' }
+/** The request field that carries the schema: `response_format` (Chat Completions), `text.format` (OpenAI Responses) or `output_config` (Anthropic Messages). */
+export type StructuredRoute = 'chat_completions' | 'openai_responses' | 'anthropic_messages';
+export interface StructuredRequest extends OutputFormat { mode: StructuredMode }
+export interface Connection { backend: 'factchat' | 'direct'; provider: string }
 
 /**
- * What this code does for one connection. `step` is every structured call through runModel (work steps and final
- * reviews); `generator` is plan generation. Null: not supported, the call fails before any request.
+ * What this code does for one connection. `step` is every request that carries `output` (work steps and final reviews,
+ * and plan generation unless it is `prompt`); `generator` is plan generation. Null: not supported, the call fails before any request.
  * Evidence for each row is in docs/structured-output.md.
  */
 export interface StructuredSupport { route: StructuredRoute | null; step: 'strict' | 'relaxed' | null; generator: StructuredMode | null }
 
-export function structuredSupport(settings: { backend: 'factchat' | 'direct'; provider: string }): StructuredSupport {
+export function structuredSupport(settings: Connection): StructuredSupport {
   if (settings.backend === 'factchat') return settings.provider === 'claude'
     // Claude rejects length/range/size keywords, and its grammar limit rejected the plan schema even without them.
     ? { route: 'chat_completions', step: 'relaxed', generator: 'prompt' }
     : { route: 'chat_completions', step: 'strict', generator: 'strict' };
   if (settings.provider === 'openai') return { route: 'openai_responses', step: 'strict', generator: 'strict' };
-  // Direct Gemini: responseJsonSchema has not been checked against the real API. Direct Claude is not a connection.
+  // Direct Claude runs steps only: plan generation still needs the school Gateway.
+  if (settings.provider === 'claude') return { route: 'anthropic_messages', step: 'relaxed', generator: null };
+  // Direct Gemini: supported by decision D5, applied by KAN-18. Until then it fails before the call.
   return { route: null, step: null, generator: null };
-}
-
-export class StructuredOutputUnsupportedError extends AgentError {
-  readonly code = 'STRUCTURED_OUTPUT_UNSUPPORTED';
-  // errors.ts also maps this sentence ("구조화 실행"), as before this class existed.
-  constructor() { super('구조화 실행은 Gemini 본사 API를 아직 지원하지 않습니다. 학교 Gateway 설정을 사용하세요.'); }
 }
 
 export function defineStructuredOutput<T>(name: string, validator: z.ZodType<T>, schema: Record<string, unknown>): StructuredOutput<T> {
@@ -55,43 +49,61 @@ export function defineStructuredOutput<T>(name: string, validator: z.ZodType<T>,
 }
 
 /** The wire part only, as a StepCall or runModel passes it on. */
-export const wireOf = ({ name, schema }: StructuredWire): StructuredWire => ({ name, schema });
+export const wireOf = ({ name, schema }: OutputFormat): OutputFormat => ({ name, schema });
 
-/** The request for one structured runModel call on this connection. Throws before any call where unsupported. */
-export function stepRequest(settings: { backend: 'factchat' | 'direct'; provider: string }, wire: StructuredWire): EnforcedRequest {
-  const mode = structuredSupport(settings).step;
-  if (!mode) throw new StructuredOutputUnsupportedError();
-  return { ...wireOf(wire), mode };
-}
-
-// Rejected by Claude's structured outputs (Anthropic docs, "JSON Schema limitations": string length, numeric bounds,
-// array constraints beyond minItems 0 or 1). `pattern` is accepted only for simple regexes, so it is removed as well.
-const RELAXED_DROP = new Set(['minLength', 'maxLength', 'pattern', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'maxItems', 'uniqueItems']);
-// Keys of these objects are property or definition names, not keywords: a port may be called "pattern".
-const NAME_MAPS = new Set(['properties', '$defs', 'definitions']);
-
-/** The schema without the keywords Claude rejects; `minItems` above 1 becomes 1. Shape, enums and nullability stay. */
-export function relaxedSchema<T>(schema: T): T {
-  if (Array.isArray(schema)) return schema.map(relaxedSchema) as T;
-  if (!schema || typeof schema !== 'object') return schema;
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(schema as Record<string, unknown>)) {
-    if (RELAXED_DROP.has(key)) continue;
-    if (key === 'minItems' && typeof value === 'number' && value > 1) { out[key] = 1; continue; }
-    out[key] = NAME_MAPS.has(key) && value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(Object.entries(value).map(([name, child]) => [name, relaxedSchema(child)]))
-      : relaxedSchema(value);
+// Claude's structured output accepts a subset of JSON Schema; anything else is HTTP 400.
+// https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules
+const KEPT = new Set(['type', 'enum', 'const', 'title', 'default', 'required', 'pattern']);
+const FORMATS = new Set(['date-time', 'time', 'date', 'duration', 'email', 'hostname', 'uri', 'ipv4', 'ipv6', 'uuid']);
+const CONSTRAINTS = new Set(['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'minLength', 'maxLength', 'maxItems', 'uniqueItems']);
+const unsupported = (): never => {
+  throw new ProviderError('unsupported_output', '구조화 실행에 필요한 출력 스키마를 Claude가 받는 형식으로 옮길 수 없습니다.');
+};
+const isObject = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
+/**
+ * Our JSON Schema in the form Claude accepts, for the Anthropic API and the school Gateway alike. Length, range and
+ * count limits move into the description, as the official SDKs do; our own validation still enforces them. A schema that cannot be carried over fails before the request (D5).
+ */
+export function relaxedSchema(schema: unknown): Record<string, unknown> {
+  if (!isObject(schema)) return unsupported();
+  const out: Record<string, unknown> = {}, notes: Record<string, unknown> = {};
+  const each = (x: unknown) => isObject(x) ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, relaxedSchema(v)])) : unsupported();
+  if (schema.anyOf !== undefined && (schema.type !== undefined || schema.properties !== undefined)) unsupported();
+  for (const [key, value] of Object.entries(schema)) {
+    if (key === '$schema' || key === 'description') continue;
+    else if (key === 'enum') out.enum = Array.isArray(value) && value.every(x => x === null || typeof x !== 'object') ? value : unsupported();
+    else if (KEPT.has(key)) out[key] = value;
+    else if (key === 'properties' || key === '$defs' || key === 'definitions') out[key] = each(value);
+    else if (key === 'items') out.items = relaxedSchema(value);
+    else if (key === 'anyOf' || key === 'allOf') out[key] = Array.isArray(value) ? value.map(relaxedSchema) : unsupported();
+    else if (key === '$ref') out.$ref = typeof value === 'string' && value.startsWith('#') ? value : unsupported();
+    else if (key === 'additionalProperties') { if (value !== false) unsupported(); }
+    else if (key === 'format') { if (FORMATS.has(String(value))) out.format = value; else notes.format = value; }
+    else if (key === 'minItems') { if (value === 0 || value === 1) out.minItems = value; else notes.minItems = value; }
+    else if (CONSTRAINTS.has(key)) notes[key] = value;
+    else unsupported();
   }
-  return out as T;
+  if (schema.type === 'object' || schema.properties !== undefined) out.additionalProperties = false;
+  const limits = Object.entries(notes).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(', ');
+  const description = [typeof schema.description === 'string' ? schema.description : '', limits && `{${limits}}`].filter(Boolean).join('\n');
+  return description ? { ...out, description } : out;
 }
 
 /** Request body fields that ask the provider for this schema. Prompt mode adds none: see structuredInstruction. */
 export function structuredRequestFields(route: StructuredRoute, request: StructuredRequest): Record<string, unknown> {
   if (request.mode === 'prompt') return {};
   const schema = request.mode === 'relaxed' ? relaxedSchema(request.schema) : request.schema;
-  return route === 'chat_completions'
-    ? { response_format: { type: 'json_schema', json_schema: { name: request.name, strict: true, schema } } }
-    : { text: { format: { type: 'json_schema', name: request.name, strict: true, schema } } };
+  if (route === 'chat_completions') return { response_format: { type: 'json_schema', json_schema: { name: request.name, strict: true, schema } } };
+  // Anthropic's format has no name or strict field.
+  if (route === 'anthropic_messages') return { output_config: { format: { type: 'json_schema', schema } } };
+  return { text: { format: { type: 'json_schema', name: request.name, strict: true, schema } } };
+}
+
+/** What an adapter adds to its request body for `output`. Throws before any call where the connection does not support it. */
+export function outputFields(connection: Connection, output: OutputFormat): Record<string, unknown> {
+  const { route, step: mode } = structuredSupport(connection);
+  if (!route || !mode) throw new ProviderError('unsupported_output', '이 연결은 구조화 실행을 아직 지원하지 않습니다. 학교 Gateway 설정을 사용하세요.');
+  return structuredRequestFields(route, { ...wireOf(output), mode });
 }
 
 const PROMPT_FORMAT = '\n\n# 출력 형식\n아래 JSON Schema를 만족하는 JSON 객체 하나만 출력하라. 코드 블록, 설명 문장, 주석을 붙이지 마라. required 필드는 모두 포함하고 값이 없으면 null 또는 빈 배열을 쓴다. 글자 수·개수 제한도 지킨다.\n';
