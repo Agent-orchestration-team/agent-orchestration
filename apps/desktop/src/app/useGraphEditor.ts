@@ -1,10 +1,9 @@
 import { useCallback, useMemo, useState } from "react";
 import { defaultPositions } from "../components/Graph";
 import { connectionProblem, edgeId, newStep, withoutStep } from "../domain/graphEdit";
-import type { Graph, GraphEdge, GraphNode } from "../domain/workspace";
+import type { Graph, GraphEdge, GraphNode, Workflow } from "../domain/workspace";
 import type { Positions } from "./store";
-
-type Draft = { graph: Graph; positions: Positions; selected?: string };
+import { useGraphHistory } from "./useGraphHistory";
 
 function freePosition(positions: Positions, preferred?: Positions[string]) {
   const points = Object.values(positions);
@@ -26,9 +25,11 @@ function resetDraftPositions(graph: Graph) {
   return positions;
 }
 
-// WorkflowPage is keyed by taskId. The copy lives only until discard or unmount.
-export function useGraphEditor(original: Graph | null | undefined, positions: Positions) {
-  const [draft, setDraft] = useState<Draft>();
+export function useGraphEditor(taskId: string, workflow: Workflow | undefined, positions: Positions) {
+  const original = workflow?.graph;
+  const history = useGraphHistory(taskId, workflow);
+  const { draft, setDraft, commit } = history;
+  const [preview, setPreview] = useState<Positions>();
   const [editing, setEditing] = useState(false);
   const [dialog, setDialog] = useState<"add" | "connect" | "replace" | "discard">();
   const edgeIndex = draft?.graph.edges.findIndex((edge, i) => `edge:${edgeId(edge, i)}` === draft.selected) ?? -1;
@@ -51,7 +52,7 @@ export function useGraphEditor(original: Graph | null | undefined, positions: Po
         { ...edge, source_node: node.id, source_port: "output" },
       );
     }
-    setDraft({
+    commit({
       graph: { ...graph, nodes: [...graph.nodes, node], edges },
       positions: { ...positions, [node.id]: freePosition(positions) },
       selected: node.id,
@@ -66,13 +67,13 @@ export function useGraphEditor(original: Graph | null | undefined, positions: Po
     const edges = [...draft.graph.edges];
     const index = replacing ?? edges.length;
     edges[index] = edge;
-    setDraft({ ...draft, graph: { ...draft.graph, edges }, selected: `edge:${edgeId(edge, index)}` });
+    if (replacing === undefined || edgeId(edges[index], index) !== edgeId(draft.graph.edges[index], index))
+      commit({ ...draft, graph: { ...draft.graph, edges }, selected: `edge:${edgeId(edge, index)}` });
     setDialog(undefined);
   }, [draft]);
 
   const canvas = useMemo(() => ({ connect, insert: (index: number) => add("work_step", index) }), [connect, add]);
   const select = useCallback((selected?: string) => setDraft(current => current && { ...current, selected }), []);
-  const move = useCallback((positions: Positions) => setDraft(current => current && { ...current, positions }), []);
 
   function remove() {
     if (!draft?.selected) return;
@@ -81,21 +82,37 @@ export function useGraphEditor(original: Graph | null | undefined, positions: Po
     if (updated === graph) return;
     const next = { ...draft.positions };
     if (edgeIndex === -1) delete next[selected];
-    setDraft({
-      graph: updated,
-      positions: next,
-    });
+    commit({ graph: updated, positions: next });
   }
 
+  const move = useCallback((changes: Positions, dragging = false) => {
+    if (!draft) return;
+    const next = { ...draft.positions, ...changes };
+    // React Flow emits intermediate coordinates and a final dragging:false change.
+    setPreview(dragging ? next : undefined);
+    if (!dragging && draft.graph.nodes.some(({ id }) =>
+      next[id].x !== draft.positions[id].x || next[id].y !== draft.positions[id].y))
+      commit({ ...draft, positions: next });
+  }, [draft]);
+
   return {
-    draft, editing, dialog, setDialog, edgeIndex, open, add, remove, connect,
-    finish: () => setEditing(false),
+    draft: draft && preview ? { ...draft, positions: preview } : draft,
+    editing, dialog, setDialog, edgeIndex, open, add, remove, connect,
+    state: history.state, retry: history.flush,
+    undo: history.undo, redo: history.redo,
+    canUndo: !preview && history.canUndo, canRedo: !preview && history.canRedo,
+    finish() {
+      setPreview(undefined);
+      history.flush();
+      setEditing(false);
+    },
     discard() {
       setDialog(undefined);
+      if (!history.discard()) return;
+      setPreview(undefined);
       setEditing(false);
-      setDraft(undefined);
     },
     canvas, select, move,
-    reset: () => setDraft(current => current && { ...current, positions: resetDraftPositions(current.graph) }),
+    reset: () => draft && move(resetDraftPositions(draft.graph)),
   };
 }

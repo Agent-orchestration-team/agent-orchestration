@@ -196,6 +196,78 @@ it("edits connections, protects form focus, cleans up incident edges and discard
   expect(screen.queryByText(/편집본 있음/)).toBeNull();
 });
 
+it.each(["Win32", "MacIntel"])("uses platform undo/redo outside inputs, IME and dialogs on %s", async platform => {
+  const mac = platform === "MacIntel";
+  const previous = Object.getOwnPropertyDescriptor(navigator, "platform");
+  Object.defineProperty(navigator, "platform", { configurable: true, value: platform });
+  try {
+    history.replaceState(null, "", `/workflows/${taskId}`);
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "편집" }));
+    const undo = screen.getByRole("button", { name: mac ? "되돌리기 (⌘Z)" : "되돌리기 (Ctrl+Z)" });
+    const redo = screen.getByRole("button", { name: mac ? "다시 하기 (⇧⌘Z)" : "다시 하기 (Ctrl+Y)" });
+    expect(undo).toBeDisabled();
+    expect(redo).toBeDisabled();
+    clickButton("단계 추가");
+    clickButton("Work Step");
+    const keys = { key: "z", ctrlKey: !mac, metaKey: mac };
+    expect(fireEvent.keyDown(window, { ...keys, isComposing: true })).toBe(true);
+    expect(fireEvent.keyDown(window, { ...keys, repeat: true })).toBe(true);
+    clickButton("단계 추가");
+    expect(fireEvent.keyDown(window, keys)).toBe(true);
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "닫기" }));
+    clickButton("Preview");
+    expect(fireEvent.keyDown(screen.getByRole("textbox"), keys)).toBe(true);
+    expect(fireEvent.keyDown(window, keys)).toBe(false);
+    expect(screen.getByText(/7단계 · 8개 연결/)).toBeVisible();
+    expect(fireEvent.keyDown(window, { ...keys, shiftKey: true })).toBe(false);
+    fireEvent.click(undo);
+    expect(fireEvent.keyDown(window, { ...keys, key: "y" })).toBe(mac);
+    if (mac) fireEvent.click(redo);
+    expect(screen.getByText(/8단계 · 8개 연결/)).toBeVisible();
+    clickButton("편집 마치기");
+    expect(fireEvent.keyDown(window, keys)).toBe(true);
+  } finally {
+    if (previous) Object.defineProperty(navigator, "platform", previous);
+    else Reflect.deleteProperty(navigator, "platform");
+  }
+});
+
+it("keeps a draft through quota failure and retries even after finishing editing", async () => {
+  history.replaceState(null, "", `/workflows/${taskId}`);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "편집" }));
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  try {
+    clickButton("단계 추가");
+    clickButton("Work Step");
+    expect(await screen.findByText("저장 공간이 부족합니다.")).toBeVisible();
+    expect(screen.getByText("저장하지 못했습니다")).toBeVisible();
+    expect(screen.getByText(/8단계 · 8개 연결/)).toBeVisible();
+    clickButton("편집 마치기");
+  } finally {
+    write.mockRestore();
+  }
+  clickButton("다시 저장");
+  clickButton("편집본 열기");
+  expect(screen.getByText(/편집본 저장됨 ·/)).toBeVisible();
+  expect(screen.getByText(/8단계 · 8개 연결/)).toBeVisible();
+});
+
+it("keeps a read-only workflow locked even if local draft data is present", async () => {
+  const key = `agent-workspace:draft:${taskId}`;
+  localStorage.setItem(key, "bad record");
+  routes = call => call.args.request?.action === "get_workflow" ? page({ ...workflow, status: "failed" }) : backend(call);
+  history.replaceState(null, "", `/workflows/${taskId}`);
+  render(<App />);
+  expect(await screen.findByRole("button", { name: "편집" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: /되돌리기/ })).toBeNull();
+  expect(fireEvent.keyDown(window, { key: "z", ctrlKey: true })).toBe(true);
+  expect(localStorage.getItem(key)).toBe("bad record");
+});
+
 it("turns a request into a saved plan, collects inputs, asks for approval and opens the result", async () => {
   render(<App />);
   expect(screen.getByRole("heading", { name: "어떤 일을 함께 해볼까요?" })).toBeVisible();
