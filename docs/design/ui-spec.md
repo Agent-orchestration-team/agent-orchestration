@@ -3,15 +3,17 @@
 - Jira: KAN-31 · GitHub: #70
 - 따르는 구현 작업: KAN-22(#58 Graph 편집), KAN-23(#59 되돌리기·자동 저장), KAN-24(#60 Node Inspector), KAN-25(#62 실행 중 단계 상태 표시). 구현은 프런트 담당이 맡는다.
 - 기준: 기획(GitBook) 01. Product의 「사용자 시나리오」, 03. Requirements(FR-EDIT·FR-RUN·FR-ERR·NFR-UX), 04. Workflow & Knowledge의 「Workflow 설계」, 05. System Design의 「실행 상태」. 2026-12-17에 읽은 내용이다.
-- 상태 값 기준: Runtime 계약 문서 `docs/architecture/runtime-sidecar-contract.md`(PR #66, 병합 전)의 4장과 `task.run` 단계 이벤트(PR #67, 병합 전: `packages/agent-runtime/docs/ipc-contract.md`의 「앱 계획 실행 task.run」, `src/execution/run.ts`의 `StepStatus`).
+- 상태 값 기준: Runtime 계약 문서 `docs/architecture/runtime-sidecar-contract.md`의 4장과 `task.run` 단계 이벤트(`packages/agent-runtime/docs/ipc-contract.md`의 「앱 계획 실행 task.run」, `src/execution/run.ts`의 `StepStatus`).
 - 색·크기는 `apps/desktop/src/styles.css`에 있는 CSS 변수와 클래스 이름으로만 가리킨다. 새 값은 정하지 않는다.
-- 추가(KAN-59, #111): 이어하기 표시. 5.1의 건너뜀 원인 규칙을 이벤트 `reason`에 맞게 고치고, [5.5](#55-이어한-실행의-표시-kan-59), 8장 D6~D11(2026-12-18 확정), 10장 C8~C10, 11장 이어하기 행을 더했다. 따르는 구현 작업: KAN-53(#102 재사용됨·부분 결과·중단됨 표시). 이 추가분의 파일 위치는 `develop` f65a704 기준이고, 계약은 `docs/architecture/runtime-sidecar-contract.md`(병합됨) 2.4·3.10·3.11·4.4다.
+- 추가(KAN-59, #111): 이어하기 표시. 5.1의 건너뜀 원인 규칙을 이벤트 `reason`에 맞게 고치고, [5.5](#55-이어한-실행의-표시-kan-59), 8장 D6~D11(2026-12-18 확정), 10장 C8~C10, 11장 이어하기 행을 더했다. 따르는 구현 작업: KAN-53(#102 재사용됨·부분 결과·중단됨 표시). 계약은 `docs/architecture/runtime-sidecar-contract.md` 2.4·3.10·3.11·4.4다.
+- 추가(KAN-70, #134): 실행 중 승인 표시. [5.6](#56-실행-중-승인의-표시-kan-70)과 8장 D12~D21(2026-12-22 확정)을 더하고, 4.1의 사람 확인, 5.1의 상태·건너뜀 원인, 5.5.3·5.5.6, 6장, 9장, 10장 C1·C11~C14, 11장을 고쳤다. 따르는 구현 작업: 승인 설계 5장의 F1(KAN-25 #62 자리).
+- 추가(KAN-73, #143): 거절 구현(KAN-72 #136, PR #142)에 맞춤. 5.1·5.5.4·5.6의 거절 쪽 표시를 실제 기록과 이벤트에 대조해 고치고, 거절의 영향(5.6.2)과 부분 결과의 근거를 실제 값으로 바꾸고, 5.6.7·9장·10장 C11~C14를 지금 상태로 정리했다. 8장에 D22·D23(2026-12-23 확정, 제안 때 번호 E11·E12)과 D24(2026-12-23 확정, 5.2의 건너뛴 카드)를 더하고, D12의 통계 규칙과 D21의 근거 값을 바로잡았다.
 
 **범위: UI만.** 이 문서는 화면에 보이는 것만 정한다: 구성과 배치, 모양(지금 있는 변수·클래스), 상태 표시, 문구. 조작 방식, 화면 흐름, 저장·되돌리기 규칙, 연결 규칙, 단축키 동작 같은 UX는 이번에 정하지 않는다(총괄 결정 2026-12-17). 정하지 않은 항목은 [11장](#11-보류한-ux-항목)에 모았다. 컴포넌트를 어떻게 나눌지 같은 내부 구현도 정하지 않는다.
 
-총괄이 결정한 UI 항목 11개는 [8장](#8-결정된-것)에 모았다(D1~D5 2026-12-17, D6~D11 2026-12-18 확정). 본문에는 확정된 내용을 적고 `(D번호)`로 표시했다.
+총괄이 결정한 UI 항목 24개는 [8장](#8-결정된-것)에 모았다(D1~D5 2026-12-17, D6~D11 2026-12-18, D12~D21 2026-12-22, D22~D24 2026-12-23 확정). 본문에는 확정된 내용을 적고 `(D번호)`로 표시했다.
 
-화면 파일 위치는 `apps/desktop/src/` 기준 상대 경로이고 줄 번호는 `develop`(3b24067) 기준이다. Runtime 파일은 `packages/agent-runtime/` 아래이고, `src/execution/run.ts`와 `docs/ipc-contract.md`는 PR #67 브랜치(`feat/KAN-28-sidecar-task-run`, 5cc1807) 기준이다.
+화면 파일 위치는 `apps/desktop/src/` 기준 상대 경로이고, `src/`·`tests/`·`docs/ipc-contract.md`로 시작하는 Runtime 파일은 `packages/agent-runtime/` 아래다. 줄 번호는 모두 묶음 브랜치 `feat/KAN-65-approval`의 c70870c(KAN-72 병합) 기준이다.
 
 ---
 
@@ -62,7 +64,7 @@
 
 ### 1.4 단계 상세(Inspector `Step` 탭)
 
-순서: eyebrow(카드 라벨) → 이름 → 목적 → 작업 지시 → 받는 자료(`IN · 포트`, 「○○의 포트」) → 내보내는 자료(`OUT · 포트`, 「→ ○○」) → 「단계 ID: … · 저장된 계획은 읽기 전용입니다.」(`features/Workflow.tsx:412-461`). 연결을 고르면 `CONNECTION` · 「데이터와 의존성」을 보인다(`:464-480`).
+순서: eyebrow(카드 라벨) → 이름 → 목적 → 작업 지시 → 받는 자료(`IN · 포트`, 「○○의 포트」) → 내보내는 자료(`OUT · 포트`, 「→ ○○」) → 「단계 ID: … · 저장된 계획은 읽기 전용입니다.」(`features/Workflow.tsx:412-463`). 연결을 고르면 `CONNECTION` · 「데이터와 의존성」을 보인다(`:465-482`).
 
 ### 1.5 실행 결과 · 실행 흐름
 
@@ -186,7 +188,7 @@
 
 ## 4. Node Inspector 화면 (KAN-24)
 
-기획: FR-EDIT-04, 04의 Work Step 항목, NFR-UX-02. 지금 화면: `features/Workflow.tsx:412-461`(`StepDetail`), `:464-480`(`EdgeDetail`).
+기획: FR-EDIT-04, 04의 Work Step 항목, NFR-UX-02. 지금 화면: `features/Workflow.tsx:412-463`(`StepDetail`), `:465-482`(`EdgeDetail`).
 
 ### 4.1 항목 구성과 순서
 
@@ -208,17 +210,27 @@
 | --- | --- | --- |
 | 8 | Model | 비활성 선택 칸 `Auto`. 아래 `.subtle` 「지금은 Runtime 설정(.env)의 모델 하나로 실행합니다.」 |
 | 9 | Tool | 비활성 선택 칸 `Auto(도구 없음)`. 「지금은 텍스트 작업만 실행합니다. 웹 검색·외부 도구는 지원하지 않습니다.」 |
-| 10 | 사람 확인 | 비활성 선택 칸 「없음」. 「실행 중 승인은 아직 지원하지 않습니다.」 |
+| 10 | 사람 확인 | 비활성 선택 칸. 값은 `task.hitl_policy`: 없거나 `none`이면 「없음」, `before_run`이면 「승인 후 실행」, 그 밖의 값은 값 그대로. 아래 `.subtle` 「계획에 적힌 설정입니다. 여기서 바꾸는 기능은 아직 없습니다.」 `before_run`이면 한 줄 더: 「확인 이유: …」(`task.hitl_reason`, 없으면 「계획에 적힌 확인 이유가 없습니다.」) (D13) |
 | 11 | 결과 보존 | 글자. 최종 검토 단계 「Artifact로 저장(answer.md)」, 나머지 「실행 기록에만 저장」 |
-| 12 | 단계 ID | `code` 글자. 지금 맨 아래 안내 상자(`features/Workflow.tsx:459`)에 있던 것을 여기로 옮긴다 |
+| 12 | 단계 ID | `code` 글자. 지금 맨 아래 안내 상자(`features/Workflow.tsx:460`)에 있던 것을 여기로 옮긴다 |
 
 - Model·Tool의 `Auto`: 기본 보기에 7번 요약 한 줄 「Model Auto · Tool 없음」, 고급 설정에는 8·9번처럼 고를 수 없는 칸으로 둔다(D1 확정).
 - Execution·Agent 항목은 보이지 않는다. 지금 Runtime에 대응하는 값이 없다(9장).
 - 단계 종류별:
   - Input: 2만 수정 모양. 3·4 대신 지금 문구 「업무 요청과 실행 전에 입력한 자료가 이 단계에서 Workflow로 들어갑니다.」, 6.
   - Output: 2만 수정 모양. 지금 문구 「마지막 검토를 통과한 결과가 이 단계에서 전달됩니다.」, 5.
-  - 최종 검토: 라벨 `REVIEW 0n`. 7 아래에 `.subtle` 「검토가 수정을 요청하면 최대 2번 자동으로 고칩니다.」(Runtime 기본 `maxRevisions` 2: `src/execution/run.ts:23`).
+  - 최종 검토: 라벨 `REVIEW 0n`. 7 아래에 `.subtle` 「검토가 수정을 요청하면 최대 2번 자동으로 고칩니다.」(Runtime 기본 `maxRevisions` 2: `src/execution/run.ts:27`).
   - 일부 입력 허용 단계(`task.partial_input`이 `true`, KAN-48. 작업·최종 검토 모두): 7 아래에 `.subtle` 「일부 입력 허용 · 앞 갈래 일부가 실패해도 확보된 결과만으로 의미 있는 단계입니다.」 조작은 더하지 않는다. `workspace_query`의 단계 요약이 이 값을 `partial_input`으로 넘기고, 값이 없는 옛 기록은 `false`로 읽는다(KAN-57). 7번 요약 줄이 아직 없어 지금은 「작업 지시」 아래에 보인다(`features/Workflow.tsx` `StepDetail`).
+  - 승인 지점이 있는 단계(`task.hitl_policy: "before_run"`, KAN-63. 작업·최종 검토 모두): 7 아래에 `.subtle` 「승인 후 실행 · 실행이 이 단계 앞에서 멈추고 승인을 기다립니다.」 `task.hitl_reason`이 있으면 이어서 「확인 이유: …」. 일부 입력 허용 줄과 같은 자리이고, 둘 다면 이 줄이 먼저다(D13). 두 필드는 계획에 있을 때만 조회 응답에 온다(`domain/workspace.ts:15-16`).
+- 승인 지점의 다른 표시(D13):
+
+| 자리 | 표시 |
+| --- | --- |
+| 계획 화면의 단계 카드(`components/Graph.tsx:96` 자리)·Steps 목록 줄 끝(`:208`) | `.pill` 「승인 후 실행」. 계획 화면에는 상태 배지가 없으므로 그 자리에 온다. 실행 화면에서는 상태 배지 옆이고, 결정한 뒤에는 5.6.4를 따른다 |
+| Inspector `Preview`의 실행 방식(`features/Workflow.tsx:244-247`, `.mini-metrics`) | 「승인 지점 n」 하나 추가. 0이면 보이지 않음 |
+
+- 「실행 전 승인」이라는 말은 쓰지 않는다. 계획 전체를 시작하기 전의 「실행 전 확인」 창과 `실행 승인` 버튼(`features/Workflow.tsx:286,332`)과 헷갈린다.
+- 계획을 만드는 쪽은 아직 승인 지점을 붙이지 않는다. 실제 계획에 이 표시가 나오는 것은 생성 규칙(승인 설계 5장 A2) 뒤다.
 
 ### 4.2 맨 아래 줄
 
@@ -254,9 +266,10 @@
 | (시작) `Pending` | 대기 | ○ 빈 원 | `.status.pending` | 아직 차례가 오지 않음 |
 | `Running` | 실행 중 | ◉ 회전하는 원 | `.status.running` | 지금 실행 중 |
 | `Completed` | 완료 | ✓ 체크 | `.status.completed` | 끝남 |
-| `Attention` | 확인 필요 | ! 경고 삼각형 | `.status.waiting_approval` | 사람이 봐야 함. 지금은 검토가 자동 수정 한도를 넘었을 때만 |
+| `Attention`(`reason` 없음) | 확인 필요 | ! 경고 삼각형 | `.status.waiting_approval` | 검토가 자동 수정 한도를 넘어 사람이 봐야 함 |
+| `Attention` + `reason: "approval"`(KAN-64) | 승인 대기 | 사람과 체크 | `.status.waiting_approval` | 이 단계를 실행하기 전에 사람의 승인을 기다림(5.6.1, D12) |
 | `Failed` | 실패 | × | `.status.failed` | 이 단계에서 실패 |
-| `Skipped` | 건너뜀 | – 대시 | `.status.pending` + 흐린 카드 | 앞 단계의 실패·취소로 실행하지 않음, 또는 이어한 실행에서 뺀 단계(5.5.2) |
+| `Skipped` | 건너뜀 | – 대시 | `.status.pending` + 흐린 카드 | 앞 단계의 실패나 실행의 취소로 실행하지 않음, 이어한 실행에서 뺀 단계(5.5.2), 승인을 거절한 단계와 그 거절 때문에 돌지 않은 단계(5.6.4) |
 | `Cancelled` | 취소됨 | ⊘ 금지 표시 | `.status.cancelled` | 사용자가 멈췄거나 전체 제한 시간이 지나 멈춤 |
 
 - 기호는 기획(사용자 시나리오 3)의 `○ ◉ ✓ ! × –`를 따르고, 아이콘으로 그리되 **문구를 항상 함께** 보인다(P3).
@@ -264,30 +277,36 @@
 - `Completed`에 `reused: true`가 붙으면(이어한 실행에서 저장된 결과를 다시 쓴 단계) 「완료 · 재사용됨」이다. 완료의 한 갈래이고 새 상태 값이 아니다(5.5.1).
 - `Skipped` 카드의 요약 자리에 원인 한 줄을 적어 직접 실패와 구분한다(FR-ERR-01, D2 확정). 화면은 원인 문구를 이벤트의 `reason`으로 고른다(KAN-40부터 `task.run`, KAN-46부터 `task.resume`. 계약 2.4·4.4). 실행이 끝난 기록에서는 같은 원인을 `node_runs[]`에서 읽는다(계약 3.10).
 
-원인과 문구(문구는 D2·D9 확정 그대로):
+원인과 문구(문구는 D2·D9 확정 그대로, 거절 두 줄은 D16):
 
 | 원인 | 문구 |
 | --- | --- |
 | 실패로 막힘 | 「앞 단계 ‘○○’이(가) 실패해서 실행하지 않았습니다.」 |
 | 뺀 단계 때문에 막힘(KAN-49) | 「뺀 단계 ‘○○’의 결과가 없어 실행하지 않았습니다.」 |
-| 이 실행에서 뺀 단계(KAN-49, `task.resume`만) | 「앞선 실행에서 실패해, 이 실행에서는 빼고 계속한 단계입니다.」 |
-| 취소·전체 제한 시간 초과 | 「실행이 멈춰서 실행하지 않았습니다.」 |
+| 이 실행에서 뺀 단계(KAN-49. `task.resume`, 그리고 뺀 단계가 있는 대기 기록을 이어받은 `task.approve`) | 「앞선 실행에서 실패해, 이 실행에서는 빼고 계속한 단계입니다.」 |
+| 승인을 거절한 단계(KAN-72) | 「승인을 거절해서 실행하지 않은 단계입니다.」(D16) |
+| 거절한 단계 때문에 막힘(KAN-72) | 「거절한 단계 ‘○○’의 결과가 없어 실행하지 않았습니다.」(D16) |
+| 취소·전체 제한 시간 초과. 거절로 끝난 실행(5.6.5)에서 거절에 막히지 않았지만 돌지 않은 단계도 같다(함께 승인한 단계, 결정하지 않은 단계 포함. KAN-72) | 「실행이 멈춰서 실행하지 않았습니다.」 |
 | 원인을 아직 모르거나 근거가 없음(기본) | 「앞 단계가 끝나지 않아 실행하지 않았습니다.」 |
 
 ‘○○’은 고른 원인에 해당하는 단계의 이름이다. 둘 이상이면 「‘○○’ 외 n개」이고, n은 같은 원인의 단계만 센다.
 
-실행 중(이벤트)에 원인을 고르는 규칙. 이벤트에는 막은 단계 ID가 없고, 막힌 단계의 이벤트는 한 번만 온다(계약 4.4, `packages/agent-runtime/src/execution/run.ts:220-231`):
+실행 중(이벤트)에 원인을 고르는 규칙. 이벤트에는 막은 단계 ID가 없고, 막힌 단계의 이벤트는 한 번만 온다(계약 4.4, `packages/agent-runtime/src/execution/run.ts:246-265`):
 
 | 받은 이벤트 | 원인이 확인되는 때 | 그 전 |
 | --- | --- | --- |
-| `Skipped` + `cancelled` | 받는 즉시 취소 | — |
+| `Skipped` + `cancelled` | 받는 즉시 취소. 거절로 끝난 실행에서도 이 값이 오고 문구도 같다(계약 4.4) | — |
 | `Skipped` + `excluded` | 받는 즉시 이 실행에서 뺀 단계 | — |
+| `Skipped` + `rejected`(KAN-72) | 받는 즉시 승인을 거절한 단계 | — |
 | `Skipped` + `upstream_failed`, 어떤 단계의 `Failed` 바로 뒤에 이어 온 `Skipped` 묶음 안 | 받는 즉시 실패로 막힘. ‘○○’은 그 `Failed` 단계(계약 4.4 「그 단계의 아직 시작 안 한 후손에는 곧바로 각각 `Skipped`」) | — |
-| `Skipped` + `upstream_failed`, `task.resume`의 첫 이벤트 묶음 안(다른 상태 이벤트보다 먼저 계획 순서로 오는 `Skipped`들) | 그 묶음이 끝났을 때(다른 상태의 이벤트가 처음 올 때) 뺀 단계 때문에 막힘. ‘○○’은 이 단계의 앞 단계(직접·간접) 중 그 묶음에서 `Skipped` + `excluded`를 받은 단계 | 기본 문구. 계획 순서라 막힌 단계가 뺀 단계보다 먼저 올 수 있다(계약 4.4, `packages/agent-runtime/tests/resume-partial.test.ts:360-366`) |
+| `Skipped` + `upstream_failed`, `task.resume`·`task.approve`의 첫 이벤트 묶음 안(실행 맨 앞에 계획 순서로 오는 `excluded`·`rejected`·`upstream_failed`의 `Skipped`들) | 그 묶음이 끝났을 때(아래) 뺀 단계 때문에 막힘. ‘○○’은 막은 단계(아래) 중 `excluded`를 받은 단계 | 기본 문구. 계획 순서라 막힌 단계가 뺀 단계보다 먼저 올 수 있다(계약 4.4, `packages/agent-runtime/tests/resume-partial.test.ts:360-366`) |
+| 위와 같은 첫 이벤트 묶음에 `rejected`가 있음(`task.approve`, 또는 거절을 이어받은 `task.resume`. KAN-72) | 그 묶음이 끝났을 때. 막은 단계(아래) 중 `rejected`를 받은 단계가 있으면 거절한 단계 때문에 막힘, `excluded`를 받은 단계만 있으면 윗줄. 둘 다 있으면 계획 순서로 앞선 단계의 원인을 따른다 | 기본 문구 |
 | 그 밖의 `Skipped` + `upstream_failed` | 실행이 끝나 기록을 읽을 때(아래 표) | 기본 문구 |
 | `reason` 없음(KAN-40 전, `run.start` 계열) | 근거 없음 | 기본 문구 |
 
-- 실행 중 문구와 끝난 기록의 문구가 다를 수 있다. 예: 뺀 단계 a 때문에 막힌 m은 실행 중 뺀 단계 문구였다가, 그 뒤 앞 단계 b가 이 실행에서 실패하면 기록의 `blocked_by`가 `[a, b]`로 늘지만 m의 이벤트는 다시 오지 않는다(`src/execution/run.ts:223`). 실행이 끝나 기록을 읽으면 기록 쪽 규칙을 따른다.
+- **묶음이 끝나는 때**: 묶음에 들지 않는 이벤트(다른 상태, 또는 `Skipped` + `cancelled`)가 처음 올 때다. 거절로 끝난 실행은 재사용한 단계가 없으면 묶음 바로 뒤에 `Skipped` + `cancelled`가 오거나 이벤트가 더 없다(`packages/agent-runtime/tests/approval-reject.test.ts:157-163`). 이벤트가 더 없으면 실행이 끝나 기록을 읽을 때 정한다.
+- **막은 단계**: 이 단계가 받는 연결을 거슬러 올라가되 그 묶음에서 `Skipped`를 받은 단계로만 이어 가서 닿는, `excluded`·`rejected`를 받은 단계다. 일부 입력으로 도는 단계 너머의 앞 단계는 넣지 않는다. 기록의 `blocked_by`가 그렇게 정해지기 때문이다(`packages/agent-runtime/src/execution/partial.ts:41-43`).
+- 실행 중 문구와 끝난 기록의 문구가 다를 수 있다. 예: 뺀 단계 a 때문에 막힌 m은 실행 중 뺀 단계 문구였다가, 그 뒤 앞 단계 b가 이 실행에서 실패하면 기록의 `blocked_by`가 `[a, b]`로 늘지만 m의 이벤트는 다시 오지 않는다(`src/execution/run.ts:256`). 실행이 끝나 기록을 읽으면 기록 쪽 규칙을 따른다.
 
 끝난 기록(`node_runs[]`)에서 원인을 고르는 규칙(계약 3.10):
 
@@ -295,16 +314,18 @@
 | --- | --- |
 | `status: blocked`, `blocked_by` 중 `status: failed`인 단계가 있음 | 실패로 막힘. ‘○○’은 `blocked_by` 중 **실패한 단계**의 첫 단계(뺀 단계 ID로 실패 문구를 만들지 않는다) |
 | `status: blocked`, `blocked_by`가 모두 `skip_reason: excluded`인 단계 | 뺀 단계 때문에 막힘. ‘○○’은 `blocked_by`의 첫 단계 |
+| `status: blocked`, `blocked_by`에 `failed`가 없고 `skip_reason: rejected`인 단계가 있음(KAN-72) | 거절한 단계 때문에 막힘. 뺀 단계(`excluded`)와 섞여 있으면 `blocked_by`의 첫 단계의 원인을 따른다 |
 | `status: skipped`, `skip_reason: excluded` | 이 실행에서 뺀 단계 |
-| `status: skipped`, `skip_reason` 없음, 실행 `status: cancelled` | 취소 |
-| `status: skipped`, `skip_reason` 없음, 실행 상태가 그 밖(`failed` 등) | 기본 문구. 실행이 끝날 때 시작하지 않은 단계는 실행 상태와 상관없이 `skipped`가 되므로(`src/execution/run.ts:127`, KAN-29 ②의 실패 종료 기록 포함, 계약 3.10) 이 조합만으로 취소라고 하지 않는다 |
+| `status: skipped`, `skip_reason: rejected`(KAN-72) | 승인을 거절한 단계 |
+| `status: skipped`, `skip_reason` 없음, 실행 `status: cancelled` | 취소. 거절로 끝난 실행(`error: "APPROVAL_REJECTED"`)에서 함께 승인했거나 결정하지 않았거나 아직 돌지 않은 단계도 이 모양이고 문구도 같다(계약 3.10 「거절」, `packages/agent-runtime/tests/approval-reject.test.ts:162`) |
+| `status: skipped`, `skip_reason` 없음, 실행 상태가 그 밖(`failed` 등) | 기본 문구. 실행이 끝날 때 시작하지 않은 단계는 실행 상태와 상관없이 `skipped`가 되므로(`src/execution/run.ts:149`, KAN-29 ②의 실패 종료 기록 포함, 계약 3.10) 이 조합만으로 취소라고 하지 않는다 |
 | `node_runs` 없는 옛 기록 | 기본 문구 |
 
-- 사용자 취소와 전체 제한 시간 초과는 가르지 않는다. 둘 다 멈춘 단계 `Cancelled`, 뒤 단계 `Skipped` + `reason: "cancelled"`다(계약 4.4). 원인은 실행 결과의 오류 줄이 보인다(아래 `Cancelled` 항목).
-- 뺀 단계에는 그 뒤 취소돼도 `cancelled`가 다시 오지 않으므로(계약 4.4) 뺀 단계 문구가 남는다.
+- 사용자 취소와 전체 제한 시간 초과는 가르지 않는다. 둘 다 멈춘 단계 `Cancelled`, 뒤 단계 `Skipped` + `reason: "cancelled"`다(계약 4.4). 원인은 실행 결과의 오류 줄이 보인다(아래 `Cancelled` 항목). 거절로 끝난 실행은 멈춘 단계가 없어 `Cancelled`가 오지 않는다(계약 4.4).
+- 뺀 단계와 거절한 단계에는 그 뒤 취소돼도 `cancelled`가 다시 오지 않으므로(계약 4.4, `src/execution/run.ts:155-157`) 처음 문구가 남는다.
 - KAN-31 때의 규칙(같은 실행에서 멈춘 단계가 `Failed`인지 `Cancelled`인지로 고름)은 이벤트에 `reason`이 없던 때의 것이라 쓰지 않는다.
-- `Cancelled`는 기획 화면 상태 6개에 없지만 따로 「취소됨」 배지로 보이며 실패·건너뜀과 묶지 않는다(계약 열린 문제 1, D3 확정). 단계 이벤트는 사용자 취소와 전체 제한 시간 초과를 같은 `Cancelled`로 보낸다(시간 초과도 실행 상태가 `cancelled`라 멈춘 단계에 `Cancelled`가 간다, `src/execution/run.ts:103,122-125`). 그래서 문구는 「취소됨」 하나로 하고, 원인은 실행 결과의 오류 줄(`runErrorMessage`, `domain/run.ts:41-51`)이 보인다. 실행 결과의 오류 코드는 KAN-42부터 사용자 취소 `CANCELLED`, 시간 초과 `RUN_TIMEOUT`으로 나뉘어(`src/execution/run.ts:106`, `src/execution/errors.ts:22`) 오류 줄이 다른 문구를 보인다(KAN-42 전 기록의 `CANCELLED_OR_TIMEOUT`은 시간 초과 문구).
-- Input·Output 카드는 이벤트가 없다(`src/execution/run.ts:11`). Input은 「완료」, Output은 실행이 완료로 끝나면 「완료」, 그 전에는 「대기」. 지금 기록 계산(`features/Run.tsx:31-32`)과 같다.
+- `Cancelled`는 따로 「취소됨」 배지로 보이며(기획 FR-RUN-02에도 있는 상태다, 9장) 실패·건너뜀과 묶지 않는다(계약 열린 문제 1, D3 확정). 단계 이벤트는 사용자 취소와 전체 제한 시간 초과를 같은 `Cancelled`로 보낸다(시간 초과도 실행 상태가 `cancelled`라 멈춘 단계에 `Cancelled`가 간다, `src/execution/run.ts:133,153-162`). 그래서 문구는 「취소됨」 하나로 하고, 원인은 실행 결과의 오류 줄(`runErrorMessage`, `domain/run.ts:42-52`)이 보인다. 실행 결과의 오류 코드는 KAN-42부터 사용자 취소 `CANCELLED`, 시간 초과 `RUN_TIMEOUT`으로 나뉘어(`src/execution/run.ts:136-137`, `src/execution/errors.ts:22-26`) 오류 줄이 다른 문구를 보인다(KAN-42 전 기록의 `CANCELLED_OR_TIMEOUT`은 시간 초과 문구).
+- Input·Output 카드는 이벤트가 없다(`src/execution/run.ts:16`). Input은 「완료」, Output은 실행이 완료로 끝나면 「완료」, 그 전에는 「대기」. 지금 기록 계산(`features/Run.tsx:31-32`)과 같다.
 - 지금 배지 문구와 달라지는 것: 단계 상태로 쓸 때 `pending` 「미실행」 → 「대기」, `needs_review` 「검토 필요」 → 「확인 필요」. 실행 단위 상태 문구(Runs 목록의 「검토 필요」 등)는 그대로 둔다.
 
 ### 5.2 카드 위 모양
@@ -313,7 +334,7 @@
 | --- | --- |
 | 공통 | 상태 배지는 지금 자리(카드 본문 아래, `components/Graph.tsx:96`, `.step-body .status`) |
 | 실행 중 | 테두리 `--node-accent`, 바깥 고리 `--node-ring`(지금 선택 표시와 같은 모양). 들어오는 연결만 움직이는 선 |
-| 건너뜀 | 카드 전체를 흐리게(투명도 0.45, `button:disabled`와 같은 정도). 배지 문구는 흐리게 하지 않는다 |
+| 건너뜀 | 카드를 흐리게(투명도 0.45, `button:disabled`와 같은 정도). 배지 문구와 원인 한 줄(5.1)은 흐리게 하지 않는다(D24) |
 | 그 밖 | 카드 모양은 그대로, 배지만 바뀜 |
 
 - Steps 목록 줄 끝에도 같은 배지(지금 실행 기록처럼, `components/Graph.tsx:208`).
@@ -327,7 +348,7 @@
 
 ### 5.4 자동 수정 중 표시
 
-근거: 총괄 결정(2026-12-17, 검토 단계 상태와 D4 확정)과 `task.run` 이벤트 순서. 검토가 수정을 요청하면 검토 단계는 `Completed`, 작성 단계와 검토 단계에 `Running`이 다시 온다. 한도(기본 2번)를 넘을 때만 검토 단계가 `Attention`이다(`docs/ipc-contract.md`의 KAN-28 추가 절, `src/execution/run.ts:135-152`).
+근거: 총괄 결정(2026-12-17, 검토 단계 상태와 D4 확정)과 `task.run` 이벤트 순서. 검토가 수정을 요청하면 검토 단계는 `Completed`, 작성 단계와 검토 단계에 `Running`이 다시 온다. 한도(기본 2번)를 넘을 때만 검토 단계가 `Attention`이다(`docs/ipc-contract.md`의 KAN-28 추가 절, `src/execution/run.ts:385-407`).
 
 | 자리 | 표시 |
 | --- | --- |
@@ -353,7 +374,7 @@
 
 - 실행 중: 그 노드가 같은 `runId`에서 마지막으로 받은 이벤트가 `Completed` + `reused: true`(계약 2.4·4.4). 그 뒤 `Running`·`Failed`·`Cancelled`·`Attention`이 오면 그 상태를 따른다(5.1·5.4).
 - 끝난 기록: `node_runs[].status: completed`이고, 그 노드의 **마지막 시도**(실패·취소한 시도 포함)가 `cause: "reused"`·`status: "completed"`(계약 3.10 `node_runs[].attempts[]`).
-- 재사용한 뒤 자동 수정으로 다시 돈 노드는 위 조건에 들지 않는다. 예: 시도 `reused/completed` → `revision/failed`이면 기록 상태는 `failed`이고 「실패」다(`packages/agent-runtime/src/execution/resume.ts:151-173`, `src/execution/run.ts:313-337`). `node_runs[].reused_from`은 앞서 완료된 재사용의 출처로 기록에 남으므로(계약 3.10) 배지를 고르는 데 쓰지 않는다.
+- 재사용한 뒤 자동 수정으로 다시 돈 노드는 위 조건에 들지 않는다. 예: 시도 `reused/completed` → `revision/failed`이면 기록 상태는 `failed`이고 「실패」다(`packages/agent-runtime/src/execution/resume.ts:184-208`, `src/execution/run.ts:390-418`). `node_runs[].reused_from`은 앞서 완료된 재사용의 출처로 기록에 남으므로(계약 3.10) 배지를 고르는 데 쓰지 않는다.
 
 | 자리 | 표시 | 근거 필드 |
 | --- | --- | --- |
@@ -380,7 +401,7 @@
 
 #### 5.5.3 일부 입력으로 실행한 단계 (D10 확정)
 
-조건: 이 실행에서 끝난 작업 단계(최종 검토 포함) 중, 받는 연결의 출처 작업 단계가 이 실행에서 뺀 단계(`skip_reason: "excluded"`)이거나 실행하지 않은 단계(`status: "blocked"`)인 것. 이벤트로는 같은 `runId`에서 그 출처가 `Skipped` + `excluded`·`upstream_failed`를 받은 경우다. 기록에는 이 사실을 담은 필드가 따로 없어서 계획 스냅샷의 연결과 `node_runs[]`로 판단한다(Runtime도 같은 규칙으로 빈 포트를 정한다: 계약 3.10 「확보된 결과로 계속」, `packages/agent-runtime/src/execution/partial.ts:36`. 10장 C9).
+조건: 이 실행에서 끝난 작업 단계(최종 검토 포함) 중, 받는 연결의 출처 작업 단계가 이 실행에서 뺀 단계(`skip_reason: "excluded"`)·거절한 단계(`skip_reason: "rejected"`, KAN-72)이거나 실행하지 않은 단계(`status: "blocked"`)인 것. 이벤트로는 같은 `runId`에서 그 출처가 `Skipped` + `excluded`·`rejected`·`upstream_failed`를 받은 경우다. 기록에는 이 사실을 담은 필드가 따로 없어서 계획 스냅샷의 연결과 `node_runs[]`로 판단한다(Runtime도 같은 규칙으로 빈 포트를 정한다: 계약 3.10 「확보된 결과로 계속」, `packages/agent-runtime/src/execution/partial.ts:37-40`. 10장 C9).
 
 | 자리 | 표시 |
 | --- | --- |
@@ -393,23 +414,27 @@
 
 #### 5.5.4 부분 결과 (D7 확정)
 
-조건은 두 가지를 따로 확인한다. `partial`은 실패·취소로 끝난 기록에도 남으므로(`packages/agent-runtime/src/execution/run.ts:177-185,341-348`, `packages/agent-runtime/tests/resume-partial.test.ts:321-341`) `partial`만으로 결과가 만들어졌다고 하지 않는다.
+조건은 두 가지를 따로 확인한다. `partial`은 실행을 시작할 때 적혀 실패·취소로 끝난 기록, 중단된 기록, 승인 대기 기록에도 남으므로(`packages/agent-runtime/src/execution/run.ts:207-214,420-433`, `packages/agent-runtime/tests/resume-partial.test.ts:321-341`) `partial`만으로 결과가 만들어졌다고 하지 않는다.
 
-- (가) 이 실행의 뺀 단계: 기록 `partial.excluded`가 비어 있지 않음(계획 순서. 이번 요청에서 뺀 단계와 부분 기록에서 이어받은 뺀 단계를 모두 담는다, 계약 3.10).
-- (나) 실제 결과물: 결과 화면이 고른 파일이 있음. 지금 결과 화면은 `answer.md`가 있으면 그것, 없으면 `run.files`의 첫 파일을 고른다(`features/Run.tsx:82`의 `primary`). 실패·취소로 끝난 기록은 파일이 없을 수 있다.
+- (가) 이 실행의 뺀 단계: 기록 `partial.excluded`가 비어 있지 않음(계획 순서. 이번 요청에서 뺀 단계와 부분 기록에서 이어받은 뺀 단계를 모두 담는다, 계약 3.10). 거절한 단계는 `partial.rejected`에 따로 있고 5.6.5가 다룬다.
+- (나) 실제 결과물: 결과 화면이 고른 파일이 있음. 지금 결과 화면은 `answer.md`가 있으면 그것, 없으면 `run.files`의 첫 파일을 고른다(`features/Run.tsx:82`의 `primary`). 실패·취소로 끝난 기록은 파일이 없을 수 있고, 승인 대기 기록과 중단된 기록에는 파일이 없다.
 
 | 자리 | (가)와 (나) 모두 | (가)만(결과물 없음) |
 | --- | --- | --- |
 | 결과 화면 상태 줄(`features/Run.tsx:173-176`) | 실행 상태 배지 오른쪽에 `.pill` 「부분 결과」. 실행 상태 배지는 그대로(완료면 「완료」) | `.pill`을 붙이지 않는다 |
-| 결과 화면 제목(`h2`, `features/Run.tsx:177`) 아래 | `.notice.small` 「단계 n개를 빼고 만든 결과입니다: ‘○○’, ‘○○’. 빠진 갈래의 내용은 결과에 들어 있지 않습니다.」 이름은 `partial.excluded` 순서 | `.notice.small` 「이 실행은 단계 n개를 뺀 채 진행했고, 결과를 만들기 전에 끝났습니다: ‘○○’, ‘○○’.」 |
-| 결과 지표(`.result-metrics`, `features/Run.tsx:178-191`) | 「완료 단계 n/m」 다음에 「뺀 단계 k」(같은 `span`·`b` 모양) | 같음 |
+| 결과 화면 제목(`h2`, `features/Run.tsx:177`) 아래 | `.notice.small` 「단계 n개를 빼고 만든 결과입니다: ‘○○’, ‘○○’. 빠진 갈래의 내용은 결과에 들어 있지 않습니다.」 이름은 `partial.excluded` 순서 | `.notice.small` 「이 실행은 단계 n개를 뺀 채 진행했고, 결과를 만들기 전에 끝났습니다: ‘○○’, ‘○○’.」 승인 대기로 끝난 실행은 5.6.5의 D23 문구를 쓴다 |
+| 결과 지표(`.result-metrics`, `features/Run.tsx:178-191`) | 「완료 단계 n/m」 다음에 「뺀 단계 k」(같은 `span`·`b` 모양). 거절한 단계도 있으면 5.6.5의 순서를 따른다 | 같음 |
 | 결과 문서 eyebrow(`features/Run.tsx:92`) | 실제로 고른 파일의 이름과 라벨 끝에 「 · 부분 결과」. 예: `answer.md · 최종 답변 · 부분 결과`, `needs_review` 기록이면 `draft.md · 미완료 초안 · 부분 결과` | 지금처럼(`RUN OUTPUT`), 덧붙이지 않는다 |
-| Runs 목록 상태 칸(`features/Library.tsx:200-202`) | 배지 오른쪽에 `.pill` 「부분 결과」. 목록 줄은 `partial`을 받지 않으므로 (가)는 `hasPartial: true`, (나)는 `files`가 비어 있지 않음으로 판단한다(KAN-60) | 붙이지 않는다 |
+| Runs 목록 상태 칸(`features/Library.tsx:200-202`) | 배지 오른쪽에 `.pill` 「부분 결과」. 목록 줄은 `partial`을 받지 않으므로 (가)는 `hasPartial: true`, (나)는 `files`가 비어 있지 않음으로 판단한다(KAN-60). `hasPartial`은 거절한 단계만 있는 실행에도 온다(KAN-72, 5.6.5) | 붙이지 않는다 |
 | 실행 흐름 eyebrow | 5.5.6의 붙임 문구를 따른다 | 같음 |
 
 - 「완료 단계 n/m」의 m은 지금처럼 작업 단계 전부다. 뺀 단계와 그 때문에 실행하지 않은 단계는 완료에 들지 않는다.
 - 부분 결과는 문제 상태가 아니라 사용자가 고른 결과라서 경고 모양(`.status.waiting_approval`)을 쓰지 않는다. 무엇이 빠졌는지는 안내 상자로 알린다.
-- 부분 기록을 다시 이어한 실행에도 `partial`이 남는다(계약 3.10 「부분 기록을 다시 쓸 때」). 예외: `from`으로 뺀 단계를 모두 다시 돌리면(그 단계를 고르거나 그 단계가 고른 단계의 후손) 새 기록에 `partial`이 없고(`packages/agent-runtime/src/execution/resume.ts:100-110`, `tests/resume-partial.test.ts:348-351`), 부분 결과 표시도 붙지 않는다. 일부만 되살리면 남은 뺀 단계만 `partial.excluded`에 있다.
+- 부분 기록을 다시 이어한 실행에도 `partial`이 남는다(계약 3.10 「부분 기록을 다시 쓸 때」). `from`으로 뺀 단계를 다시 돌리면(그 단계를 고르거나 그 단계가 고른 단계의 후손) 그 단계는 `partial.excluded`에서 빠진다(`packages/agent-runtime/src/execution/resume.ts:113-130`). 일부만 되살리면 남은 뺀 단계만 있고, 모두 되살리면 두 경우로 나뉜다.
+  - 거절한 단계가 없으면 새 기록에 `partial`이 없고, 부분 결과 표시도 붙지 않는다(`tests/resume-partial.test.ts:348-351`. 거절이 섞이지 않은 기록의 테스트다).
+  - 거절한 단계가 남아 있으면 `partial`은 `excluded`가 빈 채 `rejected`와 함께 남는다(`packages/agent-runtime/src/execution/resume.ts:151-164`, `src/execution/run.ts:202-213`). 이 절의 「뺀 단계」 안내와 지표는 보이지 않고, 「부분 결과」를 비롯한 거절 쪽 표시는 5.6.5대로 계속된다(D18, 다시 승인을 기다리며 끝나면 D23). 거절 때문에 최종 검토까지 막혀 끝나는 실행만 예외로 `partial`이 없다(D17). 거절한 단계도 `from`으로 다시 돌면 거절이 지워지고 다시 묻는다(계약 3.10 「거절」).
+- 결과물이 없는 승인 대기 실행에는 「결과를 만들기 전에 끝났습니다」를 쓰지 않는다. 승인하면 이어지기 때문이다(5.6.5, D23).
+- `hasPartial`만 보고 목록에 「부분 결과」를 붙이면 틀린다. 결과물이 없는데 `hasPartial`이 오는 실행은 셋이다: 뺀 단계나 거절한 단계가 있는 채 다시 승인을 기다리며 끝난 실행, 그런 실행이 중단된 기록, 작업 단계를 하나도 끝내지 못하고 실패하거나 취소된 실행. 모두 `files`가 비어 있으므로 (나)로 걸러진다(`packages/agent-runtime/src/execution/report.ts:19-30`, `apps/desktop/src-tauri/src/workspace/mod.rs:585-625`).
 
 #### 5.5.5 중단됨 (D8 확정)
 
@@ -439,7 +464,8 @@
 | `resume.kind: "resume"` | 이어한 실행 | 「Run ab12cd34에서 이어 실행했습니다 · 결과를 다시 쓴 단계 n개」 |
 | `resume.kind: "from_step"` | 단계부터 다시 실행 | 「Run ab12cd34에서 ‘○○’ 단계부터 다시 실행했습니다 · 결과를 다시 쓴 단계 n개」. `resume.from`이 여럿이면 「‘○○’ 외 n개 단계부터」 |
 | `resume.kind: "partial"` | 빼고 계속한 실행 | 「Run ab12cd34에서 실패한 단계를 빼고 계속했습니다 · 결과를 다시 쓴 단계 n개」 |
-| `resume.recovered_interrupted: true`(위 어느 것과도) | 같음 | Run 번호 앞에 「중단된 」. 예: 「중단된 Run ab12cd34에서 이어 실행했습니다」 |
+| `resume.kind: "approval"`(KAN-64) | 승인 결정 후 이어한 실행(D19) | 5.6.6 |
+| `resume.recovered_interrupted: true`(위 어느 것과도, 승인 결정은 빼고) | 같음 | Run 번호 앞에 「중단된 」. 예: 「중단된 Run ab12cd34에서 이어 실행했습니다」 |
 | `resume` 없이 `resumed_from`만(CLI 이어하기·옛 기록) | 이어한 실행 | 「Run ab12cd34에서 이어 실행했습니다」 |
 
 - Run 번호는 `resumed_from` 앞 8자. 「결과를 다시 쓴 단계 n개」의 n은 「완료 · 재사용됨」 단계 수(5.5.1)이고, 0이면 「 · 결과를 다시 쓴 단계 n개」를 뺀다.
@@ -455,6 +481,227 @@
 - Run 번호를 원래 실행으로 가는 링크로 할지는 UX라 정하지 않는다(11장).
 - 원래 실행 화면에는 「이어한 실행이 있음」을 보이지 않는다. 원래 기록에는 이어한 실행을 가리키는 필드가 없다(계약 3.10은 새 기록의 `resumed_from`만 둔다).
 
+### 5.6 실행 중 승인의 표시 (KAN-70)
+
+근거: 승인 설계 `docs/architecture/approval-design.md` 3.1~3.3·4.2~4.5·6장, 계약 2.4(이벤트의 `reason`)·3.10(`execution.json`의 `waiting_approval`·`approval_request`·`approvals[]`·`resume`)·3.12(`task.approve`)·4.4(이벤트). 거절은 계약 3.10 「거절」에 있다.
+
+- 계획에 승인 지점(`task.hitl_policy: "before_run"`)이 있는 단계가 실행할 준비가 되면, Runtime은 그 단계를 실행하지 않고 기다린다. 다른 갈래가 실패 없이 모두 끝나면 실행을 `waiting_approval`로 **끝낸다**. 결정하면 원래 기록은 그대로 두고 새 실행 기록이 생긴다(설계 Q1, 계약 3.12).
+- 승인 대기와 승인은 KAN-64(PR #128), 거절은 KAN-72(PR #142)가 만들었고 둘 다 묶음 브랜치에 병합됐다. 거절 쪽 표시는 KAN-72의 기록과 이벤트(`packages/agent-runtime/tests/approval-reject.test.ts`, 고정 파일 `apps/desktop/tests/fixtures/approval-rejected-records.json`·`approval-rejected-reply.json`)에 대조했다(KAN-73). 화면은 아직 없다(10장 C11·C12).
+- 새 색을 만들지 않는다(P5). 문구는 늘 함께 보인다(P3). 이 절의 UI 결정은 D12~D23이다(8장, D12~D21 2026-12-22, D22·D23 2026-12-23 확정).
+- 승인·거절 버튼의 자리와 이름, 누른 뒤 이동, 거절 전 확인 창은 UX라 정하지 않는다(11장).
+
+#### 5.6.1 승인 대기 (D12·D22)
+
+| | 승인 대기 | 확인 필요 |
+| --- | --- | --- |
+| 뜻 | 실행하기 전에 사람의 승인을 기다림 | 검토가 자동 수정 한도를 넘어 사람이 초안을 봐야 함 |
+| 이벤트 | `Attention` + `reason: "approval"` | `Attention`, `reason` 없음 |
+| 단계 기록 | `node_runs[].status: "waiting_approval"` | `node_runs[].status: "attention"` |
+| 실행 기록 | `status: "waiting_approval"` | `status: "needs_review"`(실행 단위 문구는 지금처럼 「검토 필요」, 5.1) |
+| 문구 | 「승인 대기」 | 「확인 필요」 |
+| 기호 | 사람과 체크(lucide `UserCheck`) | ! 경고 삼각형 |
+| 모양 | `.status.waiting_approval`(`styles.css:1745-1750`) | 같음 |
+
+- 두 배지는 색이 같고 **문구와 아이콘으로** 가른다. `Attention`에 `approval`이 아닌 모르는 `reason`이 오면 「확인 필요」로 보인다.
+- 승인 대기로 끝난 실행에서 기다리는 단계 뒤의 아직 시작하지 않은 단계는 기록이 `pending`이고 이벤트가 없다(계약 3.10). KAN-74(#150) 전에 만든 기록에서는, 앞에서 빼거나 거절한 단계가 있는 병렬 계획이면 `queued`로 남은 것도 있다(계약 3.10). 둘 다 「대기」(5.1)로 보인다. 「건너뜀」이 아니다. 뺀 단계나 거절한 단계 때문에 이미 막힌 단계는 기다리는 단계 뒤에 있어도 `blocked`이고 「건너뜀」이다(5.5.2·5.6.4).
+
+| 자리 | 표시 | 근거 필드 |
+| --- | --- | --- |
+| Runs 목록 상태 칸(`features/Library.tsx:201`), 계획 화면 「이 계획의 실행」 줄(`features/Workflow.tsx:262`), 결과 화면(`features/Run.tsx:174`), 실행 흐름(`:251`) | 「승인 대기」 배지 | 실행 `status` |
+| 사이드바 최근 실행(`components/Sidebar.tsx:178`) | 배지 없이 글자로 「승인 대기」 | 실행 `status` |
+| Runs 통계 「확인 필요」(`features/Library.tsx:167-170`) | 승인 대기 실행도 센다. 사람이 봐야 하는 실행을 세는 자리다. 이미 결정한 기록(`approvalDecided: true`)은 세지 않는다(아래, D22) | 실행 `status`, `approvalDecided` |
+| 단계 카드 배지(`components/Graph.tsx:96`)·Steps 목록 배지(`:208`) | 「승인 대기」 배지 | `node_runs[].status` |
+| 카드 요약 자리(`components/Graph.tsx:95`)·Steps 목록 요약(`:206`) | 확인 이유. 없으면 「이 단계를 실행하기 전에 승인을 기다립니다.」 카드에서는 지금 규칙대로 3줄까지만 보이고(`styles.css:1379-1390`), 전체는 요청 상자(5.6.2)에 있다 | `approval_request.reason` |
+| 결과 화면 제목(`h2`, `features/Run.tsx:177`) | 「‘○○’ 단계 앞에서 승인을 기다리며 멈췄습니다.」 둘 이상이면 「단계 n개 앞에서 승인을 기다리며 멈췄습니다.」 방금 끝난 실행과 다시 연 기록이 같은 문구다 | `node_runs[]` |
+| 결과 지표(`features/Run.tsx:178-191`) | 「완료 단계 n/m」 다음에 「승인 대기 k」. 기다리는 단계는 완료로 세지 않는다 | `node_runs[].status` |
+| 다른 화면에 있을 때의 토스트(`app/store.ts:152`) | 「승인을 기다리며 멈췄습니다 · 실행 기록에서 기다리는 단계를 확인하세요.」 | 응답 `status` |
+
+- 결과물은 없다. 승인 대기 기록에는 `draft.md`·`review.md`를 만들지 않는다(`packages/agent-runtime/src/execution/report.ts`의 `pendingArtifacts`). 결과 문서 자리는 지금 문구 「저장된 결과 본문이 없습니다.」(`features/Run.tsx:108`) 그대로다.
+- **실행은 승인 대기가 아닌데 기다리던 단계가 있는 기록**: 다른 갈래가 실패하면 실행은 `failed`이고 기다리던 단계는 `waiting_approval`로 남는다(계약 3.10). 기다리는 동안 취소돼도 그 단계에는 이벤트가 다시 오지 않는다(계약 4.4). 이때 실행 배지는 「실패」·「취소」, 단계 배지는 「승인 대기」 그대로이고, 요청 상자의 문구만 5.6.2처럼 바꾼다.
+- 결정한 뒤에도 원래 기록은 `waiting_approval`로 남는다(계약 3.12). 위 제목을 「멈췄습니다」로 적은 것은 결정 뒤에 읽어도 틀리지 않게 하기 위해서다.
+
+**이미 결정한 기록** (D22): 실행 줄에 `approvalDecided: true`가 있는 승인 대기 기록이다. 이 값은 목록, 계획 화면, `get_run`에 모두 온다(계약 3.10 「거절」).
+
+| 자리 | 표시 |
+| --- | --- |
+| 실행 배지: Runs 목록(`features/Library.tsx:201`), 「이 계획의 실행」 줄(`features/Workflow.tsx:262`), 결과 화면(`features/Run.tsx:174`), 실행 흐름(`:251`) | 「승인 대기 · 결정함」. 아이콘은 「승인 대기」와 같은 사람과 체크, 모양은 노란색이 아닌 `.status.ready`(`styles.css:2873-2876`) |
+| 사이드바 최근 실행(`components/Sidebar.tsx:178`) | 글자로 「승인 대기 · 결정함」 |
+| Runs 통계 「확인 필요」(`features/Library.tsx:167-170`) | 세지 않는다 |
+| 결과 화면 제목(`features/Run.tsx:177`), 지표 「승인 대기 k」 | 그대로. 이 기록에 남은 사실이다 |
+| 요약 상자(5.6.2) 자리: 결과 화면 지표 아래, 실행 흐름 Inspector 맨 위 | 요약 상자 대신 `.notice.small` 「이 기록의 승인 요청은 이미 결정했습니다. 결정한 뒤의 실행은 새 기록으로 남고, 이 기록은 바뀌지 않습니다.」 |
+| 단계 카드·Steps 목록의 배지와 요약 자리 | 그대로 「승인 대기」. 배지는 실행 배지만 바뀐다(위의 실패한 실행에 남은 기다리던 단계와 같은 틀) |
+| 요청 상자(5.6.2) | 2를 「‘○○’ 단계는 실행 전 승인을 기다리고 있었습니다.」로 바꾸고, 맨 아래 `.subtle` 「이 기록에서는 이미 결정해서 다시 결정할 수 없습니다.」 결정할 수 없으므로 8은 보이지 않는다 |
+
+- **값이 없으면 5.6.1의 「승인 대기」 그대로다.** 값이 없는 것은 결정한 기록을 찾지 못했다는 뜻이고, 결정하지 않았다는 뜻이 아니다. 그래서 어디에도 「아직 결정하지 않았습니다」 같은 문구를 쓰지 않는다.
+- 무엇을 결정했는지(승인·거절), 어느 단계를 결정했는지, 어느 실행으로 이어졌는지는 이 기록의 응답에 없다. 일부 단계만 결정했어도 이 값이 온다. 그래서 문구는 기록 전체에 대해 「결정」까지만 말하고, 단계마다 「승인함」·「거절함」을 붙이지 않는다. 무엇을 결정했는지는 이어진 실행이 보인다(5.6.6).
+- 이어진 실행이 다시 승인을 기다리며 끝났으면 그 새 기록은 「승인 대기」다. 그 기록도 조회에 `approvalDecided: true`가 있으면 여기 규칙을 따른다. 노란 「승인 대기」 배지로 남는 것은 결정을 받을 기록과, 결정했더라도 결정한 기록을 찾지 못한 기록이다.
+
+#### 5.6.2 승인 요청의 구성 (D14·D15·D21)
+
+기획 FR-HITL-01은 「사용자는 내용과 영향을 확인하고 승인 또는 거부할 수 있어야 한다」이다. 내용은 요청 상자의 2~7번, 영향은 8번이 보인다.
+
+모양은 지금 있는 개입 상자 `.intervention`(`styles.css:1783-1806`)이다. 두 가지로 보인다.
+
+**요약 상자**: 결과 화면의 지표 아래(`features/Run.tsx:191` 다음)와 실행 흐름 Inspector 맨 위(지금 오류 상자 자리, `:316-324`). 실행 `status`가 `waiting_approval`일 때만 보인다.
+
+| 순서 | 내용 | 근거 필드 |
+| --- | --- | --- |
+| 1 | `h3` 「승인을 기다리는 단계 n개」 | `node_runs[].status: "waiting_approval"` |
+| 2 | 단계마다 한 줄: 단계 이름(`strong`) + 확인 이유(`p`). `node_runs[]` 순서(계획의 노드 순서) | 계획 그래프의 `name`, `approval_request.reason` |
+
+**요청 상자**: 기다리는 단계를 고른 실행 흐름 Inspector, 상태 배지 아래(`features/Run.tsx:327` 다음, `StepDetail` 앞). 상자 하나에 단계 하나다. 여러 단계가 함께 기다리면 요약 상자가 모두를 보이고, 요청 상자는 고른 단계의 것만 보인다. 한 계획의 승인 지점은 3개 이하다(설계 4.1).
+
+| 순서 | 항목 | 표시 | 근거 필드 |
+| --- | --- | --- | --- |
+| 1 | 머리 | eyebrow 「승인 요청」(`.intervention .eyebrow`) | — |
+| 2 | 단계 이름 | `h3` 「‘○○’ 단계를 실행하기 전에 승인이 필요합니다.」 이름을 못 찾으면 노드 ID(지금 `stepName` 규칙, `features/Run.tsx:159`) | `node_runs[].node_id` |
+| 3 | 단계 목적 | `p` 「목적: …」 글자 그대로. 자르지 않고 줄을 바꾼다. 값이 없거나 비어 있으면 이 줄을 보이지 않는다. 아래 단계 상세의 「목적」과 같은 값이다(`features/Workflow.tsx:420-425`) | 계획 그래프의 `task.purpose` |
+| 4 | 확인 이유 | `p` 「확인 이유: …」 글자 그대로(Markdown으로 그리지 않음). `null`이면 「계획에 적힌 확인 이유가 없습니다.」 | `approval_request.reason` |
+| 5 | 요청 시각 | `.subtle` 「2026. 12. 22. 오전 9:00:00에 요청」(지금 `formatTime` 형식, `domain/workspace.ts:128-131`) | `approval_request.requested_at` |
+| 6 | 받을 자료 | 소제목 「승인하면 받는 자료 n개」. 포트마다 접힌 줄 하나(아래) | `approval_request.input_refs` |
+| 7 | 빠진 자료 | 있을 때만. `.port-field` 한 줄 「IN · 포트」 「‘○○’의 결과 · 빠짐」. 그 아래 `.subtle` 「빠진 자료 없이 실행하는 단계입니다.」 | `approval_request.missing[]`의 `port`·`source_node` |
+| 8 | 거절하면 | 소제목 「거절하면」과 영향 줄(아래 「거절의 영향」) (D21) | `approval_request.reject_impact`, `node_runs[].status` |
+
+받을 자료 한 줄:
+
+- 모양은 실행 전 확인 창의 업무 요청과 같은 접기(`details.advanced`, `features/Workflow.tsx:294-297`)이고 처음엔 접혀 있다. 접힌 줄은 「IN · in_a · 자료 조사의 summary · 12,345자」다. 출처 이름은 `input_refs[포트].node_id`의 단계 이름, 그 포트는 `input_refs[포트].port`다.
+- 값은 `step_index`가 없으면 같은 응답의 `inputs[port]`, 있으면 `steps[step_index].outputs[port]`다(계약 3.10). 화면이 계획 연결로 값을 다시 찾지 않는다.
+- 줄 순서는 계획의 `input_ports` 순서다. 조회 응답의 `input_refs`는 포트 이름순으로 온다(Rust `BTreeMap`, `apps/desktop/src-tauri/src/workspace/mod.rs:240-249`).
+- 펼치면 `pre.artifact-preview`(`styles.css:1913-1919`)에 **글자 그대로** 보인다. Markdown으로 그리면 링크 주소나 주석처럼 단계가 실제로 받는 글자 일부가 보이지 않을 수 있어서다.
+- **아주 긴 값**: 자르지 않는다. 접힌 줄의 글자 수로 길이를 알리고, 펼친 상자는 높이가 화면의 절반까지이고(`max-height: 50vh`) 안에서 스크롤한다. 값의 크기에는 한도가 있다: 업무 자료는 하나에 20,000자(`domain/run.ts:29`), 기다리는 단계의 프롬프트 전체는 40,000자 안이다(계약 4.4).
+- 가리키는 값이 응답에 없으면 그 줄은 접기 없이 「IN · in_a · 값을 읽지 못했습니다」다.
+- `input_refs`와 `missing` 어디에도 없는 포트(사용자가 넣지 않은 선택 자료)는 요청 상자에 줄을 만들지 않는다. 포트 자체는 아래 「받는 자료」(1.4)에 지금처럼 보인다.
+
+**거절의 영향** (D21): 요청 상자의 8번, 받을 자료와 빠진 자료 다음이다. 아래에서 해당하는 줄만 위에서부터 보인다. 줄은 `p`, 마지막 두 줄은 `.subtle`이다.
+
+| 경우 | 문구 | 근거(따로 적지 않으면 `node_runs[].approval_request.reject_impact`의 값) |
+| --- | --- | --- |
+| 최종 검토까지 막힘(기다리는 단계가 최종 검토인 경우 포함) | `strong` 「최종 검토를 할 수 없어, 최종 결과 없이 실행이 끝납니다.」 | `final_review_blocked: true` |
+| 함께 실행하지 않는 단계가 있음 | 「함께 실행하지 않는 단계 n개: ‘○○’, ‘△△’」 이름은 줄이지 않고 계획의 노드 순서로 모두 적는다. 최종 검토가 막히면 최종 검토도 여기에 든다(기다리는 단계가 최종 검토 자신이면 들지 않는다) | `final_review_blocked: false`이면 `blocked`, `true`이면 같은 기록의 `node_runs[]`에서 `status`가 `pending` 또는 `queued`인 단계 전부. 해당하는 단계가 없으면 이 줄은 보이지 않는다. 둘 다 이미 계획 순서다 |
+| 일부 입력으로 계속 도는 단계가 있음 | 「빠진 자료가 있는 채로 실행하는 단계 n개: ‘○○’」 | `final_review_blocked: false`이고 `partial`이 비어 있지 않음 |
+| 최종 검토까지 막히지 않음 | 「나머지 단계는 계속 실행하고, 결과에는 이 단계의 내용이 빠집니다.」 | `final_review_blocked: false` |
+| 여러 단계가 함께 기다림, 최종 검토까지 막히지 않음 | `.subtle` 「이 단계만 거절했을 때의 영향입니다. 함께 기다리는 단계도 거절하면 실행하지 않는 단계가 늘 수 있습니다.」 | `node_runs[]` 중 `waiting_approval`이 둘 이상, `final_review_blocked: false` |
+| 여러 단계가 함께 기다림, 최종 검토까지 막힘 | `.subtle` 「함께 기다리는 단계를 같이 승인해도 실행하지 않습니다.」 최종 검토까지 막히면 모델을 부르지 않고 끝내기 때문이다(계약 3.10 「거절」) | 같음, `final_review_blocked: true` |
+
+- `reject_impact`는 Runtime이 단계를 대기로 둘 때 실제 실행과 같은 규칙(`exclusionPlan`)으로 계산해 기록에 남긴다(`packages/agent-runtime/src/execution/partial.ts:48-69`). 화면은 막히는 단계를 계획 연결로 다시 계산하지 않는다. 이 값과 기록에 있는 단계 상태만 읽는다.
+- 이미 앞에서 빼거나 거절한 단계와 그 때문에 막힌 단계는 둘째 줄에 들지 않는다. 기록에서 상태가 `skipped`나 `blocked`이고, `reject_impact.blocked`에는 이번 거절로 **새로** 실행하지 않게 되는 단계만 온다. 거절하는 단계 자신과 함께 기다리는 단계(`waiting_approval`)도 들지 않는다. 함께 기다리는 단계는 위 표의 `.subtle` 줄이 알린다.
+- **`final_review_blocked: true`이면 `partial`은 보이지 않는다.** 병렬 계획에서는 최종 검토가 막히는데도 `partial`에 단계가 들어 있을 수 있다. 그때는 실행이 바로 끝나 그 단계도 돌지 않으므로, 「빠진 자료가 있는 채로 실행하는 단계」로 보이면 틀린다(계약 3.10 「거절」, `src/execution/run.ts:205-218`).
+- **`final_review_blocked: true`이면 둘째 줄에 `blocked`를 쓰지 않는다.** 병렬 계획에서는 `blocked`에 없는 단계(일부 입력을 받는 합류 단계와 그 뒤 단계)도 돌지 않아 수가 모자랄 수 있다. 거절하면 실행이 바로 끝나므로, 대기 기록에서 아직 시작하지 않은 단계(`pending`·`queued`)가 모두 실행하지 않는 단계다. `pending`만 세면 5.6.1의 `queued`로 남은 단계가 빠진다. 순차 계획에서는 `blocked`와 같다.
+- 지금 순차 계획에서는 어느 단계를 거절해도 최종 검토까지 막힌다(설계 3.3). 그래서 첫 줄과 둘째 줄이 보이고, 기다리는 단계가 최종 검토 자신이면 함께 실행하지 않는 단계가 없어 첫 줄만 보인다.
+- 여러 단계를 함께 거절한 영향은 값으로 오지 않는다. 단계별 값을 합쳐 구할 수도 없다(까닭과 보기는 계약 3.10 「거절」). 그래서 위 표의 `.subtle` 줄로만 알린다.
+- 요약 상자에는 넣지 않는다. 결정하는 자리를 정할 때(11장)는 그 자리에서 내용과 영향이 함께 보여야 한다(FR-HITL-01).
+- `reject_impact`가 없는 기록(KAN-72 전에 만든 대기 기록)에서는 한 줄만 보인다: 「이 단계의 결과를 받는 단계도 실행하지 않을 수 있습니다.」 그런 기록도 거절할 수 있고, 화면은 영향을 계산하지 않으므로 단정하지 않는 이 문구를 그대로 둔다. 값의 형식이 어긋난 기록은 조회가 `node_runs`를 통째로 빼므로(`apps/desktop/src-tauri/src/workspace/tests.rs:786-788`) 아래 표의 마지막 줄(`approvalDecided: true`이면 그 윗줄)을 따른다.
+
+그 밖의 경우:
+
+| 경우 | 표시 |
+| --- | --- |
+| 실행이 `failed`·`cancelled`이거나 중단됨(5.5.5)인데 단계가 `waiting_approval` | 2를 「‘○○’ 단계는 실행 전 승인을 기다리고 있었습니다.」로 바꾸고, 맨 아래 `.subtle` 「이 기록에서는 승인할 수 없습니다. 이어서 실행해 이 단계에 다시 오면 다시 묻습니다.」(계약 3.12는 `waiting_approval` 실행만 받는다). 결정할 수 없으므로 8은 보이지 않는다 |
+| 실행이 `waiting_approval`이고 `approvalDecided: true` | 요약 상자와 요청 상자를 5.6.1의 「이미 결정한 기록」대로 바꾼다(D22). `node_runs`나 `approval_request`를 읽지 못한 기록도 요약 상자 자리에는 D22의 안내 한 줄을 둔다 |
+| 실행이 `waiting_approval`이고 `approvalDecided`가 없는데 `node_runs`나 `approval_request`를 읽지 못함(어긋난 값은 조회가 그 필드를 뺀다, 계약 3.10) | 요약 상자에 「승인을 기다리는 단계의 정보를 읽지 못했습니다.」 |
+
+- Tool·Action·Risk는 단계 승인에 없으므로 자리를 만들지 않는다(9장).
+
+#### 5.6.3 실행 중에 승인 지점에 닿았을 때
+
+화면 틀은 KAN-25(#62)의 실행 중 표시(5.3)다. 이벤트에는 단계 ID·상태·`reason`만 있으므로 요청 시각·받을 자료·거절의 영향은 보이지 않는다. 확인 이유는 계획 그래프의 `task.hitl_reason`에서 읽는다.
+
+| 자리 | 표시 |
+| --- | --- |
+| 단계 카드·Steps 목록 | 「승인 대기」 배지와 요약 자리 문구(5.6.1). `Running` 없이 바로 온다(계약 4.4) |
+| 진행 막대 접근 문구(5.3) | 「4단계 중 1단계 완료 · ‘초안 작성’ 승인 대기」. 함께 도는 단계가 있으면 「 · ‘자료 조사’ 실행 중」도 붙는다. 기다리는 단계는 완료로 세지 않는다 |
+| Inspector `Preview` 안내 상자(5.3) | 줄 하나 추가: 「‘초안 작성’ 승인 대기 · 이 실행이 끝나기 전에는 승인할 수 없습니다.」 다른 갈래가 도는 동안에는 결정을 받지 않는다(설계 3.1 「한계」) |
+| Inspector 단계별 목록(5.3) | 「승인 대기」 배지, 점은 기본 `.activity-dot` |
+
+#### 5.6.4 결정한 단계 (D16·D20)
+
+결정은 새 실행의 `approvals[]`에 `{node_id, decision, decided_at, asked_in}`으로 남는다. 앞선 실행에서 이어받은 결정도 함께 있다(계약 3.10). 승인자는 기록하지 않으므로 화면에도 자리를 두지 않는다(총괄 결정 2026-12-18).
+
+| 단계 | 카드·Steps 목록 | 실행 흐름 Inspector, 배지 아래 | 근거 필드 |
+| --- | --- | --- | --- |
+| 승인한 단계 | 상태 배지는 그 단계의 상태 그대로(실행 중·완료·실패 등) + 옆에 `.pill` 「승인함」 | `.subtle` 「2026. 12. 22. 오전 9:05:00에 승인했습니다 · Run ab12cd34에서 물음」 | `approvals[]` 중 `decision: "approved"`. Run 번호는 `asked_in` 앞 8자 |
+| 거절한 단계 | 「건너뜀」 배지(– 대시, `.status.pending` + 흐린 카드, 5.2), 요약 자리에 원인 한 줄 「승인을 거절해서 실행하지 않은 단계입니다.」 | `.subtle` 「2026. 12. 22. 오전 9:05:00에 거절했습니다 · Run ab12cd34에서 물음」 | `skip_reason: "rejected"`, `approvals[]` 중 `decision: "rejected"`, 이벤트 `Skipped` + `reason: "rejected"` |
+| 거절 때문에 실행하지 않은 단계 | 「건너뜀」 배지, 원인 한 줄 「거절한 단계 ‘○○’의 결과가 없어 실행하지 않았습니다.」 | `.subtle` 「‘○○’을(를) 거절한 실행이라 이 단계에 필요한 입력이 없었습니다.」 | `status: "blocked"` + `blocked_by`(거절한 단계가 들어 있음), 이벤트 `Skipped` + `reason: "upstream_failed"` |
+
+- 원인 문구를 언제 고르는지는 5.1의 두 규칙 표를 따른다.
+- 승인한 단계의 `.pill`은 계획의 「승인 후 실행」(4.1) 자리에 대신 들어간다. 한 카드에 둘을 함께 보이지 않는다. 기다리는 단계와 거절한 단계는 배지와 원인 줄이 이미 말하므로 `.pill`을 붙이지 않는다. 아직 닿지 않은 승인 지점에는 「승인 후 실행」이 남는다.
+- 저장된 결과를 다시 쓴 단계도 `approvals[]`에 있으면 「완료 · 재사용됨」 옆에 「승인함」을 붙인다.
+- **승인했지만 돌지 않은 단계**: 다른 단계의 거절로 실행이 끝나면(5.6.5) 함께 승인한 단계는 `skipped`(`skip_reason` 없음)로 끝나고 승인은 `approvals[]`에 남는다. 카드는 「건너뜀」 배지 + 「승인함」 `.pill` + 원인 한 줄 「실행이 멈춰서 실행하지 않았습니다.」다. 「승인함」은 결정을, 배지와 원인 줄은 실행 여부를 말하므로 돌았다고 읽히지 않는다. Inspector의 「…에 승인했습니다」도 결정한 시각만 말한다. 실행이 왜 멈췄는지는 5.6.5의 제목과 안내 상자가 말한다.
+- **결정하지 않은 채 끝난 단계**: 같은 실행에서 결정하지 않은 단계도 「건너뜀」 + 같은 원인 줄이다. 새 기록에는 `waiting_approval`도 `approval_request`도 없으므로 「승인 대기」 배지, 요청 상자, 「승인 대기 k」를 보이지 않는다. 계획의 「승인 후 실행」 `.pill`은 남는다.
+- 거절한 단계의 결과를 받던 단계가 일부 입력으로 실행되면 5.5.3과 같게 `.pill` 「일부 입력」을 붙인다.
+
+#### 5.6.5 거절한 뒤의 실행 (D17·D18)
+
+거절하면 그 단계를 빼고 확보된 결과로 계속하고, 최종 검토까지 막히면 모델을 부르지 않고 `cancelled` + `error: "APPROVAL_REJECTED"`로 끝난다(설계 3.3, 계약 3.10 「거절」, 총괄 결정 2026-12-18). 이때 다시 묻지 않는다. 함께 승인했거나 결정하지 않은 단계도 돌지 않는다(5.6.4).
+
+**거절로 끝난 실행** (D17)
+
+| 자리 | 표시 | 근거 필드 |
+| --- | --- | --- |
+| 실행 배지(목록·결과 화면·실행 흐름) | 지금 `cancelled` 표시 그대로 「취소」 ⊘ | 실행 `status` |
+| 결과 화면 제목(`features/Run.tsx:177`) | 「거절한 단계 없이는 결과를 만들 수 없어 실행을 끝냈습니다.」 | `error: "APPROVAL_REJECTED"` |
+| 결과 문서의 오류 자리(`features/Run.tsx:93-97`) | 오류 상자(`.notice.error-notice`)가 아니라 안내 상자(`.notice`) 「거절한 단계: ‘○○’ · 실행하지 않은 단계 n개」. 오류 코드는 지금처럼 `code`로 뒤에 붙인다 | `node_runs[]`의 `skip_reason: "rejected"`, `error`. n은 `status: "blocked"`인 단계와 `skipped`이면서 `skip_reason`이 없는 단계의 수다. 거절한 단계와 뺀 단계(`excluded`)는 세지 않는다 |
+| 실행 흐름 오류 자리(`features/Run.tsx:316-324`) | `.intervention.error`가 아니라 `.intervention`. `h3`은 위 제목, 아래 「거절한 단계: ‘○○’」, 「완료된 단계의 결과는 보존됩니다.」 | 같음 |
+
+- 사용자가 고른 결과라 실패 모양을 쓰지 않는다(D7과 같은 이유).
+- `cancelled` 기록에는 끝난 단계로 만든 `draft.md`(미완료 초안)가 있을 수 있다(`packages/agent-runtime/src/execution/report.ts`의 `pendingArtifacts`). 있으면 지금처럼 결과 문서에 보이고, 거절 때문에는 「부분 결과」를 상태 줄에도 결과 문서 eyebrow에도 붙이지 않는다. 기록에도 `partial.rejected`가 없다(계약 3.10).
+- 앞에서 실패한 단계를 뺀 실행이 거절로 끝나면 `partial.excluded`는 남는다. 이때는 5.5.4를 그대로 따른다: 초안이 있으면 목록과 결과 화면에 「부분 결과」가 붙고, 안내 상자는 뺀 단계만 센다.
+- 거절로 끝난 기록을 그냥 이어하면 모델을 부르지 않고 다시 거절로 끝난다(계약 3.10 「거절」). 그 새 기록은 `resume.kind: "resume"`이므로, 이 표는 `resume.kind`가 아니라 `error`로 고른다.
+- 목록 줄에는 `error`가 없어(`get_run`만 받는다, `apps/desktop/src-tauri/src/workspace/mod.rs:626-630`) 사용자 취소와 거절로 끝난 실행을 목록에서 가를 수 없다. 배지를 따로 만들지 않는 이유이기도 하다.
+
+**거절한 단계를 빼고 계속한 실행** (D18): 거절한 단계가 있고 `APPROVAL_REJECTED`로 끝나지 않은 실행이다. 5.5.4의 부분 결과와 같은 틀을 쓴다. 거절한 단계는 `partial.rejected`로 세고(계획 순서. 앞 실행에서 이어받은 거절도 들어 있고, `node_runs[]`에서 `skip_reason: "rejected"`인 단계와 같다), 결과물이 있는지는 5.5.4의 (나)로 판단한다. 결과물 없는 열은 거절이 아닌 다른 이유로 실패하거나 취소돼(`failed`·`cancelled`) 결과물 없이 끝난 실행이다. 다시 승인을 기다리는 실행은 아래 D23이다.
+
+| 자리 | 결과물이 있을 때 | 실패·취소로 끝나 결과물이 없을 때 |
+| --- | --- | --- |
+| 결과 화면 상태 줄(`features/Run.tsx:173-176`) | 실행 상태 배지 오른쪽에 `.pill` 「부분 결과」. 실행 상태 배지는 그대로 | `.pill`을 붙이지 않는다 |
+| 결과 화면 제목(`h2`, `features/Run.tsx:177`) 아래 | `.notice.small` 「거절한 단계 n개를 빼고 만든 결과입니다: ‘○○’. 빠진 갈래의 내용은 결과에 들어 있지 않습니다.」 이름은 `partial.rejected` 순서 | `.notice.small` 「이 실행은 거절한 단계 n개를 뺀 채 진행했고, 결과를 만들기 전에 끝났습니다: ‘○○’.」 이름은 같은 순서 |
+| 결과 지표(`.result-metrics`, `features/Run.tsx:178-191`) | 「완료 단계 n/m」 다음에 「거절한 단계 k」 | 같음 |
+| 결과 문서 eyebrow(`features/Run.tsx:92`) | 5.5.4와 같게 실제로 고른 파일의 이름과 라벨 끝에 「 · 부분 결과」. 예: `answer.md · 최종 답변 · 부분 결과` | 지금처럼(`RUN OUTPUT`), 덧붙이지 않는다 |
+
+- 실패한 단계를 뺀 것(5.5.4)과 거절한 단계가 함께 있어도 상태 줄의 `.pill`과 eyebrow의 「 · 부분 결과」는 한 번씩만 붙인다.
+- 5.5.4의 「뺀 단계」 문구와 수에는 `partial.excluded`의 단계만 넣는다. 둘 다 있으면 안내 상자와 지표를 따로 하나씩 보인다. 지표는 D23 표와 같이 「거절한 단계 k」, 「뺀 단계 k」 순서다. 결과물이 없을 때도 같다.
+- 결과물이 있으면 Runs 목록에도 「부분 결과」가 붙는다. 거절로 끝난 실행과 달리 이 실행은 거절한 단계도 `partial`에 남기므로 `hasPartial: true`가 오고, 5.5.4의 목록 규칙(`hasPartial`이고 `files`가 비어 있지 않음)을 그대로 쓴다. 목록 줄로는 뺀 것인지 거절한 것인지 가를 수 없고, 가르지 않는다.
+
+**거절한 단계가 있는 채 다른 단계가 기다리는 실행** (D23): 여러 단계 중 일부만 거절하고 나머지는 결정하지 않았거나, 거절한 뒤 다음 승인 지점에 닿아 다시 `waiting_approval`로 끝난 실행이다. `partial.rejected`가 있고 결과물은 없다. 5.6.1·5.6.2의 승인 대기 표시를 그대로 쓰고 아래만 더한다. 앞에서 실패한 단계를 뺀 실행(`partial.excluded`)이 승인을 기다릴 때도 같은 틀을 쓴다. 조회에 `approvalDecided: true`가 있으면 D22의 표시(5.6.1)도 함께 붙는다. 값이 없으면 「승인 대기」 그대로다. 결정했더라도 이어진 기록을 읽지 못했거나 결정 표식만 남았으면 값이 없다(계약 3.10 「거절」).
+
+| 자리 | 표시 | 근거 필드 |
+| --- | --- | --- |
+| 실행 배지 | 5.6.1을 따른다. `approvalDecided: true`이면 「승인 대기 · 결정함」(D22), 아니면 「승인 대기」 | 실행 `status`, `approvalDecided` |
+| 제목 | 5.6.1 그대로 | `node_runs[]` |
+| 요약 상자 자리(결과 화면 지표 아래, 실행 흐름 Inspector 맨 위) | 5.6.2의 요약 상자. `approvalDecided: true`이면 그 자리에 D22의 안내 한 줄. 제목 아래의 안내 상자(다음 행)는 그대로 함께 보인다 | `node_runs[]`, `approvalDecided` |
+| 제목(`h2`, `features/Run.tsx:177`) 아래 | `.notice.small` 「거절한 단계 n개를 뺀 실행입니다: ‘○○’. 이어서 만드는 결과에도 이 단계의 내용은 들어가지 않습니다.」 뺀 단계가 있으면 따로 하나 더 「실패한 단계 n개를 뺀 실행입니다: ‘○○’. 이어서 만드는 결과에도 이 단계의 내용은 들어가지 않습니다.」 | `partial.rejected`, `partial.excluded` |
+| 결과 지표(`.result-metrics`, `features/Run.tsx:178-191`) | 「완료 단계 n/m」, 「승인 대기 k」, 「거절한 단계 k」, 「뺀 단계 k」 순서. 0인 것은 보이지 않는다 | 같음, `node_runs[].status` |
+| 단계 카드 | 거절한 단계와 그 때문에 막힌 단계는 「건너뜀」 + 원인 한 줄(5.6.4), 기다리는 단계는 「승인 대기」 | `node_runs[]` |
+| Runs 목록 | 위 실행 배지만. 결과물이 없으므로 「부분 결과」는 붙이지 않는다(5.5.4) | `status`, `approvalDecided`, `hasPartial`, `files` |
+
+- 요약 줄(5.6.6)은 **이번에** 거절한 단계만 말한다. 앞 실행에서 거절한 뒤 다시 기다리는 실행에서는 거절한 단계가 요약 줄에 나오지 않으므로, 안내 상자가 모두를 보인다.
+- 「거절하면」(5.6.2)의 영향은 이미 거절한 단계를 빼고 계산한 값이라 이 안내와 겹치지 않는다.
+
+#### 5.6.6 결정으로 이어진 실행 (D19)
+
+조건: `resume.kind: "approval"`(계약 3.12). `resumed_from`은 기다리던 실행이다. 이번에 결정한 단계는 `resume.approved`와 `resume.rejected`이고, 결정이 없는 쪽은 필드가 없다(계약 3.10). 앞 실행에서 이어받은 결정은 여기 없고 `approvals[]`에 있다. 붙는 자리는 5.5.6과 같다.
+
+| 이번 결정 | 붙임 문구 | 요약 줄 |
+| --- | --- | --- |
+| 승인만 | 승인 결정 후 이어한 실행 | 「Run ab12cd34에서 ‘○○’을(를) 승인해 이어 실행했습니다 · 결과를 다시 쓴 단계 n개」 |
+| 거절만 | 같음 | 「Run ab12cd34에서 ‘○○’을(를) 거절하고 이어 실행했습니다 · 결과를 다시 쓴 단계 n개」 |
+| 둘 다 | 같음 | 「Run ab12cd34에서 ‘○○’을(를) 승인하고 ‘△△’을(를) 거절해 이어 실행했습니다 · 결과를 다시 쓴 단계 n개」 |
+
+- 단계가 여럿이면 5.1처럼 「‘○○’ 외 n개」다. 결과를 다시 쓴 단계가 0이면 그 부분을 뺀다(5.5.6).
+- 결과 화면 맨 아래 줄과 Runs 목록 작은 줄은 5.5.6 그대로다(목록은 「이어한 실행」).
+- 결정하지 않은 단계는 새 실행에서 다시 「승인 대기」가 된다(계약 3.12). 거절 때문에 최종 검토가 막히면 다시 기다리지 않고 끝난다(5.6.5). 새 실행의 화면은 5.6.1·5.6.2를 그대로 따른다.
+- 거절로 끝난 실행도 이 표시를 함께 쓴다. 제목은 5.6.5를 따른다.
+
+#### 5.6.7 아직 정하지 않은 것
+
+| 항목 | 구분 | 언제 · 누가 |
+| --- | --- | --- |
+| 카드(폭 188px, 배지 글자 8px) 안에서 「승인 대기」 아이콘이 알아보이는지, 「완료 · 재사용됨」 + 「승인함」 + 「일부 입력」이 함께 붙을 때 줄이 어떻게 바뀌는지 | 테스트로 확인 예정 | 화면 구현(승인 설계 5장 F1) 뒤 실제 창 확인 |
+| 좁은 Inspector(260px) 안에서 긴 자료를 펼쳤을 때 상자 스크롤과 Inspector 스크롤이 겹쳐 읽기 어려운지, 맨 아래 「거절하면」이 밀려나지 않고 보이는지 | 테스트로 확인 예정 | 같은 확인에서 20,000자 자료 두 개로 |
+| 결정을 처리하는 중이거나 표식만 남은 상태(360초 만료)를 화면에 알릴지. 조회에 값이 없다(계약 3.12) | 추후 결정 사항 | F1을 준비할 때 총괄·프런트·매니저 |
+| 결과 지표가 여섯 개까지 늘 때(완료·승인 대기·거절·뺀 단계·Artifacts·Attempts) 좁은 창에서 줄이 어떻게 바뀌는지 | 테스트로 확인 예정 | F1 뒤 실제 창 확인에서 |
+| 나중에 도구 승인(정책 ASK)을 기다릴 때도 「승인 대기」 배지를 쓸지, 도구 승인을 거부했을 때의 배지를 단계 승인 거절(「건너뜀」, D16)과 같게 할지 | 추후 결정 사항 | 도구 승인을 설계할 때 총괄(승인 설계 8장) |
+
 ---
 
 ## 6. 실행 전 확인 창 · 오류 화면
@@ -465,8 +712,9 @@
 | --- | --- | --- |
 | 실행 전 확인 창, 판정 아래 | 모드 문구 한 줄 | 「최종 검토가 수정을 요청하면 최대 2번 자동으로 고친 뒤 결과를 보여 줍니다.」 Live면 「자동 수정마다 API를 추가로 호출합니다.」 |
 | 실행 전 확인 창, 확인 항목 맨 위(편집본이 있을 때) | — | `.issue` 줄, 꼬리표 「계획」, 「저장된 원본 계획으로 실행합니다. 편집본은 반영되지 않습니다.」 편집본 실행 여부는 UX 결정(11장)이며, 결정이 바뀌면 이 줄도 바뀐다 |
+| 실행 전 확인 창, 확인 항목(승인 지점이 있을 때) | — | 지금 자료 줄과 같은 `.issue` 줄(`features/Workflow.tsx:305-312`), 꼬리표 「승인」, 「‘○○’ 단계 앞에서 실행이 멈추고 승인을 기다립니다.」 둘 이상이면 「‘○○’ 외 n개 단계 앞에서」(근거 `task.hitl_policy`, D13) |
 | 실행 중 단계 실패 | 안내 상자 | Inspector 안내 상자를 오류 상자(`.notice.error-notice`)로 바꾸고 「‘○○’ 단계에서 실패했습니다.」 |
-| 실행 흐름 오류 상자 | 제목(원인), 코드, 「완료된 단계의 결과는 보존됩니다.」 | 제목 아래 「실패한 단계: ‘○○’ · 건너뛴 단계 n개」 |
+| 실행 흐름 오류 상자 | 제목(원인), 코드, 「완료된 단계의 결과는 보존됩니다.」 | 제목 아래 「실패한 단계: ‘○○’ · 건너뛴 단계 n개」. 거절로 끝난 실행(`APPROVAL_REJECTED`)은 오류 상자를 쓰지 않는다(5.6.5) |
 
 ---
 
@@ -500,9 +748,9 @@
 
 ## 8. 결정된 것
 
-아래 UI 항목 11개는 총괄이 모두 제안(권장안)대로 확정했다: D1~D5는 2026-12-17, D6~D11(이어하기 표시, KAN-59)은 2026-12-18. 본문(3~5장)은 이 결정을 반영해 적었다.
+아래 UI 항목 24개는 총괄이 모두 제안(권장안)대로 확정했다: D1~D5는 2026-12-17, D6~D11(이어하기 표시, KAN-59)은 2026-12-18, D12~D21(실행 중 승인 표시, KAN-70)은 2026-12-22, D22·D23(거절 구현에 맞춘 보완, KAN-73)과 D24(건너뛴 카드의 원인 문구, KAN-76 구현에서 나온 질문)는 2026-12-23. D12의 통계 규칙과 D21의 근거 값은 2026-12-23에 바로잡았다. 본문(3~6장)은 이 결정을 반영해 적었다.
 
-| # | 항목 | 결정 (D1~D5 2026-12-17, D6~D11 2026-12-18) | 이유 | 고르지 않은 것 | 본문 |
+| # | 항목 | 결정 (D1~D5 2026-12-17, D6~D11 2026-12-18, D12~D21 2026-12-22, D22~D24 2026-12-23) | 이유 | 고르지 않은 것 | 본문 |
 | --- | --- | --- | --- | --- | --- |
 | D1 | Model·Tool `Auto` 표시 | 기본 보기에 「Model Auto · Tool 없음」 한 줄, 고급 설정에는 고를 수 없는 칸 | FR-EDIT-04의 「Auto 기본」을 보이되 지금은 고를 수 없음을 알린다(P4) | 고급 설정에만 둠 · 지원 전까지 숨김 | 4.1 |
 | D2 | 앞 단계 실패로 못 돈 단계 | 「건너뜀」 배지 + 카드에 원인 한 줄 「앞 단계 ‘○○’이(가) 실패해서 실행하지 않았습니다.」(취소·제한 시간 초과로 건너뛰었으면 「실행이 멈춰서 실행하지 않았습니다.」) | 계약을 바꾸지 않고 FR-ERR-01의 구분을 문구로 지킨다. KAN-29에서 `Blocked` 추가를 다시 본다(계약 열린 문제 2) | Runtime에 `Blocked`를 더해 다른 배지 | 5.1 |
@@ -515,6 +763,19 @@
 | D9 | 뺀 단계와 그 때문에 실행하지 않은 단계 | 「건너뜀」 배지 + 카드 원인 한 줄(D2와 같은 틀) | 실행하지 않았다는 점은 같고 원인만 다르다. 배지 종류를 늘리지 않는다 | 뺀 단계만 따로 「제외됨」 배지 | 5.1, 5.5.2 |
 | D10 | 일부 입력으로 실행한 단계 | 배지는 그대로 + `.pill` 「일부 입력」 + Inspector 안내 상자와 포트 줄 「빠짐」 | 상태(완료)와 입력 사실을 나눠 보인다. 재사용됨과 함께 붙을 수 있다 | 배지 「완료 · 일부 입력」 · Inspector에만 | 5.5.3 |
 | D11 | 이어한 실행 | eyebrow 끝 붙임 문구 + 결과 화면 요약 줄 + 목록 작은 줄 「이어한 실행」(원래 Run 번호 없음). 목록 문구는 2026-12-18에 총괄이 다시 정함: 목록 조회는 원래 실행 번호를 넘기지 않는다(KAN-60) | 새 실행 기록이 원래 실행과 이어져 있음을 글로 보인다. 지금 있는 자리만 쓴다 | 목록에 `.pill` 「이어함」 · 결과 화면에만 · 목록에도 원래 실행 번호를 보임 | 5.5.6 |
+| D12 | 승인 대기 | 「승인 대기」, 사람과 체크 아이콘, `.status.waiting_approval`. Runs 통계 「확인 필요」에도 센다. 이미 결정한 기록(`approvalDecided: true`)만 빼고 센다(D22) | 「확인 필요」(경고 삼각형)와 문구·아이콘으로 갈리고 새 색이 없다. 사람 차례라는 것이 아이콘에 보인다 | 기획대로 「확인 필요」 하나로 두고 이유로만 구분 · 문구 「승인 필요」(「확인 필요」와 비슷해 헷갈림) · 모래시계 아이콘(기다리면 저절로 풀리는 것처럼 보임) · ⏸(「중단됨」과 겹침) | 5.1, 5.6.1 |
+| D13 | 계획의 승인 지점 | 카드에 `.pill` 「승인 후 실행」, 단계 상세 한 줄과 고급 설정 10번, Preview 「승인 지점 n」, 실행 전 확인 창 한 줄 | 실행이 어디서 멈추는지 시작 전에 보인다. 「실행 전 확인」·`실행 승인`과 말이 겹치지 않는다 | 「실행 전 승인」 · 「사람 확인」 · 카드에는 표시하지 않고 단계 상세에만 | 4.1, 6장 |
+| D14 | 승인 요청의 모양 | 개입 상자 `.intervention`. 결과 화면과 Inspector 맨 위에 요약, 단계를 고르면 요청 전체. 요청 전체에는 단계 이름 아래에 단계 목적 한 줄도 보인다 | 지금 있는 모양이고 실패 상자(`.error`)와 색이 다르다. 결과 화면을 길게 만들지 않는다. 이름이 짧아도 무엇을 승인하는지 상자 안에서 알 수 있다 | 결과 화면에 요청 전체를 단계 수만큼 펼침 · `.notice` 안내 상자 | 5.6.2 |
+| D15 | 받을 자료의 모양 | 포트마다 접힌 줄(출처·글자 수), 펼치면 글자 그대로 스크롤. 자르지 않음 | 승인하는 내용이 단계가 실제로 받는 글자와 같아야 한다. 긴 값도 상자를 밀어내지 않는다 | Markdown으로 그려 보임(읽기는 쉽지만 일부 글자가 안 보일 수 있음) · 앞부분만 보이고 나머지는 생략 | 5.6.2 |
+| D16 | 거절한 단계와 그 때문에 실행하지 않은 단계 | 「건너뜀」 배지 + 카드 원인 한 줄(D2·D9와 같은 틀) | 실행하지 않았다는 점은 같고 원인만 다르다 | 거절한 단계만 따로 「거절함」 배지 | 5.1, 5.6.4 |
+| D17 | 거절로 끝난 실행 | 배지는 「취소」 그대로, 제목 「거절한 단계 없이는 결과를 만들 수 없어 실행을 끝냈습니다.」, 오류 모양 대신 안내 모양 | 사용자가 고른 결과라 실패가 아니다. 목록 줄에는 거절인지 가를 값이 없다 | 새 배지 「거절로 끝남」(목록 조회에 값을 더해야 함) · 지금 오류 상자 그대로 | 5.6.5, 6장 |
+| D18 | 거절한 단계를 빼고 만든 결과 | D7과 같은 틀: `.pill` 「부분 결과」 + 안내 상자 「거절한 단계 n개를 빼고 만든 결과입니다: …」 | 빠진 내용이 있다는 점이 뺀 단계와 같다. 왜 빠졌는지만 문구로 가른다 | 「부분 결과」 없이 안내 상자만 | 5.6.5 |
+| D19 | 결정으로 이어진 실행 | eyebrow 붙임 문구 「승인 결정 후 이어한 실행」 하나 + 요약 줄에 승인·거절한 단계 이름 | 승인만·거절만·둘 다를 한 문구로 덮고, 무엇을 결정했는지는 요약 줄이 말한다 | 「승인 후 이어한 실행」·「거절 후 이어한 실행」으로 나눔 | 5.5.6, 5.6.6 |
+| D20 | 승인한 단계의 기록 | 상태 배지 옆 `.pill` 「승인함」(「승인 후 실행」 자리) + Inspector에 시각과 물은 실행 | 결정한 자리가 흐름 위에 남고 카드에 표시가 늘지 않는다 | Inspector에만 | 5.6.4 |
+| D21 | 거절의 영향 | 요청 상자 맨 아래 「거절하면」: 최종 검토까지 막히는지, 함께 실행하지 않는 단계, 일부 입력으로 도는 단계를 이름으로 보임. 여러 단계가 기다리면 이 단계만 거절했을 때의 영향이라고 적음. 값은 Runtime이 넘김(KAN-72). 최종 검토까지 막히면 함께 실행하지 않는 단계는 대기 기록에서 아직 시작하지 않은 단계(`pending`·`queued`) 전부(2026-12-23 바로잡음) | FR-HITL-01이 내용과 함께 영향을 확인하게 한다. 결정에 쓰는 정보라 실제 실행 규칙과 같은 곳에서 나와야 한다 | 화면이 계획 연결로 계산(값을 기다리지 않지만 Runtime 규칙을 한 벌 더 둠) · 단계 이름 없이 「이 단계의 결과를 받는 단계도 실행하지 않을 수 있습니다」 한 줄만 | 5.6.2 |
+| D22 | 이미 결정한 승인 대기 기록 | 배지 「승인 대기 · 결정함」(아이콘 그대로, 노란색 대신 `.status.ready`) + 안내 상자 한 줄. Runs 통계 「확인 필요」에 세지 않음. 결정한 기록을 찾지 못하면(`approvalDecided` 없음) 「승인 대기」 그대로 | 노란 배지는 사람이 할 일이 남았다는 표시라, 결정한 기록까지 노랗게 두면 승인할수록 할 일이 쌓여 보인다. 문구를 뒤에 붙이는 틀은 D6 「완료 · 재사용됨」과 같다 | 노란 「승인 대기」 배지 + `.pill` 「결정함」(할 일로 보이는 색이 남음) · 배지를 「결정함」으로 바꿈(무엇에 대한 결정인지 배지만으로 알기 어려움) · 표시하지 않음 · 통계에 계속 셈 | 5.6.1, 5.6.2 |
+| D23 | 거절한 단계가 있는 채 다른 단계가 기다리는 실행 | 승인 대기 표시(`approvalDecided: true`이면 D22)는 그대로 두고, 안내 상자 「거절한 단계 n개를 뺀 실행입니다: …」와 지표 「거절한 단계 k」를 더함. 실패한 단계를 뺀 실행도 같은 틀. 결과가 아직 없어 「부분 결과」는 붙이지 않음 | 남은 단계를 결정하기 전에 무엇이 이미 빠졌는지 알아야 한다 | 지표만 더함 · 「건너뜀」 카드로만 보임(둘 다 앞 실행에서 거절한 단계의 이름이 결과 화면에 나오지 않음) · 끝난 실행의 문구 「…결과를 만들기 전에 끝났습니다」를 그대로 씀(승인하면 이어지는 실행을 끝난 것으로 읽게 함) | 5.5.4, 5.6.5 |
+| D24 | 건너뛴 단계 카드의 원인 한 줄 | 카드 머리와 제목은 흐리게(투명도 0.45) 두고, 배지와 원인 한 줄은 흐리게 하지 않음. 색은 다른 카드의 요약과 같음 | 왜 실행하지 않았는지는 읽어야 하는 글인데, 함께 흐리게 하면 대비가 1.58:1이다. 흐리게 하지 않으면 3.18:1이다(KAN-76의 계산값). 4.5:1까지 올리는 일은 C1에서 다른 글자와 함께 다룬다 | 배지만 빼고 카드 전체를 흐리게(원인을 단계 상세에서만 읽게 됨) | 5.2 |
 
 ---
 
@@ -522,11 +783,12 @@
 
 | 항목 | 기획 | 이 명세 | 이유 |
 | --- | --- | --- | --- |
-| 단계 상태 | Pending · Running · Completed · Attention · Failed · Skipped(FR-RUN-02) | 대기 · 실행 중 · 완료 · 확인 필요 · 실패 · 건너뜀 · **취소됨** | Runtime 이벤트에 `Cancelled`가 있다(계약 4.1). 문구는 지금 배지처럼 한글 |
-| 선행 실패 단계 | `BLOCKED`로 따로(FR-ERR-01) | 「건너뜀」 + 원인 한 줄 | Runtime에 `Blocked`가 없다(계약 9장). D2 확정 |
-| 「확인 필요」의 뜻 | 승인 대기 등 사람 개입 | 지금은 검토가 자동 수정 한도를 넘은 경우만 | 앱 실행 경로에 실행 중 승인이 없다. `task.run`의 `Attention`은 `needs_review`일 때만(PR #67) |
-| Work Step 설정 항목 | Name · Prompt · Execution · Model · Agent · Tools · HITL · Port · Output Persistence | 이름 · 목적 · 작업 지시(=Prompt) · 받는/내보내는 자료 · 고급(Model · Tool · 사람 확인 · 결과 보존). Execution · Agent는 없음 | 지금 계획 형식에 목적과 작업 지시가 따로 있다(`domain/workspace.ts:15`). Execution · Agent에 대응하는 값이 없다 |
-| Model · Tool | Auto 기본, Manual · Advanced(FR-EDIT-04) | Auto만, 비활성 모양 | 모델은 Runtime `.env` 하나, 도구는 지원하지 않음(`domain/run.ts:19`, `features/Workflow.tsx:240-243`). D1 확정 |
+| 단계 상태 | 「Pending, Running, Completed, Attention, Failed, Skipped, Cancelled 등 사용자 중심 상태」(FR-RUN-02) | 대기 · 실행 중 · 완료 · 확인 필요 · 실패 · 건너뜀 · 취소됨 | **지금은 기획과 같다**(2026-12-23 대조). 처음 정할 때는 기획에 `Cancelled`가 없었다(D3). 문구만 지금 배지처럼 한글이다 |
+| 선행 실패 단계 | 「내부 NodeRun 상태는 `BLOCKED`로 기록하되, Runtime 이벤트와 UI에서는 별도 `Blocked` 배지를 두지 않고 `Skipped`(건너뜀) 상태에 선행 실패 사유(`upstream_failed`)를 함께 표시」(FR-ERR-01) | 「건너뜀」 + 원인 한 줄 | **지금은 기획과 같다**(2026-12-23 대조). 처음 정할 때는 기획이 `BLOCKED`를 따로 보이게 했다(D2) |
+| 「확인 필요」의 뜻 | 2026-12-22까지는 `Attention` 하나로 보이고 이유로만 구분했다 | 둘로 나눔: 검토가 자동 수정 한도를 넘으면 「확인 필요」, 승인을 기다리면 「승인 대기」(5.6.1) | **지금은 기획과 같다.** D12에 맞춰 2026-12-22에 기획을 고쳤다. 05. System Design의 실행 상태: 「승인을 기다리는 내부 `WAITING_APPROVAL` 상태는 UI에서 `Attention`에 속하되, 배지 문구와 아이콘을 「승인 대기」로 나누고 승인 사유를 함께 표시해 다른 확인 필요 상태와 구분한다.」 01. Product 사용자 시나리오 3에도 같은 뜻의 문장이 있다. 상태 7가지는 그대로다. Runtime은 같은 `Attention`에 `reason: "approval"`을 붙여 가른다(계약 2.4·4.4, KAN-64) |
+| 승인 화면의 정보 | 「도구 승인 도입 시」 최소로 보일 정보(05. System Design의 보안 및 권한 설계): Tool · Action · Target · 요청 이유 · Risk · 영향 범위 | 단계 이름 · 단계 목적 · 확인 이유 · 요청 시각 · 받을 자료 · 빠진 자료 · 거절의 영향(5.6.2, D14·D15·D21) | 기획의 목록은 도구 승인용이라 단계 승인과 부딪치지 않는다. 영향 범위는 「거절하면」 줄로 보인다(FR-HITL-01). 단계 승인에는 Tool·Risk가 없다(승인 설계 7장). 도구 승인은 따로 설계한다(승인 설계 8장) |
+| Work Step 설정 항목 | Name · Prompt · Execution · Model · Agent · Tools · HITL · Port · Output Persistence | 이름 · 목적 · 작업 지시(=Prompt) · 받는/내보내는 자료 · 고급(Model · Tool · 사람 확인 · 결과 보존). Execution · Agent는 없음 | 지금 계획 형식에 목적과 작업 지시가 따로 있다(`domain/workspace.ts:16`). Execution · Agent에 대응하는 값이 없다 |
+| Model · Tool | Auto 기본, Manual · Advanced(FR-EDIT-04) | Auto만, 비활성 모양 | 모델은 Runtime `.env` 하나, 도구는 지원하지 않음(`domain/run.ts:20`, `features/Workflow.tsx:240-243`). D1 확정 |
 | 기획 문서 이름 | 브리프의 「04. Core UX」 | 01. Product의 「사용자 시나리오」 | GitBook에 「04. Core UX」 장이 없다. 04는 Workflow & Knowledge다 |
 
 ## 10. 코드와 기준이 다른 것 (명세를 코드에 맞추지 않음)
@@ -535,27 +797,31 @@
 
 | # | 내용 | 위치 |
 | --- | --- | --- |
-| C1 | 상태 배지 글자 대비가 4.5:1에 못 미친다(계산값): `.status.pending` 2.41, `.status.waiting_approval` 2.61, `.status.running` 3.36, `.status.failed`·`.cancelled` 3.45, `.status.completed` 3.52. 글자 크기 9px(카드 안 8px). 5.5의 새 표시도 같은 문제다: `.status.paused` 2.61(중단됨, 5.5.5), `.pill` 3.38(부분 결과·일부 입력·재사용, 5.5.1·5.5.3·5.5.4), `.status.completed` 3.52(완료 · 재사용됨, 5.5.1). 색은 이 명세에서 바꾸지 않고, 구현(KAN-53) 때 기존 토큰으로 4.5:1을 맞출 수 있는지 확인한다 | `styles.css:1721-1754`, `:1391-1394`, `:2877-2879`, `:1083-1093` |
+| C1 | 상태 배지 글자 대비가 4.5:1에 못 미친다(계산값): `.status.pending` 2.41, `.status.waiting_approval` 2.61, `.status.running` 3.36, `.status.failed`·`.cancelled` 3.45, `.status.completed` 3.52. 글자 크기 9px(카드 안 8px). 5.5의 새 표시도 같은 문제다: `.status.paused` 2.61(중단됨, 5.5.5), `.pill` 3.38(부분 결과·일부 입력·재사용, 5.5.1·5.5.3·5.5.4), `.status.completed` 3.52(완료 · 재사용됨, 5.5.1). 5.6의 새 표시도 같다: `.status.waiting_approval` 2.61(승인 대기), `.pill` 3.38(승인 후 실행·승인함), `.intervention` 바탕 위 `h3` 3.84·`.subtle` 3.14·eyebrow 2.59(승인 요청). 색은 이 명세에서 바꾸지 않고, 구현(KAN-53, 승인 화면 F1) 때 기존 토큰으로 4.5:1을 맞출 수 있는지 확인한다 | `styles.css:1721-1754`, `:1391-1394`, `:2877-2879`, `:1072-1082`(`.eyebrow`·`.subtle`), `:1083-1093`, `:1783-1796` |
 | C2 | 포커스 표시 색 `#9e9482`의 바탕 대비가 3:1에 못 미친다(계산값): `--shell` 위 2.84, `--canvas` 위 2.70. 같은 값의 변수 `--focus`가 있는데 규칙은 값을 직접 쓴다 | `styles.css:25,73-77` |
 | C3 | `.desktop-report`가 정의되지 않은 변수 `--bg`를 쓴다 | `styles.css:2608` |
 | C4 | Inspector 탭이 탭 역할 없이 일반 버튼이다(`aria-selected`·화살표 이동 없음). 실행 흐름의 `Activity` 탭은 단계를 골라도 활성으로 남는다 | `features/Workflow.tsx:168-194`, `features/Run.tsx:295-313` |
 | C5 | 확대 버튼 `title`에 「Option 클릭: 전체 화면」이 OS 구분 없이 적혀 있다(Windows에는 Option 키가 없다) | `components/WindowControls.tsx:40` |
 | C6 | 실행 중 모든 연결이 움직인다(`animated: running`). 상태가 오면 실행 중 단계로 가는 연결만 움직이는 것이 이 명세 기준(5.2) | `components/Graph.tsx:184` |
 | C7 | 단계 상태 계산이 이벤트 값과 다른 이름(`needs_revision`·`needs_review`)을 쓴다. KAN-25에서 5.1의 값으로 맞춘다 | `features/Run.tsx:26-38`, `components/ui.tsx:4-34` |
-| C8 | 화면 표시가 이어하기 기록 필드를 쓰지 않는다. 조회 쪽은 KAN-60(#115)으로 해결됐다: Rust `workspace_query`의 `Run`이 `resumed_from`·`resume`·`partial`·`node_runs`를 읽어 `get_run`에 기록의 이름 그대로 넘기고(형식이 어긋난 값은 그 값만 뺌), 화면 `Run` 형식과 검사도 이 값(`node_runs[]`의 `status`·`blocked_by`·`skip_reason`·`reused_from`·`attempts[].cause` 포함)을 받는다. 남은 것은 화면 표시(KAN-53, #102)다: 실행 기록 화면의 작업 단계 상태는 아직 `steps`의 저장 항목만으로 정한다(`nodeStatuses`. Input은 언제나 「완료」, Output은 실행 전체가 `completed`일 때만 「완료」이고 그 밖에는 「미실행」). 저장 항목이 없는 작업 단계는 실패·막힘·뺀 단계 모두 「미실행」으로 보이고, 앞선 시도의 항목이 남은 단계는 마지막 항목의 판정·이슈에 따라 「수정 필요」·「검토 필요」·「완료」로 보인다(예: 자동 수정 뒤 두 번째 검토가 실패해도 첫 검토가 수정을 요청했으면 「수정 필요」, `packages/agent-runtime/tests/resume-keyed.test.ts:183-188`). 5.5의 기록 쪽 표시 전에 필요하다. 목록 줄(`list_runs`)과 `get_run`이 받는 값이 다르다: 목록 줄은 `resumed`·`hasPartial`만, 나머지는 `get_run`만(5.5 머리) | `develop` f3c94c1 기준: `apps/desktop/src-tauri/src/workspace/mod.rs:162-181,494-517`, `domain/workspace.ts:30-33,71-81`, `features/Run.tsx:26-38`, `components/ui.tsx:10-17` |
-| C9 | 일부 입력으로 실행한 단계를 가리키는 기록 필드가 없다. Runtime은 이 사실을 단계 프롬프트(`missing_inputs`)에만 넣는다. 화면은 계획 연결과 `node_runs`로 다시 판단해야 해서(5.5.3) Runtime 규칙과 어긋날 수 있다 | `packages/agent-runtime/src/execution/step.ts:83-84`, `packages/agent-runtime/src/execution/partial.ts:36` |
+| C8 | 화면 표시가 이어하기 기록 필드를 쓰지 않는다. 조회 쪽은 KAN-60(#115)으로 해결됐다: Rust `workspace_query`의 `Run`이 `resumed_from`·`resume`·`partial`·`node_runs`를 읽어 `get_run`에 기록의 이름 그대로 넘기고(형식이 어긋난 값은 그 값만 뺌), 화면 `Run` 형식과 검사도 이 값(`node_runs[]`의 `status`·`blocked_by`·`skip_reason`·`reused_from`·`attempts[].cause` 포함)을 받는다. 남은 것은 화면 표시(KAN-53, #102)다: 실행 기록 화면의 작업 단계 상태는 아직 `steps`의 저장 항목만으로 정한다(`nodeStatuses`. Input은 언제나 「완료」, Output은 실행 전체가 `completed`일 때만 「완료」이고 그 밖에는 「미실행」). 저장 항목이 없는 작업 단계는 실패·막힘·뺀 단계 모두 「미실행」으로 보이고, 앞선 시도의 항목이 남은 단계는 마지막 항목의 판정·이슈에 따라 「수정 필요」·「검토 필요」·「완료」로 보인다(예: 자동 수정 뒤 두 번째 검토가 실패해도 첫 검토가 수정을 요청했으면 「수정 필요」, `packages/agent-runtime/tests/resume-keyed.test.ts:183-188`). 5.5의 기록 쪽 표시 전에 필요하다. 목록 줄(`list_runs`)과 `get_run`이 받는 값이 다르다: 목록 줄은 `resumed`·`hasPartial`만, 나머지는 `get_run`만(5.5 머리) | `apps/desktop/src-tauri/src/workspace/mod.rs:169-192,614-647`, `domain/workspace.ts:40-45,84-101`, `features/Run.tsx:26-38`, `components/ui.tsx:10-17` |
+| C9 | 일부 입력으로 실행한 단계를 가리키는 기록 필드가 없다. Runtime은 이 사실을 단계 프롬프트(`missing_inputs`)에만 넣는다. 화면은 계획 연결과 `node_runs`로 다시 판단해야 해서(5.5.3) Runtime 규칙과 어긋날 수 있다 | `packages/agent-runtime/src/execution/step.ts:86-87`, `packages/agent-runtime/src/execution/partial.ts:37-40` |
 | C10 | 기록 상태 `running`이 「실행 중으로 기록됨」 + 회전 아이콘이라, 앱이 꺼져 끝나지 못한 기록도 도는 것처럼 보인다(5.5.5) | `components/ui.tsx:9,26,41,49` |
+| C11 | 승인 대기를 보이는 화면이 없다. KAN-64와 KAN-72는 값을 읽는 데까지다(승인 설계 4.5). 지금 화면에서 실행 배지는 값 이름 `waiting_approval`이 빈 원과 함께 글자 그대로 보이고, 기다리는 단계는 「미실행」이며, Runs 통계 「확인 필요」에 들지 않는다. 다른 화면에 있을 때의 토스트는 「실행이 끝났습니다 · 승인을 기다립니다. …」가 된다. 승인 지점을 만드는 생성 규칙(A2)이 아직 없어 실제 계획에서는 나오지 않는다 | `components/ui.tsx:4-34`, `features/Run.tsx:26-38`, `features/Library.tsx:169`, `app/store.ts:152`, `domain/run.ts:97-98` |
+| C12 | `APPROVAL_REJECTED`의 문구가 없다. 지금 규칙으로는 「저장된 계획과 실행 환경을 확인하세요.」가 오류 상자에 보여, 사용자가 거절해서 끝난 것을 알 수 없다(5.6.5) | `domain/run.ts:42-52`, `features/Run.tsx:93-97,177,316-324` |
+| C13 | 이미 결정한 승인 대기 기록이 목록과 결과 화면에서 계속 「승인 대기」로 보인다(C11을 고친 뒤의 이야기다). 조회 쪽은 KAN-72로 해결됐다: `workspace_query`의 실행 줄(목록, 계획 조회, `get_run`)에 `approvalDecided: true`가 붙는다. 남은 것은 화면 표시다(5.6.1의 D22). 값이 없으면 결정한 기록을 찾지 못했다는 뜻일 뿐, 결정하지 않았다는 뜻이 아니다(계약 3.10 「거절」). 무엇을 결정했는지, 어느 실행으로 이어졌는지는 이 값에 없다 | `apps/desktop/src-tauri/src/workspace/mod.rs:506-533`, `domain/workspace.ts:42-43` |
+| C14 | 해결됨(KAN-72). 거절의 영향이 `approval_request.reject_impact`로 온다(5.6.2). 화면은 막히는 단계를 계산하거나 단계별 값을 합치지 않는다. 최종 검토까지 막힐 때 함께 실행하지 않는 단계는 같은 기록의 `node_runs[].status`(`pending`·`queued`)로 읽는다 | `packages/agent-runtime/src/execution/partial.ts:48-69`, `domain/workspace.ts:35-37` |
 
 ---
 
 ## 11. 보류한 UX 항목
 
-총괄 결정(2026-12-17)으로 이번에는 UI만 정한다. 아래는 KAN-22~25와 이어하기 표시(KAN-50·52·53) 구현에 필요하지만 이 문서가 정하지 않은 UX다. 구현 작업은 이 항목에서 이 문서를 근거로 삼지 않는다. 처음 초안(커밋 eb3d590)에 권장안을 적어 두었으니 UX를 정할 때 참고할 수 있다.
+총괄 결정(2026-12-17)으로 이번에는 UI만 정한다. 아래는 KAN-22~25와 이어하기 표시(KAN-50·52·53), 실행 중 승인 화면(승인 설계 5장 F1) 구현에 필요하지만 이 문서가 정하지 않은 UX다. 구현 작업은 이 항목에서 이 문서를 근거로 삼지 않는다. 처음 초안(커밋 eb3d590)에 권장안을 적어 두었으니 UX를 정할 때 참고할 수 있다.
 
 | 영역 | 보류한 것 | 관련 |
 | --- | --- | --- |
 | 편집 흐름 | 편집에 들어가고 나오는 방식, 편집본이 있을 때 실행을 어떻게 할지 | KAN-22, FR-EDIT-06 |
-| 단계 조작 | 추가·삭제·순서 이동 방법, 추가·삭제할 수 있는 종류(Runtime은 Input·Output·최종 검토를 하나씩 요구: `src/generator/validate.ts:27,112,128`, #58 초안은 셋 다 추가), 삭제 확인 여부 | KAN-22, FR-EDIT-02 |
+| 단계 조작 | 추가·삭제·순서 이동 방법, 추가·삭제할 수 있는 종류(Runtime은 Input·Output·최종 검토를 하나씩 요구: `src/generator/validate.ts:30,123,140`, #58 초안은 셋 다 추가), 삭제 확인 여부 | KAN-22, FR-EDIT-02 |
 | 연결 조작 · 규칙 | 연결 만들기·바꾸기·지우기 방법, 막을 연결과 경고만 할 연결, 지금 실행할 수 있는 구조와 KAN-29 뒤에 열릴 구조, 규칙별 안내 문구 | KAN-22, KAN-29 |
 | 되돌리기 · 저장 | 되돌릴 수 있는 범위, 자동 저장 시점, 기록 보존, 저장 실패 때 화면 이동 막기 | KAN-23, FR-EDIT-06 |
 | Inspector 입력 | 검사 시점, 글자 한도 값 | KAN-24 |
@@ -563,7 +829,9 @@
 | 오류 뒤 행동 · 이어하기 | 다시 실행 버튼의 자리와 범위. 이어하기·「이 단계부터 다시」·「확보된 결과로 계속」 버튼의 자리와 보이는 조건, 다시 돌릴 단계·뺄 단계를 고르는 방법, 누른 뒤 화면 이동(새 실행 화면으로 갈지) | FR-ERR-02·03, FR-RERUN-02, KAN-50(#93), 계약 3.11 |
 | 영향 범위 확인 | 이어하기 전 영향 범위 확인 창(`task.resumePlan`의 `reuse`·`rerun`·`blocked`·`canExclude`)을 언제 어떻게 보일지, 확인 창의 흐름 | KAN-50, 계약 3.11, 설계 Q5 |
 | 중단된 실행 | 앱을 다시 열었을 때 중단된 실행을 알릴지와 그 방법, 이어하기 확인 흐름 | KAN-52(#101), FR-ERR-05, 설계 Q4 |
-| 이어한 실행 사이 이동 | 이어한 실행에서 원래 실행으로 가는 길(Run 번호를 링크로 할지), 한 단계의 시도 이력을 여러 실행에 걸쳐 이어 보일지 | KAN-53(#102), 설계 9장 열린 문제 |
+| 실행 중 승인 | 승인·거절 버튼의 자리와 이름, 보이는 조건, 여러 단계가 기다릴 때 함께 또는 하나씩 결정하는 방법, 거절 전 확인 창을 띄울지와 그 흐름(무엇을 보이는지는 5.6.2), 결정한 뒤 화면 이동, 이미 결정했거나 처리 중이라 거부됐을 때의 안내, 앱을 다시 열었을 때 기다리는 실행을 알릴지, 요청 상자의 단계 사이를 오가는 방법 | 승인 설계 5장 F1, KAN-25(#62), KAN-72(#136), 계약 3.12, FR-HITL-01(내용과 영향을 확인한 자리에서 결정) |
+| 승인 지점 편집 | 단계에 승인 지점을 켜고 끄기, 확인 이유 고치기, 3개 한도를 넘을 때의 안내 | KAN-22, KAN-24, 승인 설계 4.1·7장 |
+| 이어한 실행 사이 이동 | 이어한 실행에서 원래 실행으로 가는 길(Run 번호를 링크로 할지), 승인 대기 기록과 결정으로 이어진 실행 사이를 오가는 길, 한 단계의 시도 이력을 여러 실행에 걸쳐 이어 보일지 | KAN-53(#102), 이어하기 설계 9장 열린 문제 |
 | 키보드 | 키보드 조작 경로(끌기의 대체), 단축키(되돌리기·다시 하기·삭제·순서 이동)와 OS별 키, 한글 조합 중 처리 | FR-EDIT-02, KAN-26 |
 | 화면 낭독기 | 상태가 바뀔 때 무엇을 언제 읽어 줄지 | NFR-UX-04 |
-| 범위 밖 | 자연어 편집, AI 변경 Preview, 실행 중 승인 | FR-EDIT-03·05, FR-HITL-01 |
+| 범위 밖 | 자연어 편집, AI 변경 Preview, 도구 승인(정책 ASK) | FR-EDIT-03·05, 승인 설계 8장 |

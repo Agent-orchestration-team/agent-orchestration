@@ -21,6 +21,7 @@ import {
 } from "@xyflow/react";
 import { GripVertical, FileInput, Sparkles, FileOutput, ShieldCheck } from "lucide-react";
 import { Status } from "./ui";
+import { planNote, type StepNote } from "../domain/stepStatus";
 import type { Graph as Plan, GraphNode, GraphEdge } from "../domain/workspace";
 import { connectionProblem, edgeId, portNames } from "../domain/graphEdit";
 import { useWorkspace } from "../app/store";
@@ -32,6 +33,7 @@ type StepData = {
   replacing?: number;
   node: GraphNode;
   status?: string;
+  note: StepNote;
   index: number;
   inputs: PortPlacement[];
   outputs: PortPlacement[];
@@ -58,6 +60,17 @@ export function defaultPositions(graph: Plan): Positions {
     counts.set(level, row + 1);
   }
   return positions;
+}
+
+/** The badge and the pill of a step. A plan has no badge, only the pill of an approval point. */
+function StepMarks({ status, pill }: { status?: string; pill?: string }) {
+  if (!status && !pill) return null;
+  return (
+    <span className="step-marks">
+      {status && <Status value={status} />}
+      {pill && <span className="pill">{pill}</span>}
+    </span>
+  );
 }
 
 /** Work Step numbers count work steps only; Input and Output keep their role names. */
@@ -96,7 +109,7 @@ function Step({ id, data, selected }: NodeProps<Node<StepData>>) {
     });
   }
   return (
-    <div className={`graph-step ${data.node.type} ${selected ? "selected" : ""}`}>
+    <div className={`graph-step ${data.node.type} ${selected ? "selected" : ""} ${data.status === "skipped" ? "skipped" : ""}`}>
       <div className="step-head">
         <Icon size={15} />
         <span>{data.index ? `${review ? "REVIEW" : "WORK STEP"} ${String(data.index).padStart(2, "0")}` : data.node.type.toUpperCase()}</span>
@@ -104,8 +117,8 @@ function Step({ id, data, selected }: NodeProps<Node<StepData>>) {
       </div>
       <div className="step-body">
         <strong>{data.node.name}</strong>
-        <p>{nodeSummary(data.node) || (data.editing && <span className="subtle">목적을 입력하세요</span>)}</p>
-        {data.status && <Status value={data.status} />}
+        <p>{data.note.summary ?? (nodeSummary(data.node) || (data.editing && <span className="subtle">목적을 입력하세요</span>))}</p>
+        <StepMarks status={data.status} pill={data.note.pill} />
       </div>
       {handles(data.inputs, "target")}
       {handles(data.outputs, "source")}
@@ -141,6 +154,7 @@ export const Graph = memo(function Graph({
   graph,
   positions,
   statuses = noStatuses,
+  notes,
   running = false,
   selected,
   onSelect,
@@ -152,6 +166,8 @@ export const Graph = memo(function Graph({
   graph: Plan;
   positions: Positions;
   statuses?: Record<string, string>;
+  /** What a run record says about each step. Without it the cards show the plan. */
+  notes?: Record<string, StepNote>;
   running?: boolean;
   selected?: string;
   onSelect(id?: string): void;
@@ -196,12 +212,13 @@ export const Graph = memo(function Graph({
           node,
           index: node.type === "work_step" ? ++work : 0,
           status: statuses[node.id],
+          note: notes?.[node.id] ?? planNote(node),
           inputs: ports("input"),
           outputs: ports("output"),
         },
       };
     });
-  }, [graph, positions, statuses, selected, sizes, editor, replacing]);
+  }, [graph, positions, statuses, notes, selected, sizes, editor, replacing]);
   const edges = useMemo<Edge[]>(
     () =>
       graph.edges.map((edge, index) => {
@@ -243,9 +260,9 @@ export const Graph = memo(function Graph({
             <span className="step-index">{String(i + 1).padStart(2, "0")}</span>
             <div>
               <strong>{node.name}</strong>
-              <p>{nodeSummary(node) || stepLabel(graph, node)}</p>
+              <p>{nodes[i].data.note.summary ?? (nodeSummary(node) || stepLabel(graph, node))}</p>
             </div>
-            {statuses[node.id] && <Status value={statuses[node.id]} />}
+            <StepMarks status={statuses[node.id]} pill={nodes[i].data.note.pill} />
           </button>
         ))}
         {editor && graph.edges.map((edge, i) => {
