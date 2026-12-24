@@ -67,6 +67,7 @@ const clickButton = (name: string) => fireEvent.click(screen.getByRole("button",
 it("keeps the same canvas while adding and deleting and protects focused canvas fields", async () => {
   history.replaceState(null, "", `/workflows/${taskId}`);
   render(<App />);
+  await act(async () => { await vi.dynamicImportSettled(); });
   fireEvent.click(await screen.findByRole("button", { name: "편집" }));
   const canvas = document.querySelector<HTMLElement>(".canvas-side .react-flow")!;
   expect(canvas).toBeInTheDocument();
@@ -103,6 +104,7 @@ it("splits the selected connection at the canvas + and keeps both original endpo
   try {
     history.replaceState(null, "", `/workflows/${taskId}`);
     render(<App />);
+    await act(async () => { await vi.dynamicImportSettled(); });
     fireEvent.click(await screen.findByRole("button", { name: "편집" }));
     clickButton("Steps");
     fireEvent.click(screen.getByRole("button", { name: /기획안과 조건 입력 · user_request → 기획안 정리/ }));
@@ -146,6 +148,8 @@ it("keeps draft steps and positions in memory and runs only the saved plan", asy
   }
   const work = screen.getByRole("button", { name: /새 작업 단계/ });
   fireEvent.click(work);
+  expect(screen.getByText("목적을 입력하세요.")).toBeVisible();
+  expect(screen.getByText("작업 지시를 입력하세요.")).toBeVisible();
   fireEvent.keyDown(work, { key: "Delete" });
   expect(screen.getByText(/9단계 · 8개 연결/)).toBeVisible();
   clickButton("편집 마치기");
@@ -187,6 +191,8 @@ it("edits connections, protects form focus, cleans up incident edges and discard
   expect(screen.getByText(/7단계 · 9개 연결/)).toBeVisible();
   fireEvent.keyDown(screen.getByRole("button", { name: "연결 삭제" }), { key: "Backspace" });
   expect(screen.getByText(/7단계 · 8개 연결/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /01 기획안과 조건 입력/ }));
+  expect(screen.getByRole("button", { name: "단계 삭제" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: /02 기획안 정리/ }));
   clickButton("단계 삭제");
   expect(screen.getByText(/6단계 · 6개 연결/)).toBeVisible();
@@ -268,6 +274,217 @@ it("keeps a read-only workflow locked even if local draft data is present", asyn
   expect(localStorage.getItem(key)).toBe("bad record");
 });
 
+async function editWorkStep() {
+  history.replaceState(null, "", `/workflows/${taskId}`);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Steps" }));
+  fireEvent.click(screen.getByRole("button", { name: /02 기획안 정리/ }));
+  clickButton("편집");
+}
+
+it.each([
+  ["none", "없음"],
+  ["before_run", "승인 후 실행"],
+  ["custom", "custom"],
+])("keeps the plan's %s approval policy read-only in the inspector", async (policy, label) => {
+  const nodes = graph.nodes.map(node => node.id === "summarize"
+    ? { ...node, task: { ...node.task, hitl_policy: policy } }
+    : node);
+  routes = call => call.args.request?.action === "get_workflow"
+    ? page({ ...workflow, graph: { ...graph, nodes } })
+    : backend(call);
+  await editWorkStep();
+  fireEvent.click(screen.getByText("고급 설정"));
+  expect(screen.getByLabelText("사람 확인")).toBeDisabled();
+  expect(screen.getByLabelText("사람 확인")).toHaveDisplayValue(label);
+  expect(screen.getByText("계획에 적힌 설정입니다. 여기서 바꾸는 기능은 아직 없습니다.")).toBeVisible();
+  const missing = screen.queryByText("계획에 적힌 확인 이유가 없습니다.");
+  if (policy === "before_run") expect(missing).toBeVisible();
+  else expect(missing).toBeNull();
+});
+
+it("groups inspector edits by field and focus across IME, undo and redo", async () => {
+  await editWorkStep();
+  const name = screen.getByLabelText("이름");
+  const purpose = screen.getByLabelText<HTMLTextAreaElement>("목적");
+  const instructions = screen.getByLabelText<HTMLTextAreaElement>("작업 지시");
+  const before = [purpose.value, instructions.value];
+  const undo = screen.getByRole("button", { name: /되돌리기/ });
+  const redo = screen.getByRole("button", { name: /다시 하기/ });
+  fireEvent.compositionStart(name);
+  fireEvent.change(name, { target: { value: "ㅎ" } });
+  expect(fireEvent.keyDown(name, { key: "z", ctrlKey: true, isComposing: true })).toBe(true);
+  fireEvent.change(name, { target: { value: "한" } });
+  fireEvent.compositionEnd(name);
+  fireEvent.change(name, { target: { value: "한글" } });
+  expect(fireEvent.keyDown(name, { key: "z", ctrlKey: true })).toBe(true);
+  expect(undo).toBeEnabled();
+  fireEvent.change(purpose, { target: { value: "목적 변경" } });
+  fireEvent.change(instructions, { target: { value: "지시 변경" } });
+  fireEvent.click(undo);
+  expect(instructions).toHaveValue(before[1]);
+  expect(purpose).toHaveValue("목적 변경");
+  fireEvent.click(undo);
+  expect(purpose).toHaveValue(before[0]);
+  expect(name).toHaveValue("한글");
+  fireEvent.click(undo);
+  expect(name).toHaveValue("기획안 정리");
+  expect(undo).toBeDisabled();
+  fireEvent.click(redo);
+  expect(name).toHaveValue("한글");
+  fireEvent.change(name, { target: { value: "첫 변경" } });
+  expect(redo).toBeDisabled();
+  fireEvent.blur(name);
+  fireEvent.change(name, { target: { value: "다음 변경" } });
+  fireEvent.click(undo);
+  expect(name).toHaveValue("첫 변경");
+  fireEvent.click(undo);
+  expect(name).toHaveValue("한글");
+});
+
+it("drops cancelled inspector edits and cancels pending saves on discard", async () => {
+  await editWorkStep();
+  vi.useFakeTimers();
+  const name = screen.getByLabelText("이름");
+  fireEvent.compositionStart(name);
+  fireEvent.change(name, { target: { value: "취소" } });
+  fireEvent.change(name, { target: { value: "기획안 정리" } });
+  fireEvent.compositionEnd(name);
+  expect(screen.getByRole("button", { name: /되돌리기/ })).toBeDisabled();
+  fireEvent.change(name, { target: { value: "버릴 변경" } });
+  clickButton("편집본 버리기");
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "편집본 버리기" }));
+  act(() => vi.advanceTimersByTime(500));
+  expect(localStorage.getItem(`agent-workspace:draft:${taskId}`)).toBeNull();
+});
+
+it("separates inspector edits across selection and source changes", async () => {
+  await editWorkStep();
+  const rename = (value: string) => fireEvent.change(screen.getByLabelText("이름"), { target: { value } });
+  rename("첫 변경");
+  fireEvent.click(screen.getByRole("button", { name: /05 보고서 작성/ }));
+  rename("두 번째");
+  const source = screen.getByLabelText("comparison 출처");
+  const option = within(source).getByRole<HTMLOptionElement>("option", { name: /첫 변경/ });
+  fireEvent.change(source, { target: { value: option.value } });
+  rename("세 번째");
+  const undo = screen.getByRole("button", { name: /되돌리기/ });
+  fireEvent.click(undo);
+  expect(screen.getByLabelText("이름")).toHaveValue("두 번째");
+  expect(source).toHaveDisplayValue(/첫 변경/);
+  fireEvent.click(undo);
+  expect(source).toHaveDisplayValue(/기준별 비교/);
+  fireEvent.click(undo);
+  expect(screen.getByLabelText("이름")).toHaveValue("보고서 작성");
+  fireEvent.click(undo);
+  expect(screen.getByLabelText("이름")).toHaveValue("기획안 정리");
+});
+
+it("debounces inspector edits and flushes only the latest draft on exit", async () => {
+  await editWorkStep();
+  vi.useFakeTimers();
+  const read = () => localStorage.getItem(`agent-workspace:draft:${taskId}`);
+  const name = screen.getByLabelText("이름");
+  fireEvent.change(name, { target: { value: "이전" } });
+  act(() => vi.advanceTimersByTime(450));
+  fireEvent.change(name, { target: { value: "최종" } });
+  act(() => vi.advanceTimersByTime(499));
+  expect(read()).toBeNull();
+  act(() => vi.advanceTimersByTime(1));
+  expect(read()).toContain("최종");
+  fireEvent.change(name, { target: { value: "즉시 저장" } });
+  clickButton("편집 마치기");
+  expect(read()).toContain("즉시 저장");
+  act(() => vi.advanceTimersByTime(500));
+  expect(read()).toContain("즉시 저장");
+});
+
+it("edits only draft fields, validates trimmed text and keeps protected nodes", async () => {
+  history.replaceState(null, "", `/workflows/${taskId}`);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Steps" }));
+  fireEvent.click(screen.getByRole("button", { name: /02 기획안 정리/ }));
+  expect(screen.getByText("저장된 계획은 읽기 전용입니다.")).toBeVisible();
+  expect(screen.queryByLabelText("이름")).toBeNull();
+  clickButton("편집");
+  const name = screen.getByLabelText("이름");
+  fireEvent.compositionStart(name);
+  fireEvent.change(name, { target: { value: "  " } });
+  expect(name).toHaveAttribute("aria-invalid", "false");
+  fireEvent.compositionEnd(name);
+  expect(name).toHaveAccessibleDescription(/이름을 입력하세요.*0 \/ 4000/);
+  const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  change("이름", "수정된 단계");
+  change("목적", "가".repeat(4001));
+  expect(screen.getByLabelText("목적")).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByText("4001 / 4000")).toBeVisible();
+  change("목적", " " + "가".repeat(4000));
+  expect(screen.getByLabelText("목적")).toHaveAttribute("aria-invalid", "false");
+  change("목적", "수정된 목적");
+  change("작업 지시", "수정된 지시");
+  fireEvent.keyDown(name, { key: "Backspace" });
+  for (const pattern of [/01 기획안과 조건 입력/, /07 검토된 산출물 전달/]) {
+    const step = screen.getByRole("button", { name: pattern });
+    fireEvent.click(step);
+    expect(screen.getByRole("button", { name: "단계 삭제" })).toBeDisabled();
+    fireEvent.keyDown(step, { key: "Delete" });
+    expect(step).toBeVisible();
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    change("이름", "변경한 이름");
+    expect(step).toHaveTextContent("변경한 이름");
+  }
+  const review = screen.getByRole("button", { name: /06 최종 검토/ });
+  fireEvent.click(review);
+  expect(screen.getByRole("button", { name: "단계 삭제" })).toBeDisabled();
+  fireEvent.keyDown(review, { key: "Backspace" });
+  expect(review).toBeVisible();
+  change("목적", "검토 목적");
+  expect(screen.getByText("Model Auto · Tool 없음")).toBeVisible();
+  const summary = screen.getByText("고급 설정");
+  expect(summary.closest("details")).not.toHaveAttribute("open");
+  fireEvent.click(summary);
+  expect(screen.getByLabelText("Model")).toBeDisabled();
+  expect(screen.getByLabelText("Tool")).toHaveValue("Auto(도구 없음)");
+  expect(screen.getByLabelText("Tool")).toBeDisabled();
+  expect(screen.getByLabelText("사람 확인")).toBeDisabled();
+  expect(screen.getByText(/Artifact로 저장/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /02 수정된 단계/ }));
+  expect(screen.getByLabelText("목적")).toHaveValue("수정된 목적");
+  expect(screen.getByLabelText("작업 지시")).toHaveValue("수정된 지시");
+  clickButton("편집 마치기");
+  expect(screen.getByRole("button", { name: /02 기획안 정리/ })).toBeVisible();
+  expect(calls("agent_task")).toHaveLength(0);
+});
+
+it("replaces the selected input source without losing the step or accepting cycles", async () => {
+  history.replaceState(null, "", `/workflows/${taskId}`);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "편집" }));
+  clickButton("Steps");
+  fireEvent.click(screen.getByRole("button", { name: /05 보고서 작성/ }));
+  const source = screen.getByLabelText<HTMLSelectElement>("comparison 출처");
+  const choose = (name: RegExp) => {
+    const option = within(source).getByRole<HTMLOptionElement>("option", { name });
+    fireEvent.change(source, { target: { value: option.value } });
+  };
+  choose(/최종 검토/);
+  expect(screen.getByRole("alert")).toHaveTextContent("순환");
+  expect(source).toHaveDisplayValue(/기준별 비교/);
+  choose(/기획안 정리/);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(source).toHaveDisplayValue(/기획안 정리/);
+  expect(screen.getByLabelText("data 출처")).toHaveDisplayValue(/추천안 도출/);
+  expect(screen.getByLabelText("이름")).toHaveValue("보고서 작성");
+  expect(screen.getByText(/7단계 · 8개 연결/)).toBeVisible();
+  clickButton("단계 추가");
+  clickButton("Work Step");
+  const empty = screen.getByLabelText("input 출처");
+  fireEvent.change(empty, { target: { value: "0" } });
+  expect(screen.getByText(/8단계 · 9개 연결/)).toBeVisible();
+  expect(screen.getByLabelText("이름")).toHaveValue("새 작업 단계");
+});
+
 it("turns a request into a saved plan, collects inputs, asks for approval and opens the result", async () => {
   render(<App />);
   expect(screen.getByRole("heading", { name: "어떤 일을 함께 해볼까요?" })).toBeVisible();
@@ -300,6 +517,11 @@ it("turns a request into a saved plan, collects inputs, asks for approval and op
   fireEvent.click(screen.getByRole("button", { name: "실행 흐름 보기" }));
   expect(await screen.findByRole("button", { name: "Activity" })).toBeVisible();
   expect(screen.getByText("5 attempts")).toBeVisible();
+  clickButton("Steps");
+  fireEvent.click(screen.getByRole("button", { name: /02 기획안 정리/ }));
+  expect(screen.getByText("실행 당시 계획입니다.")).toBeVisible();
+  expect(screen.queryByLabelText("이름")).toBeNull();
+  expect(screen.queryByRole("button", { name: "단계 삭제" })).toBeNull();
 });
 
 it("locks a second request while a plan is generating and keeps Home usable afterwards", async () => {

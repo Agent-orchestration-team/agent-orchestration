@@ -34,9 +34,9 @@ export function useGraphEditor(taskId: string, workflow: Workflow | undefined, p
   const [dialog, setDialog] = useState<"add" | "connect" | "replace" | "discard">();
   const edgeIndex = draft?.graph.edges.findIndex((edge, i) => `edge:${edgeId(edge, i)}` === draft.selected) ?? -1;
 
-  function open() {
+  function open(selected?: string) {
     if (!original) return;
-    setDraft(draft ?? structuredClone({ graph: original, positions }));
+    setDraft(draft ?? structuredClone({ graph: original, positions, selected }));
     setEditing(true);
   }
 
@@ -60,7 +60,20 @@ export function useGraphEditor(taskId: string, workflow: Workflow | undefined, p
     setDialog(undefined);
   }, [draft]);
 
-  const connect = useCallback((edge: GraphEdge, replacing?: number) => {
+  function updateStep(field: "name" | "purpose" | "instructions", value: string, group: symbol) {
+    if (!draft) return;
+    const step = draft.graph.nodes.find(node => node.id === draft.selected);
+    if (!step || (field !== "name" && step.type !== "work_step")) return;
+    const previous = field === "name" ? step.name : step.task?.[field] ?? "";
+    if (value === previous) return;
+    const updated: GraphNode = field === "name"
+      ? { ...step, name: value }
+      : { ...step, task: { kind: "work", ...step.task, [field]: value } };
+    const nodes = draft.graph.nodes.map(node => node === step ? updated : node);
+    commit({ ...draft, graph: { ...draft.graph, nodes } }, { id: group, previous, value });
+  }
+
+  const connect = useCallback((edge: GraphEdge, replacing?: number, keepStep = false) => {
     if (!draft) return;
     const problem = connectionProblem(draft.graph, edge, replacing);
     if (problem) return problem;
@@ -68,7 +81,7 @@ export function useGraphEditor(taskId: string, workflow: Workflow | undefined, p
     const index = replacing ?? edges.length;
     edges[index] = edge;
     if (replacing === undefined || edgeId(edges[index], index) !== edgeId(draft.graph.edges[index], index))
-      commit({ ...draft, graph: { ...draft.graph, edges }, selected: `edge:${edgeId(edge, index)}` });
+      commit({ ...draft, graph: { ...draft.graph, edges }, selected: keepStep ? draft.selected : `edge:${edgeId(edge, index)}` });
     setDialog(undefined);
   }, [draft]);
 
@@ -97,7 +110,8 @@ export function useGraphEditor(taskId: string, workflow: Workflow | undefined, p
 
   return {
     draft: draft && preview ? { ...draft, positions: preview } : draft,
-    editing, dialog, setDialog, edgeIndex, open, add, remove, connect,
+    editing, dialog, setDialog, edgeIndex, open, add, remove, connect, updateStep,
+    changeSource: (edge: GraphEdge, index?: number) => connect(edge, index, true),
     state: history.state, retry: history.flush,
     undo: history.undo, redo: history.redo,
     canUndo: !preview && history.canUndo, canRedo: !preview && history.canRedo,
