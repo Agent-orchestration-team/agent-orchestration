@@ -36,7 +36,10 @@ export function useGraphEditor(taskId: string, workflow: Workflow | undefined, p
 
   function open(selected?: string) {
     if (!original) return;
-    setDraft(draft ?? structuredClone({ graph: original, positions, selected }));
+    if (!draft) setDraft(structuredClone({ graph: original, positions, selected }));
+    else if (selected && draft.graph.nodes.some(node => node.id === selected)) {
+      setDraft({ ...draft, selected });
+    }
     setEditing(true);
   }
 

@@ -1,11 +1,11 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { useGraphEditor } from "../app/useGraphEditor";
 import { canRemoveStep, portNames } from "../domain/graphEdit";
 import { isApprovalPoint } from "../domain/stepStatus";
 import type { Graph, GraphEdge, GraphNode } from "../domain/workspace";
 import { stepLabel } from "./Graph";
 
-type Editor = Pick<ReturnType<typeof useGraphEditor>, "updateStep" | "changeSource" | "remove">;
+type Editor = Pick<ReturnType<typeof useGraphEditor>, "draft" | "updateStep" | "changeSource" | "remove">;
 type Props = { graph: Graph; node: GraphNode; editor?: Editor; snapshot?: boolean };
 
 // Match the trimmed text schema in packages/agent-runtime/src/generator/schema.ts.
@@ -46,6 +46,8 @@ function TextField({ field, value, update }: {
 
 function Incoming({ graph, node, editor }: Props) {
   const [error, setError] = useState<{ row: string; message: string }>();
+  // A rejected connection leaves the draft unchanged. Edits and history navigation replace it.
+  useEffect(() => { setError(undefined); }, [editor?.draft]);
   const id = useId();
   const sources = graph.nodes.flatMap((item, i) => {
     return portNames(graph, item, "output", true).map(port => ({
