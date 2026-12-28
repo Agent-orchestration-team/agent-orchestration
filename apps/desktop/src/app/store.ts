@@ -149,7 +149,7 @@ export const useWorkspace = create<Workspace>((set, get) => ({
       set(state => ({ runResults: { ...state.runResults, [runId]: result } }));
       const route = get().route;
       if (route.screen === "workflow" && route.taskId === taskId) get().navigate({ screen: "run", taskId, runId });
-      else get().notify(`실행이 끝났습니다 · ${result.message}`);
+      else get().notify(result.kind === "waiting_approval" ? result.message : `실행이 끝났습니다 · ${result.message}`);
     } else {
       set(state => ({ runErrors: { ...state.runErrors, [taskId]: result } }));
       get().notify(result.message);

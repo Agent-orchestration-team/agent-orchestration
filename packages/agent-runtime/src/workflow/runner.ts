@@ -101,7 +101,7 @@ async function executeWorkflow(snapshot: Workflow, goal: string, initial: StepRe
   };
   const emit = (event: WorkflowEvent) => {
     // 상태 체크포인트를 먼저 저장한 뒤 콘솔/UI에 알립니다.
-    try { onEvent?.({ ...event }); } catch { /* observer must not affect execution */ }
+    try { onEvent?.({ ...event, runId: run.runId }); } catch { /* observer must not affect execution */ }
   };
   persist();
   const graph = compileWorkflow(run.snapshot, execute, emit, (steps, failed, attention, cancelled) => {

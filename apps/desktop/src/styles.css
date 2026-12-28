@@ -407,6 +407,7 @@ code {
 .sidebar-item small {
   font-size: 12px;
   margin-left: auto;
+  white-space: nowrap;
 }
 .sidebar-new {
   margin-top: auto;
@@ -1307,6 +1308,50 @@ code {
 .canvas-toolbar .text-button {
   font-size: 9px;
 }
+.editing .canvas-toolbar,
+.editing .edit-actions {
+  flex-wrap: wrap;
+}
+.editing .edit-actions {
+  margin-right: auto;
+}
+.editing .graph-step:has(.port-ready) {
+  box-shadow: 0 0 0 2px var(--node-ring);
+}
+.editing .react-flow__handle.port-blocked {
+  opacity: 0.45;
+}
+.editing .insert-step {
+  position: absolute;
+  pointer-events: all;
+  background: var(--surface);
+  border: 1px solid #7350a6;
+  color: #7350a6;
+  border-radius: 50%;
+}
+.connection-form,
+.connection-form label {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.connection-form select {
+  min-width: 0;
+  color: inherit;
+  background: var(--surface);
+  font: inherit;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.editing .empty-draft {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  pointer-events: none;
+}
 .graph-container {
   flex: 1;
   min-height: 180px;
@@ -1388,9 +1433,22 @@ code {
   min-height: 33px;
   max-height: 50px;
 }
-.step-body .status {
+.step-body .status,
+.step-body .pill {
   margin-top: 9px;
   font-size: 8px;
+}
+/* A badge with its pill. They wrap in a 188px card. */
+.step-marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 5px;
+}
+/* A step that did not run: its head and title are faded. The reason, badge and pill stay readable. */
+.graph-step.skipped > .step-head,
+.graph-step.skipped .step-body > strong {
+  opacity: 0.45;
 }
 .react-flow__handle {
   background: var(--surface) !important;
@@ -1398,8 +1456,8 @@ code {
   width: 10px !important;
   height: 10px !important;
 }
-.react-flow__handle.connectingto,
-.react-flow__handle.valid {
+.react-flow__handle.port-ready.connectingto,
+.react-flow__handle.port-ready.valid {
   background: var(--node-accent) !important;
   border-color: var(--node-accent) !important;
 }
@@ -1790,12 +1848,41 @@ code {
 .intervention .eyebrow {
   font-size: 8px;
 }
-.intervention h3 {
+.intervention h3,
+.intervention h4 {
   font-size: 12px;
   color: #8e7551;
 }
+.intervention h4 {
+  font-size: 11px;
+  font-weight: 600;
+  margin: 14px 0 7px;
+}
 .intervention p {
   font-size: 10px !important;
+}
+.intervention strong {
+  font-size: 11px;
+}
+.intervention > p:last-child,
+.intervention > div:last-child > p {
+  margin-bottom: 0;
+}
+.inspector-content > .status + .intervention,
+.inspector-content > .status + p {
+  margin-top: 12px;
+}
+/* Text shown exactly as written in the plan or the record. */
+.verbatim {
+  white-space: pre-wrap;
+}
+.intervention summary {
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.result-metrics + .intervention,
+.result-metrics + .notice {
+  margin: 18px 0 0;
 }
 .intervention .button {
   font-size: 10px;

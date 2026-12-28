@@ -9,10 +9,14 @@ on:
 permissions:
   contents: read
 
-# 같은 PR·브랜치에 새 커밋이 올라오면 이전 실행은 취소한다.
+# PR: 같은 PR에 새 커밋이 올라오면 이전 실행(실행 중·대기 중)은 취소한다.
+# push(main·develop)와 수동 실행(workflow_dispatch): 실행마다 따로 그룹(run_id)을 써서 서로 밀어내지 않는다.
+#   한 그룹에는 대기 중 실행이 하나뿐이라 새 실행이 오면 대기 중이던 것은 cancel-in-progress와 상관없이 취소되므로,
+#   브랜치 하나를 그룹으로 두면 잇따른 병합에서 가운데 커밋의 실행이 사라진다. 병합 커밋마다 검사 결과가 남게 한다.
+#   근거: https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # 작업들은 서로 기다리지 않고 동시에 실행된다.
 jobs:
@@ -35,6 +39,23 @@ jobs:
   runtime:
     name: Runtime (타입·테스트)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: packages/agent-runtime/package-lock.json
+      - run: npm --prefix packages/agent-runtime ci --ignore-scripts
+      - run: npm --prefix packages/agent-runtime run check
+      - run: npm --prefix packages/agent-runtime test
+
+  # 위 runtime과 같은 검사를 Windows에서 돌린다. 경로 형식처럼 Windows에서만 깨지는 문제를 PR에서 거른다(#129).
+  # matrix로 묶으면 필수 검사 이름 `Runtime (타입·테스트)`가 바뀌므로 작업을 따로 둔다. 단계를 고칠 때는 두 작업을 함께 고친다.
+  runtime-windows:
+    name: Runtime Windows (타입·테스트)
+    runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -74,6 +95,29 @@ jobs:
       - run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
       # ubuntu에서 도는 clippy는 macOS·Windows 전용 코드(cfg)를 검사하지 않는다. 그 코드는 아래 rust-platforms가 컴파일만 확인한다.
       - run: cargo clippy --locked --all-targets --manifest-path apps/desktop/src-tauri/Cargo.toml -- -D warnings
+
+  # 위 rust의 테스트를 Windows에서 돌린다. 아래 rust-platforms의 cargo check는 테스트 실행 파일을 링크하거나 실행하지 않아,
+  # 테스트가 시작되지 않는 문제(#130)를 찾지 못한다. 필수 검사 이름을 그대로 두려고 작업을 따로 둔다.
+  rust-windows:
+    name: Rust Windows (단위·IPC)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust 툴체인 (rust-toolchain.toml)
+        shell: bash
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      # Rust 테스트 일부가 Runtime(Node + tsx)을 직접 실행한다.
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: packages/agent-runtime/package-lock.json
+      - run: npm --prefix packages/agent-runtime ci --ignore-scripts
+      - run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
 
   rust-platforms:
     name: Rust 컴파일 (${{ matrix.os }})

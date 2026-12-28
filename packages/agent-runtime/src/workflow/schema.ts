@@ -24,4 +24,5 @@ export interface StepResult {
 export interface StepInput { signal?: AbortSignal; step: Step; goal: string; previous: { stepId: string; output: string }[] }
 export type StepOutput = ({ ok: true; text: string; agentRunId?: string } | { ok: false; error: string }) & { toolTrace?: ToolTrace };
 export type StepExecutor = (input: StepInput) => Promise<StepOutput>;
-export interface WorkflowEvent { stepId: string; status: StepResult['status'] }
+// runId is added when the runner reports the event (KAN-29); the compiler emits stepId and status only.
+export interface WorkflowEvent { stepId: string; status: StepResult['status']; runId?: string }

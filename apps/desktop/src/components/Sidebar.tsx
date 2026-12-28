@@ -3,6 +3,7 @@ import { Home, Workflow, CirclePlay, Files, Settings, ChevronLeft, Plus } from "
 import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import type { Screen } from "../app/routes";
+import { runStatus } from "../domain/approval";
 import { useQuery, type Query } from "../domain/workspace";
 import { statusLabel } from "./ui";
 
@@ -175,7 +176,7 @@ export function Sidebar({ expanded, onCollapse }: { expanded: boolean; onCollaps
                 >
                   <CirclePlay size={14} />
                   <span>{run.title}</span>
-                  <small>{statusLabel(run.status)}</small>
+                  <small>{statusLabel(runStatus(run))}</small>
                 </button>
               ))}
               {unavailable}

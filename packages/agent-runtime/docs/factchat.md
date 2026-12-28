@@ -83,7 +83,7 @@ npm.cmd run generate -- --request "기획안 세 개를 비교하고 추천 보�
 ## 연결 방식과 키 우선순위
 
 - `AI_BACKEND=factchat`: 반드시 `FACTCHAT_API_KEY`를 사용한다. 이 키가 없으면 중단한다. 본사 키로 대신 호출하지 않는다.
-- `AI_BACKEND=direct`: 이전 OpenAI/Gemini 본사 연결을 사용한다. 각각의 본사 키가 필요하다. Claude 본사 네이티브 연결은 이번 범위에 포함하지 않는다.
+- `AI_BACKEND=direct`: OpenAI/Gemini/Claude 본사 연결을 사용한다. 각각의 본사 키가 필요하다. Claude는 `CLAUDE_API_KEY`와 `CLAUDE_MODEL`로 채팅과 단계 실행만 지원하며, 계획 생성과 도구 호출은 학교 Gateway가 필요하다(KAN-17, 모의 HTTP로만 검증).
 - `AI_BACKEND` 생략: FactChat 키 또는 주소가 있으면 factchat, 둘 다 없으면 이전 버전 호환을 위해 direct.
 - 이전에 예시로 안내한 `OPENAI_BASE_URL`은 사용하지 않는다. 학교 연결은 `FACTCHAT_BASE_URL`로 통일했다.
 - 기본 주소는 `https://factchat-cloud.mindlogic.ai/v1/gateway`다. 채팅 페이지 링크나 끝에 `/chat/completions`가 이미 붙은 주소를 넣지 않는다.

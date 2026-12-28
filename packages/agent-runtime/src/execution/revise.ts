@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { resumeExecution } from './resume.js';
 import { executeDraft, type ExecutionRecord, type StepCall } from './run.js';
 import { DraftResponseSchema, GeneratorRequestSchema, type WorkflowNode } from '../generator/schema.js';
+import { writerIds, writerSteps } from './node-runs.js';
 export class ReviewEditError extends Error {
   constructor() { super('수정하려면 스냅샷이 있는 needs_review 기록과 1~2,000자의 수정 지시가 필요합니다. 기록 형식과 입력 크기를 확인하세요.'); }
 }
@@ -22,16 +23,18 @@ export async function reviseExecution(value: unknown, feedbackValue: unknown, ca
   const snapshot = prior.snapshot!;
   const envelope = z.object({ request: GeneratorRequestSchema, response: DraftResponseSchema }).parse(snapshot.generation);
   const original = envelope.response;
-  const work = [...prior.steps].reverse().find(s => s.verdict === null);
+  // The previous draft is the last result of the review's writers (KAN-29); one writer keeps the older shape.
+  const writers = original.workflow ? writerSteps(prior.steps, writerIds(original.workflow)) : null;
+  const work = writers ?? [[...prior.steps].reverse().find(s => s.verdict === null)].filter(s => s !== undefined);
   const review = prior.steps.at(-1);
-  if (!work || !review || !original.workflow) throw new ReviewEditError();
+  if (!work.length || !review || !original.workflow) throw new ReviewEditError();
   const requirement = `사용자 수정 지시: ${feedback.data}`;
   const requirements = [...original.intent.requirements, requirement];
   const port = (name: string, description: string) => ({ name, description, type: 'text' as const, required: true, fields: [] });
   const sources = [port('original_inputs','이전 실행의 원본 입력 묶음'), port('previous_draft','이전 작성 결과'), port('review_feedback','이전 검토의 미해결 사항')];
   const task = (kind: 'work' | 'final_review', instructions: string) => ({ kind, purpose: kind === 'work' ? '사용자 지시와 검토 의견에 따라 산출물 수정' : '수정본의 요구사항과 원본 근거 검토', instructions,
     completion_criteria: ['기존 요구사항과 사용자 수정 지시를 검토하고 미해결 사항을 명시한다.'],
-    rationale: { kind: 'model_proposal' as const, reference_id: null, location: null, reason: '사용자가 요청한 수정과 재검토를 위한 절차' }, prerequisites: [], required_tools: [], missing_capabilities: [], requirement_refs: requirements });
+    rationale: { kind: 'model_proposal' as const, reference_id: null, location: null, reason: '사용자가 요청한 수정과 재검토를 위한 절차' }, prerequisites: [], required_tools: [], missing_capabilities: [], requirement_refs: requirements, partial_input: false });
   const nodes: WorkflowNode[] = [
     { id: 'input', type: 'input', name: '이전 자료와 초안', input_ports: [], output_ports: sources, task: null },
     { id: 'rewrite', type: 'work_step', name: '사용자 지시에 따른 수정', input_ports: sources, output_ports: [port('draft','수정된 전체 산출물')], task: task('work', `원본 입력과 이전 초안, 검토 의견을 대조해 전체 수정본을 작성한다. 원본에 없는 사실은 만들지 않는다. ${requirement}. 기존 요구사항과 충돌하거나 자료 부족으로 해결할 수 없는 사항은 숨기지 말고 명시한다. 수정 계획만 반환하지 않는다.`) },
@@ -42,7 +45,7 @@ export async function reviseExecution(value: unknown, feedbackValue: unknown, ca
   edges.push({source_node:'rewrite',source_port:'draft',target_node:'review',target_port:'draft'}, {source_node:'review',source_port:'result',target_node:'output',target_port:'report'});
   const response = { ...original, intent: { ...original.intent, requirements }, workflow: { name: '사용자 피드백 반영 및 재검토', nodes, edges } };
   const generation = { outcome: 'draft', request: { ...envelope.request, confirmed_requirements: [...envelope.request.confirmed_requirements, requirement] }, response };
-  const inputs = { original_inputs: JSON.stringify(snapshot.inputs), previous_draft: JSON.stringify(work.outputs), review_feedback: JSON.stringify(review.issues.length ? review.issues : review.outputs) };
+  const inputs = { original_inputs: JSON.stringify(snapshot.inputs), previous_draft: JSON.stringify(work.length === 1 ? work[0]!.outputs : Object.fromEntries(work.map(s => [s.node_id, s.outputs]))), review_feedback: JSON.stringify(review.issues.length ? review.issues : review.outputs) };
   const decorate = (r: ExecutionRecord) => { r.revised_from = parsed.data.id; r.user_feedback = feedback.data; };
   const result = await executeDraft(generation, inputs, call, signal, options, { checkpoint: async r => { decorate(r); await hooks.checkpoint?.(r); } });
   decorate(result); return result;

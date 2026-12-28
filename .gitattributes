@@ -1,0 +1,2 @@
+# 테스트가 글자 그대로 비교하는 고정 파일은 Windows에서도 LF로 받는다. git이 CRLF로 바꾸면 내용이 같아도 비교가 실패한다.
+apps/desktop/tests/fixtures/*.json text eol=lf

@@ -1,0 +1,370 @@
+[
+  {
+    "name": "list",
+    "query": {
+      "action": "list_runs"
+    },
+    "reply": {
+      "items": [
+        {
+          "files": [],
+          "hasPartial": true,
+          "hasWorkflow": true,
+          "kind": "run",
+          "mode": "demo",
+          "resumed": true,
+          "runId": "00000000-0000-4000-8000-000000000012",
+          "status": "completed",
+          "taskId": "00000000-0000-4000-8000-000000000011",
+          "time": "2026-11-01T00:05:00Z",
+          "title": "합성 요청"
+        },
+        {
+          "files": [],
+          "hasPartial": true,
+          "hasWorkflow": true,
+          "kind": "run",
+          "mode": "demo",
+          "resumed": true,
+          "runId": "00000000-0000-4000-8000-000000000013",
+          "status": "completed",
+          "taskId": "00000000-0000-4000-8000-000000000011",
+          "time": "2026-11-01T00:04:00Z",
+          "title": "합성 요청"
+        },
+        {
+          "files": [],
+          "hasPartial": true,
+          "hasWorkflow": true,
+          "kind": "run",
+          "mode": "demo",
+          "resumed": true,
+          "runId": "00000000-0000-4000-8000-000000000014",
+          "status": "completed",
+          "taskId": "00000000-0000-4000-8000-000000000011",
+          "time": "2026-11-01T00:03:00Z",
+          "title": "합성 요청"
+        },
+        {
+          "files": [],
+          "hasPartial": true,
+          "hasWorkflow": true,
+          "kind": "run",
+          "mode": "demo",
+          "resumed": true,
+          "runId": "00000000-0000-4000-8000-000000000015",
+          "status": "completed",
+          "taskId": "00000000-0000-4000-8000-000000000011",
+          "time": "2026-11-01T00:02:00Z",
+          "title": "합성 요청"
+        },
+        {
+          "files": [],
+          "hasWorkflow": true,
+          "kind": "run",
+          "mode": "demo",
+          "runId": "00000000-0000-4000-8000-000000000010",
+          "status": "failed",
+          "taskId": "00000000-0000-4000-8000-000000000011",
+          "time": "2026-11-01T00:01:00Z",
+          "title": "합성 요청"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "MISSING",
+          "file": "answer.md",
+          "runId": "00000000-0000-4000-8000-000000000012",
+          "taskId": "00000000-0000-4000-8000-000000000011"
+        },
+        {
+          "code": "MISSING",
+          "file": "answer.md",
+          "runId": "00000000-0000-4000-8000-000000000013",
+          "taskId": "00000000-0000-4000-8000-000000000011"
+        },
+        {
+          "code": "MISSING",
+          "file": "answer.md",
+          "runId": "00000000-0000-4000-8000-000000000014",
+          "taskId": "00000000-0000-4000-8000-000000000011"
+        },
+        {
+          "code": "MISSING",
+          "file": "answer.md",
+          "runId": "00000000-0000-4000-8000-000000000015",
+          "taskId": "00000000-0000-4000-8000-000000000011"
+        }
+      ]
+    }
+  },
+  {
+    "name": "resumed",
+    "query": {
+      "action": "get_run",
+      "runId": "00000000-0000-4000-8000-000000000012",
+      "taskId": "00000000-0000-4000-8000-000000000011"
+    },
+    "reply": {
+      "items": [
+        {
+          "error": null,
+          "files": [],
+          "graph": null,
+          "hasPartial": true,
+          "hasWorkflow": true,
+          "kind": "run",
+          "mode": "demo",
+          "node_runs": [
+            {
+              "attempts": [],
+              "node_id": "draft",
+              "skip_reason": "excluded",
+              "status": "skipped"
+            },
+            {
+              "attempts": [],
+              "blocked_by": [
+                "draft"
+              ],
+              "node_id": "merge",
+              "status": "blocked"
+            },
+            {
+              "attempts": [
+                {
+                  "cause": "initial",
+                  "sequence": 1,
+                  "status": "failed"
+                },
+                {
+                  "cause": "reused",
+                  "sequence": 2,
+                  "status": "completed",
+                  "step_index": 0
+                }
+              ],
+              "node_id": "review",
+              "reused_from": {
+                "run_id": "00000000-0000-4000-8000-000000000010",
+                "step_index": 0
+              },
+              "status": "completed"
+            }
+          ],
+          "output": {
+            "answer": "최종"
+          },
+          "partial": {
+            "excluded": [
+              "draft"
+            ]
+          },
+          "resume": {
+            "excluded": [
+              "draft"
+            ],
+            "kind": "partial"
+          },
+          "resumed": true,
+          "resumed_from": "00000000-0000-4000-8000-000000000010",
+          "runId": "00000000-0000-4000-8000-000000000012",
+          "status": "completed",
+          "steps": [],
+          "taskId": "00000000-0000-4000-8000-000000000011",
+          "time": "2026-11-01T00:05:00Z",
+          "title": "합성 요청"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "MISSING",
+          "file": "answer.md",
+          "runId": "00000000-0000-4000-8000-000000000012",
+          "taskId": "00000000-0000-4000-8000-000000000011"
+        }
+      ]
+    }
+  },
+  {
+    "name": "sequence 0",
+    "query": {
+      "action": "get_run",
+      "runId": "00000000-0000-4000-8000-000000000013",
+      "taskId": "00000000-0000-4000-8000-000000000011"
+    },
+    "reply": {
+      "items": [
+        {
+          "error": null,
+          "files": [],
+          "graph": null,
+          "hasPartial": true,
+          "hasWorkflow": true,
+          "kind": "run",
+          "mode": "demo",
+          "output": {
+            "answer": "최종"
+          },
+          "partial": {
+            "excluded": [
+              "draft"
+            ]
+          },
+          "resume": {
+            "excluded": [
+              "draft"
+            ],
+            "kind": "partial"
+          },
+          "resumed": true,
+          "resumed_from": "00000000-0000-4000-8000-000000000010",
+          "runId": "00000000-0000-4000-8000-000000000013",
+          "status": "completed",
+          "steps": [],
+          "taskId": "00000000-0000-4000-8000-000000000011",
+          "time": "2026-11-01T00:04:00Z",
+          "title": "합성 요청"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "MISSING",
+          "file": "answer.md",
+          "runId": "00000000-0000-4000-8000-000000000013",
+          "taskId": "00000000-0000-4000-8000-000000000011"
+        }
+      ]
+    }
+  },
+  {
+    "name": "no attempts",
+    "query": {
+      "action": "get_run",
+      "runId": "00000000-0000-4000-8000-000000000014",
+      "taskId": "00000000-0000-4000-8000-000000000011"
+    },
+    "reply": {
+      "items": [
+        {
+          "error": null,
+          "files": [],
+          "graph": null,
+          "hasPartial": true,
+          "hasWorkflow": true,
+          "kind": "run",
+          "mode": "demo",
+          "output": {
+            "answer": "최종"
+          },
+          "partial": {
+            "excluded": [
+              "draft"
+            ]
+          },
+          "resume": {
+            "excluded": [
+              "draft"
+            ],
+            "kind": "partial"
+          },
+          "resumed": true,
+          "resumed_from": "00000000-0000-4000-8000-000000000010",
+          "runId": "00000000-0000-4000-8000-000000000014",
+          "status": "completed",
+          "steps": [],
+          "taskId": "00000000-0000-4000-8000-000000000011",
+          "time": "2026-11-01T00:03:00Z",
+          "title": "합성 요청"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "MISSING",
+          "file": "answer.md",
+          "runId": "00000000-0000-4000-8000-000000000014",
+          "taskId": "00000000-0000-4000-8000-000000000011"
+        }
+      ]
+    }
+  },
+  {
+    "name": "deep nesting",
+    "query": {
+      "action": "get_run",
+      "runId": "00000000-0000-4000-8000-000000000015",
+      "taskId": "00000000-0000-4000-8000-000000000011"
+    },
+    "reply": {
+      "items": [
+        {
+          "error": null,
+          "files": [],
+          "graph": null,
+          "hasPartial": true,
+          "hasWorkflow": true,
+          "kind": "run",
+          "mode": "demo",
+          "output": {
+            "answer": "최종"
+          },
+          "partial": {
+            "excluded": [
+              "draft"
+            ]
+          },
+          "resume": {
+            "excluded": [
+              "draft"
+            ],
+            "kind": "partial"
+          },
+          "resumed": true,
+          "resumed_from": "00000000-0000-4000-8000-000000000010",
+          "runId": "00000000-0000-4000-8000-000000000015",
+          "status": "completed",
+          "steps": [],
+          "taskId": "00000000-0000-4000-8000-000000000011",
+          "time": "2026-11-01T00:02:00Z",
+          "title": "합성 요청"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "MISSING",
+          "file": "answer.md",
+          "runId": "00000000-0000-4000-8000-000000000015",
+          "taskId": "00000000-0000-4000-8000-000000000011"
+        }
+      ]
+    }
+  },
+  {
+    "name": "old record",
+    "query": {
+      "action": "get_run",
+      "runId": "00000000-0000-4000-8000-000000000010",
+      "taskId": "00000000-0000-4000-8000-000000000011"
+    },
+    "reply": {
+      "items": [
+        {
+          "error": "STEP_FAILED",
+          "files": [],
+          "graph": null,
+          "hasWorkflow": true,
+          "kind": "run",
+          "mode": "demo",
+          "output": {},
+          "runId": "00000000-0000-4000-8000-000000000010",
+          "status": "failed",
+          "steps": [],
+          "taskId": "00000000-0000-4000-8000-000000000011",
+          "time": "2026-11-01T00:01:00Z",
+          "title": "합성 요청"
+        }
+      ],
+      "warnings": []
+    }
+  }
+]

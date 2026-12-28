@@ -1,11 +1,14 @@
-import { DraftResponseSchema, type DraftResponse, type GeneratorRequest, type WorkflowNode } from './schema.js';
+import { DraftResponseSchema, GeneratedDraftSchema, hitlPolicy, type DraftResponse, type GeneratorRequest, type WorkflowNode } from './schema.js';
 export interface Issue { code: string; node_id: string | null; path: string; message: string }
 export interface Validation { passed: boolean; scope: 'structural_and_explicit_policies'; errors: Issue[]; warnings: Issue[] }
-export function validateDraft(value: unknown, request: GeneratorRequest): { response: DraftResponse | null; validation: Validation } {
+export const MAX_APPROVAL_POINTS = 3;
+/** `schema` is the plan schema; generation passes GeneratedDraftSchema so a model reply carrying the approval mark is rejected. */
+export function validateDraft(value: unknown, request: GeneratorRequest, schema: typeof DraftResponseSchema | typeof GeneratedDraftSchema = DraftResponseSchema): { response: DraftResponse | null; validation: Validation } {
   const errors: Issue[] = [], warnings: Issue[] = [];
   const issue = (code: string, message: string, node_id: string | null = null, path = '') => errors.push({ code, message, node_id, path });
   const warn = (code: string, message: string, node_id: string | null = null) => warnings.push({ code, message, node_id, path: '' });
-  const result = DraftResponseSchema.safeParse(value);
+  // A generated draft is a plan without the optional mark, so it reads as DraftResponse.
+  const result = (schema as typeof DraftResponseSchema).safeParse(value);
   const done = (response: DraftResponse | null) => ({ response, validation: { passed: errors.length === 0, scope: 'structural_and_explicit_policies' as const, errors, warnings } });
   if (!result.success) {
     for (const e of result.error.issues) issue('SCHEMA_INVALID', e.message, null, e.path.join('.'));
@@ -95,10 +98,9 @@ export function validateDraft(value: unknown, request: GeneratorRequest): { resp
     if (p.required && count === 0) issue('UNCONNECTED_INPUT', `필수 입력이 연결되지 않았습니다: ${p.name}`, n.id);
     if (count > 1) issue('MULTIPLE_INPUT_SOURCES', '입력 Port에는 하나의 출처만 연결할 수 있습니다.', n.id);
   }
+  // Kahn topological order; only used to detect cycles. Parallel branches (several ready nodes) are allowed.
   const ready = nodes.filter(n => incoming.get(n.id) === 0).map(n => n.id), order: string[] = [];
-  let ambiguous = false;
   while (ready.length) {
-    if (ready.length > 1) ambiguous = true;
     const current = ready.shift()!; order.push(current);
     for (const next of graph.get(current) ?? []) {
       incoming.set(next, incoming.get(next)! - 1);
@@ -106,9 +108,18 @@ export function validateDraft(value: unknown, request: GeneratorRequest): { resp
     }
   }
   if (order.length !== nodes.length) issue('CYCLE', '순환 연결은 v0.1에서 지원하지 않습니다.');
-  if (ambiguous) issue('NON_SEQUENTIAL_GRAPH', '실행 순서가 하나로 정해지는 순차 그래프만 지원합니다. 분기·병렬·고립 Node를 확인하세요.');
-  if (order[0] !== inputs[0]?.id || order.at(-1) !== outputs[0]?.id) issue('BOUNDARY_ORDER', '그래프는 Input에서 시작하여 Output으로 끝나야 합니다.');
-  const reviews = nodes.filter(n => n.type === 'work_step' && n.task?.kind === 'final_review');
+  const reverse = new Map(nodes.map(n => [n.id, new Set<string>()]));
+  for (const [from, targets] of graph) for (const to of targets) reverse.get(to)?.add(from);
+  const reach = (start: string | undefined, links: Map<string, Set<string>>) => {
+    const seen = new Set<string>(), stack = start && links.has(start) ? [start] : [];
+    while (stack.length) { const id = stack.pop()!; if (seen.has(id)) continue; seen.add(id); stack.push(...(links.get(id) ?? [])); }
+    return seen;
+  };
+  const fromInput = reach(inputs[0]?.id, graph);
+  const workSteps = nodes.filter(n => n.type === 'work_step');
+  if (outputs[0] && !fromInput.has(outputs[0].id)) issue('BOUNDARY_ORDER', '그래프는 Input에서 시작하여 Output으로 끝나야 합니다. Input에서 Output까지 연결이 이어지는지 확인하세요.');
+  for (const n of workSteps) if (!fromInput.has(n.id)) issue('UNREACHABLE_NODE', 'Input에서 닿지 않는 작업입니다. 필요한 입력을 Input 또는 앞 작업의 출력에 연결하거나 작업을 제거하세요.', n.id);
+  const reviews = workSteps.filter(n => n.task?.kind === 'final_review');
   if (reviews.length !== 1) issue('MISSING_FINAL_REVIEW', '최종 검토 작업이 정확히 1개 필요합니다.');
   else {
     const review = reviews[0]!;
@@ -121,14 +132,35 @@ export function validateDraft(value: unknown, request: GeneratorRequest): { resp
       if (!direct) issue('REVIEW_ORIGINAL_INPUT_MISSING',
         `최종 검토에 원본 ${input.id}.${source.name}을 별도 입력 포트로 직접 연결하세요. 타입·내부 필드와 필수 여부를 유지하고, 요약으로 대체하지 마세요.`, review.id);
     }
-    const previous = byId.get(order.at(-3) ?? '');
-    if (previous?.type === 'work_step' && !edges.some(e => e.source_node === previous.id
-      && e.target_node === review.id && review.input_ports.some(p => p.name === e.target_port && p.required)))
-      issue('REVIEW_RESULT_MISSING', '최종 검토는 직전 작업 결과를 별도 필수 입력으로 받아야 합니다.', review.id);
-    if (order.at(-2) !== review.id) issue('REVIEW_NOT_LAST', '최종 검토가 마지막 작업이어야 합니다.', review.id);
+    // The review is the single last work step: every other work step feeds it, and it feeds only the Output.
+    const reviewed = reach(review.id, reverse);
+    for (const n of workSteps) if (n.id !== review.id && !reviewed.has(n.id))
+      issue('NOT_REVIEWED', '결과가 최종 검토에 닿지 않는 작업입니다. 모든 작업 갈래는 최종 검토로 이어져야 합니다. 끝 작업의 결과를 최종 검토의 필수 입력으로 연결하거나 작업을 제거하세요.', n.id);
+    const afterReview = [...(graph.get(review.id) ?? [])];
+    if (!afterReview.length || afterReview.some(id => id !== outputs[0]?.id)) issue('REVIEW_NOT_LAST', '최종 검토가 마지막 작업이어야 합니다. 검토 출력은 Output에만 연결하세요.', review.id);
+    // End work steps: no work step other than the review consumes them. The review must take each one directly.
+    for (const n of workSteps) {
+      if (n.id === review.id || ![...(graph.get(n.id) ?? [])].every(id => id === review.id)) continue;
+      if (!(graph.get(n.id)?.size)) continue; // reported as NOT_REVIEWED
+      if (!edges.some(e => e.source_node === n.id && e.target_node === review.id && review.input_ports.some(p => p.name === e.target_port && p.required)))
+        issue('REVIEW_RESULT_MISSING', `최종 검토는 끝 작업(검토 말고 다른 작업이 받지 않는 작업)의 결과를 모두 별도 필수 입력으로 받아야 합니다. 빠진 끝 작업: ${n.id}`, review.id);
+    }
     if (edges.some(e => e.target_node === outputs[0]?.id && e.source_node !== review.id)) issue('REVIEW_BYPASS', '최종 산출물은 검토 단계의 출력만 전달해야 합니다.');
     for (const req of r.intent.requirements) if (!review.task!.requirement_refs.includes(req)) issue('REVIEW_REQUIREMENT_GAP', `최종 검토 조건 누락: ${req}`, review.id);
   }
+  // Partial input only means something where several work-step branches meet. The final review follows the same rule:
+  // in a sequential plan it has one work-step predecessor and cannot take the mark.
+  const kinds = new Map(nodes.map(n => [n.id, n.type]));
+  for (const n of workSteps) if (n.task?.partial_input) {
+    const branches = new Set(edges.filter(e => e.target_node === n.id && kinds.get(e.source_node) === 'work_step').map(e => e.source_node));
+    if (branches.size < 2) issue('PARTIAL_INPUT_NOT_FAN_IN', `일부 입력 허용(partial_input)은 앞 작업 단계가 둘 이상인 단계에만 둘 수 있습니다. 이 단계의 앞 작업 단계: ${branches.size}개. partial_input을 false로 두세요.`, n.id);
+  }
+  // Approval points (KAN-63): a mark on work steps only (Input/Output tasks are null, see UNEXPECTED_TASK), at most three.
+  // A reason belongs to a step that asks; on a step that does not ask it is rejected rather than kept unused.
+  const asking = workSteps.filter(n => hitlPolicy(n.task) === 'before_run');
+  if (asking.length > MAX_APPROVAL_POINTS) issue('APPROVAL_POINT_LIMIT', `실행 전 확인(hitl_policy: before_run)은 한 계획에 ${MAX_APPROVAL_POINTS}개까지 둘 수 있습니다. 지금 ${asking.length}개입니다.`, null, 'workflow.nodes');
+  for (const [index, n] of nodes.entries()) if (n.task?.hitl_reason !== undefined && hitlPolicy(n.task) !== 'before_run')
+    issue('APPROVAL_REASON_WITHOUT_POINT', '확인 이유(hitl_reason)는 hitl_policy가 before_run인 단계에만 둘 수 있습니다.', n.id, `workflow.nodes.${index}.task.hitl_reason`);
   for (const req of r.intent.requirements) if (!nodes.some(n => n.task?.kind === 'work' && n.task.requirement_refs.includes(req))) issue('REQUIREMENT_NOT_MAPPED', `작업에 연결되지 않은 조건: ${req}`);
   warn('SEMANTIC_REVIEW_REQUIRED', '구조·명시 정책 검사만 통과한 초안입니다. 자연어 조건의 추출 완전성, 실제 절차 적절성, 출처 적용의 타당성은 사용자 검토가 필요합니다.');
   return done(r);
