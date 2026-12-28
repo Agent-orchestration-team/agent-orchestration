@@ -5,33 +5,17 @@
 use crate::sidecar::{STEP_STATUS_EVENT, SidecarError, SidecarManager, StepStatusEvent};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 use tauri::{Emitter, Manager};
-
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum RunMode {
-    Demo,
-    Live,
-}
-
-impl RunMode {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Demo => "demo",
-            Self::Live => "live",
-        }
-    }
-}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StartRunRequest {
     #[serde(default)]
     pub request_id: Option<String>,
-    pub mode: RunMode,
-    pub goal: String,
-    pub workflow: Value,
+    pub task_id: String,
+    #[serde(default)]
+    pub inputs: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -82,6 +66,43 @@ pub fn install_step_event_emitter<R: tauri::Runtime>(
     })));
 }
 
+fn validate_task_run_data(data: &Value, expected_task_id: &str) -> Result<(), SidecarError> {
+    let obj = data.as_object().ok_or_else(|| {
+        SidecarError::InvalidProtocol("task.run 응답 data가 객체가 아닙니다.".into())
+    })?;
+    if obj.contains_key("requestId") {
+        return Err(SidecarError::InvalidProtocol(
+            "task.run 응답 data에 requestId가 포함될 수 없습니다.".into(),
+        ));
+    }
+    if obj.get("taskId").and_then(Value::as_str) != Some(expected_task_id) {
+        return Err(SidecarError::InvalidProtocol(
+            "task.run 응답의 taskId가 요청과 일치하지 않습니다.".into(),
+        ));
+    }
+    for key in ["runId", "mode", "status", "markdown", "recordPath"] {
+        if !obj.get(key).is_some_and(Value::is_string) {
+            return Err(SidecarError::InvalidProtocol(format!(
+                "task.run 응답에 문자열 {key} 필드가 없습니다."
+            )));
+        }
+    }
+    if !matches!(
+        obj.get("mode").and_then(Value::as_str),
+        Some("demo" | "live")
+    ) {
+        return Err(SidecarError::InvalidProtocol(
+            "task.run 응답의 mode 값이 올바르지 않습니다.".into(),
+        ));
+    }
+    if !obj.get("issues").is_some_and(Value::is_array) {
+        return Err(SidecarError::InvalidProtocol(
+            "task.run 응답에 issues 배열이 없습니다.".into(),
+        ));
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn sidecar_run_start<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -89,16 +110,12 @@ pub async fn sidecar_run_start<R: tauri::Runtime>(
 ) -> Result<StartRunResponse, SidecarCommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let manager = app.state::<SidecarManager>();
-        let (request_id, data) = manager.start_run(
-            request.request_id,
-            request.mode.as_str(),
-            &request.goal,
-            request.workflow,
-        )?;
-        let run = data
-            .get("run")
-            .cloned()
-            .ok_or_else(|| SidecarError::InvalidProtocol("run.start 응답에 run 필드가 없습니다.".into()))?;
+        let inputs = serde_json::to_value(&request.inputs).map_err(|e| {
+            SidecarError::InvalidRequest(format!("inputs 직렬화 실패: {e}"))
+        })?;
+        let (request_id, run) =
+            manager.start_run(request.request_id, &request.task_id, inputs)?;
+        validate_task_run_data(&run, &request.task_id)?;
         Ok(StartRunResponse { request_id, run })
     })
     .await

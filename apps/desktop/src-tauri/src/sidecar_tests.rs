@@ -189,3 +189,21 @@ fn parse_inbound_preserves_step_status_fields_and_unknown_extras() {
         Err(SidecarError::InvalidProtocol(_))
     ));
 }
+
+#[test]
+fn task_run_validation_helpers_check_uuid_prefix_and_inputs() {
+    assert!(is_valid_uuid("550e8400-e29b-41d4-a716-446655440000"));
+    assert!(is_valid_uuid("550E8400-E29B-41D4-A716-446655440000"));
+    assert!(!is_valid_uuid("not-a-uuid"));
+    assert!(!is_valid_uuid("550e8400e29b41d4a716446655440000"));
+
+    assert!(is_reserved_auto_request_id("sc-auto-1"));
+    assert!(!is_reserved_auto_request_id("req-1"));
+
+    assert!(validate_task_inputs(&json!({})).is_ok());
+    assert!(validate_task_inputs(&json!({ "source": "a".repeat(20_000) })).is_ok());
+    assert!(validate_task_inputs(&json!("not-an-object")).is_err());
+    assert!(validate_task_inputs(&json!({ "source": 123 })).is_err());
+    assert!(validate_task_inputs(&json!({ "k".repeat(101): "ok" })).is_err());
+    assert!(validate_task_inputs(&json!({ "source": "a".repeat(20_001) })).is_err());
+}

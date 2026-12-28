@@ -38,6 +38,7 @@ fn mock_config(script: &str) -> SidecarConfig {
         max_requests_per_session: 1_000,
     }
 }
+
 fn invoke(
     window: &tauri::WebviewWindow<tauri::test::MockRuntime>,
     cmd: &str,
@@ -60,44 +61,78 @@ fn invoke(
 
 #[test]
 fn sidecar_commands_forward_events_cancel_and_preserve_existing_commands() {
-    let script = r#"
+    let task_id = "550e8400-e29b-41d4-a716-446655440001";
+    let run_ok_id = "00000000-0000-4000-8000-000000000010";
+    let run_cancel_id = "00000000-0000-4000-8000-000000000011";
+    let script = format!(
+        r#"
       const readline = require('readline');
-      const rl = readline.createInterface({ input: process.stdin });
+      const rl = readline.createInterface({{ input: process.stdin }});
+      const taskId = '{task_id}';
       let heldId = null;
-      process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'ready', methods: ['run.start', 'run.cancel'] }) + '\n');
-      const emit = (requestId, stepId, status) =>
-        process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'event', requestId, event: 'step.status', stepId, status }) + '\n');
+      process.stdout.write(JSON.stringify({{ protocolVersion: 1, type: 'ready', methods: ['task.run', 'run.cancel'] }}) + '\n');
+      const emit = (requestId, stepId, status, extra = {{}}) =>
+        process.stdout.write(JSON.stringify({{ protocolVersion: 1, type: 'event', requestId, event: 'step.status', stepId, status, ...extra }}) + '\n');
       const reply = (requestId, data) =>
-        process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'response', requestId, ok: true, data }) + '\n');
-      rl.on('line', (line) => {
+        process.stdout.write(JSON.stringify({{ protocolVersion: 1, type: 'response', requestId, ok: true, data }}) + '\n');
+      rl.on('line', (line) => {{
         const msg = JSON.parse(line);
-        if (msg.method === 'run.start' && msg.requestId === 'ipc-ok') {
-          emit(msg.requestId, 'plan', 'Running');
-          emit(msg.requestId, 'plan', 'Completed');
-          emit(msg.requestId, 'draft', 'Running');
-          emit(msg.requestId, 'draft', 'Completed');
-          reply(msg.requestId, { run: { runId: '00000000-0000-4000-8000-000000000010', status: 'Completed' } });
-        } else if (msg.method === 'run.start' && msg.requestId === 'ipc-cancel') {
+        if (msg.method === 'task.run' && msg.requestId === 'ipc-ok') {{
+          emit(msg.requestId, 'summarize', 'Running', {{ runId: '{run_ok_id}', sequence: 1 }});
+          emit(msg.requestId, 'summarize', 'Completed', {{ runId: '{run_ok_id}', sequence: 2, reused: true, customMeta: 'kept' }});
+          emit(msg.requestId, 'review', 'Running', {{ runId: '{run_ok_id}', sequence: 3 }});
+          emit(msg.requestId, 'review', 'Completed', {{ runId: '{run_ok_id}', sequence: 4 }});
+          const recordPath = '/tmp/desktop-tasks/' + taskId + '/runs/{run_ok_id}/execution.json';
+          const answerPath = '/tmp/desktop-tasks/' + taskId + '/runs/{run_ok_id}/answer.md';
+          reply(msg.requestId, {{
+            artifacts: [{{ name: 'answer.md', path: answerPath }}],
+            taskId: msg.params.taskId,
+            runId: '{run_ok_id}',
+            mode: 'demo',
+            status: 'completed',
+            markdown: '# ok',
+            draft: null,
+            review: null,
+            error: null,
+            issues: [],
+            recordPath,
+          }});
+        }} else if (msg.method === 'task.run' && msg.requestId === 'ipc-cancel') {{
           heldId = msg.requestId;
-          emit(heldId, 'plan', 'Running');
-        } else if (msg.method === 'run.cancel') {
-          if (heldId && msg.params.targetRequestId === heldId) {
+          emit(heldId, 'summarize', 'Running', {{ runId: '{run_cancel_id}', sequence: 1 }});
+        }} else if (msg.method === 'run.cancel') {{
+          if (heldId && msg.params.targetRequestId === heldId) {{
             const target = heldId;
             heldId = null;
-            reply(msg.requestId, { targetRequestId: target, accepted: true });
-            emit(target, 'plan', 'Cancelled');
-            reply(target, { run: { runId: '00000000-0000-4000-8000-000000000011', status: 'Cancelled' } });
-          } else {
-            process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'response', requestId: msg.requestId, ok: false, error: { code: 'NOT_RUNNING', message: 'not running' } }) + '\n');
-          }
-        }
-      });
-    "#;
+            reply(msg.requestId, {{ targetRequestId: target, accepted: true }});
+            emit(target, 'summarize', 'Cancelled', {{ runId: '{run_cancel_id}', sequence: 2 }});
+            emit(target, 'review', 'Skipped', {{ runId: '{run_cancel_id}', sequence: 3, reason: 'cancelled' }});
+            const recordPath = '/tmp/desktop-tasks/' + taskId + '/runs/{run_cancel_id}/execution.json';
+            reply(target, {{
+              artifacts: [],
+              taskId,
+              runId: '{run_cancel_id}',
+              mode: 'demo',
+              status: 'cancelled',
+              markdown: '',
+              draft: null,
+              review: null,
+              error: 'CANCELLED',
+              issues: [],
+              recordPath,
+            }});
+          }} else {{
+            process.stdout.write(JSON.stringify({{ protocolVersion: 1, type: 'response', requestId: msg.requestId, ok: false, error: {{ code: 'NOT_RUNNING', message: 'not running' }} }}) + '\n');
+          }}
+        }}
+      }});
+    "#
+    );
 
     let app = register_commands(mock_builder())
         .build(mock_context(noop_assets()))
         .unwrap();
-    let manager = SidecarManager::with_config(mock_config(script));
+    let manager = SidecarManager::with_config(mock_config(&script));
     install_step_event_emitter(&manager, app.handle().clone());
     app.manage(manager);
 
@@ -116,11 +151,11 @@ fn sidecar_commands_forward_events_cancel_and_preserve_existing_commands() {
         received_ref.lock().unwrap().push(payload);
     });
 
-    // Reject unknown fields (argument errors, not ACL rejections).
+    // Reject unknown fields including legacy `mode` (argument errors, not ACL rejections).
     let bad_start = invoke(
         &window,
         "sidecar_run_start",
-        json!({ "request": { "mode": "demo", "goal": "x", "workflow": {}, "extra": true } }),
+        json!({ "request": { "taskId": task_id, "inputs": {}, "mode": "demo" } }),
     )
     .unwrap_err()
     .to_string();
@@ -152,25 +187,43 @@ fn sidecar_commands_forward_events_cancel_and_preserve_existing_commands() {
         "INVALID_REQUEST"
     );
 
-    // Demo start forwards ordered events and returns { requestId, run }.
+    // Reserved auto requestId prefix is rejected on start.
+    assert_eq!(
+        invoke(
+            &window,
+            "sidecar_run_start",
+            json!({ "request": { "requestId": "sc-auto-1", "taskId": task_id, "inputs": {} } })
+        )
+        .unwrap_err()["code"],
+        "INVALID_REQUEST"
+    );
+
+    // task.run start forwards ordered events (with optional + unknown fields) and returns
+    // { requestId, run } where `run` keeps Contract 3.9 / validateRun fields without requestId.
     let started = invoke(
         &window,
         "sidecar_run_start",
         json!({
             "request": {
                 "requestId": "ipc-ok",
-                "mode": "demo",
-                "goal": "IPC 이벤트 확인",
-                "workflow": { "schemaVersion": 1 }
+                "taskId": task_id,
+                "inputs": { "source": "원문" }
             }
         }),
     )
     .unwrap();
     assert_eq!(started["requestId"], "ipc-ok");
-    assert_eq!(started["run"]["status"], "Completed");
+    let run = &started["run"];
+    assert_eq!(run["taskId"], task_id);
+    assert_eq!(run["runId"], run_ok_id);
+    assert_eq!(run["mode"], "demo");
+    assert_eq!(run["status"], "completed");
+    assert_eq!(run["markdown"], "# ok");
+    assert!(run.get("requestId").is_none(), "run must not contain requestId for validateRun");
 
-    // Concurrent cancel via IPC cancels the active run and emits Cancelled.
+    // Concurrent cancel via IPC cancels the active run and emits Cancelled + Skipped.
     let cancel_win = window.clone();
+    let cancel_task_id = task_id.to_owned();
     let t_start = thread::spawn(move || {
         invoke(
             &cancel_win,
@@ -178,9 +231,8 @@ fn sidecar_commands_forward_events_cancel_and_preserve_existing_commands() {
             json!({
                 "request": {
                     "requestId": "ipc-cancel",
-                    "mode": "demo",
-                    "goal": "IPC 취소 확인",
-                    "workflow": { "schemaVersion": 1 }
+                    "taskId": cancel_task_id,
+                    "inputs": {}
                 }
             }),
         )
@@ -202,18 +254,22 @@ fn sidecar_commands_forward_events_cancel_and_preserve_existing_commands() {
 
     let cancelled_run = t_start.join().unwrap().unwrap();
     assert_eq!(cancelled_run["requestId"], "ipc-cancel");
-    assert_eq!(cancelled_run["run"]["status"], "Cancelled");
+    assert_eq!(cancelled_run["run"]["status"], "cancelled");
+    assert_eq!(cancelled_run["run"]["error"], "CANCELLED");
+    assert_eq!(cancelled_run["run"]["markdown"], "");
+    assert!(cancelled_run["run"].get("requestId").is_none());
 
     let events = received.lock().unwrap();
     assert_eq!(
         *events,
         vec![
-            json!({ "requestId": "ipc-ok", "stepId": "plan", "status": "Running" }),
-            json!({ "requestId": "ipc-ok", "stepId": "plan", "status": "Completed" }),
-            json!({ "requestId": "ipc-ok", "stepId": "draft", "status": "Running" }),
-            json!({ "requestId": "ipc-ok", "stepId": "draft", "status": "Completed" }),
-            json!({ "requestId": "ipc-cancel", "stepId": "plan", "status": "Running" }),
-            json!({ "requestId": "ipc-cancel", "stepId": "plan", "status": "Cancelled" }),
+            json!({ "requestId": "ipc-ok", "stepId": "summarize", "status": "Running", "runId": run_ok_id, "sequence": 1 }),
+            json!({ "requestId": "ipc-ok", "stepId": "summarize", "status": "Completed", "runId": run_ok_id, "sequence": 2, "reused": true, "customMeta": "kept" }),
+            json!({ "requestId": "ipc-ok", "stepId": "review", "status": "Running", "runId": run_ok_id, "sequence": 3 }),
+            json!({ "requestId": "ipc-ok", "stepId": "review", "status": "Completed", "runId": run_ok_id, "sequence": 4 }),
+            json!({ "requestId": "ipc-cancel", "stepId": "summarize", "status": "Running", "runId": run_cancel_id, "sequence": 1 }),
+            json!({ "requestId": "ipc-cancel", "stepId": "summarize", "status": "Cancelled", "runId": run_cancel_id, "sequence": 2 }),
+            json!({ "requestId": "ipc-cancel", "stepId": "review", "status": "Skipped", "runId": run_cancel_id, "sequence": 3, "reason": "cancelled" }),
         ]
     );
 

@@ -51,7 +51,7 @@ pub fn run() {
     register_commands(tauri::Builder::default())
         .setup(|app| {
             use tauri::Manager;
-let manager = sidecar::SidecarManager::for_app(app.handle());
+            let manager = sidecar::SidecarManager::for_app(app.handle());
             sidecar_commands::install_step_event_emitter(&manager, app.handle().clone());
             app.manage(manager);
             // macOS keeps AppKit's traffic lights, re-centred in the web titlebar.
