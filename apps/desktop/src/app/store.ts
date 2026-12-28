@@ -154,9 +154,11 @@ export const useWorkspace = create<Workspace>((set, get) => ({
       const saved = result;
       set(state => ({ job: undefined, runResults: { ...state.runResults, [next]: saved } }));
       if (here) get().navigate({ screen: "run", taskId, runId: next });
-      else get().notify(result.message);
+      else get().notify(result.kind === "waiting_approval" ? result.message : `실행이 끝났습니다 · ${result.message}`);
     } else {
-      const message = "결정 처리 결과를 확인하지 못했습니다. 이미 결정했거나 처리 중일 수 있습니다. 잠시 뒤 실행 기록을 다시 조회하세요.";
+      const message = result?.saveFailed
+        ? `${result.message} 디스크 공간과 쓰기 권한을 확인한 뒤 실행 기록을 다시 조회하세요.`
+        : "결정 처리 결과를 확인하지 못했습니다. 이미 결정했거나 처리 중일 수 있습니다. 잠시 뒤 실행 기록을 다시 조회하세요.";
       set({ job: undefined, approvalFailure: { taskId, runId, message } });
       if (!here) get().notify(message);
     }

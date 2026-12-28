@@ -264,13 +264,19 @@ describe("approval decisions from the run inspector", () => {
     select("a");
     expect(screen.queryByRole("radio")).toBeNull();
   });
-  it("keeps the old request locked until a delayed retry returns a validated waiting record", async () => {
+  it.each(["RUNTIME_ERROR", "SAVE_ERROR"])("keeps the old request locked after %s until a delayed retry returns a validated waiting record", async error => {
     const run = waiting();
-    await open(run, "flow", () => ({ status: "failed", error: "RUNTIME_ERROR" }));
+    await open(run, "flow", () => ({ status: "failed", error, message: "private details" }));
     select("review");
     fireEvent.click(radio("승인"));
     fireEvent.click(button("승인 제출 · 1개"));
-    await screen.findByRole("alert");
+    const alert = await screen.findByRole("alert");
+    if (error === "SAVE_ERROR") {
+      expect(alert).toHaveTextContent("실행 기록을 저장할 수 없습니다. 디스크 공간과 쓰기 권한을 확인한 뒤 실행 기록을 다시 조회하세요.");
+      expect(alert).not.toHaveTextContent(/이미 결정|처리 중|private details/);
+    } else expect(alert).toHaveTextContent("결정 처리 결과를 확인하지 못했습니다");
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(location.pathname).toBe(`/runs/${run.taskId}/${run.runId}`);
     let finish!: (value: unknown) => void;
     const pending = new Promise(resolve => { finish = resolve; });
     const original = ipc.getMockImplementation()!;
@@ -287,6 +293,37 @@ describe("approval decisions from the run inspector", () => {
     expect(await screen.findByRole("radio", { name: "미선택" })).toBeChecked();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(sent()).toHaveLength(1);
+  });
+  it("does not trust a save failure carrying a mismatched task identifier", async () => {
+    await open(waiting(), "flow", () => ({ status: "failed", error: "SAVE_ERROR", taskId: "other" }));
+    select("review");
+    fireEvent.click(radio("승인"));
+    fireEvent.click(button("승인 제출 · 1개"));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("결정 처리 결과를 확인하지 못했습니다");
+    expect(alert).not.toHaveTextContent("디스크 공간");
+  });
+  it.each([
+    ["failed", "실행이 끝났습니다 · 단계 입력과 작업 지시가 전체 문맥 한도(40,000자)를 초과했습니다."],
+    ["completed", "실행이 끝났습니다 · Workflow 실행 완료"],
+    ["waiting_approval", "승인을 기다리며 멈췄습니다 · 실행 기록에서 기다리는 단계를 확인하세요."],
+  ])("announces a new %s run without navigating away from the current screen", async (status, notice) => {
+    const run = waiting();
+    const next = reply({ ...run, runId: "00000000-0000-4000-8000-000000000089" });
+    let finish!: (value: unknown) => void;
+    await open(run, "flow", () => new Promise(resolve => { finish = resolve; }));
+    select("review");
+    fireEvent.click(radio("승인"));
+    fireEvent.click(button("승인 제출 · 1개"));
+    act(() => useWorkspace.getState().navigate({ screen: "runs" }));
+    await act(async () => finish({
+      ...next, status, error: status === "failed" ? "CONTEXT_LIMIT" : null,
+      markdown: status === "completed" ? "완료" : "",
+      artifacts: status === "completed" ? [{ name: "answer.md", path: next.recordPath.replace("execution.json", "answer.md") }] : [],
+    }));
+    expect(await screen.findByText(notice)).toBeVisible();
+    expect(location.pathname).toBe("/runs");
+    expect(useWorkspace.getState().runResults[next.runId].kind).toBe(status);
   });
   it("opens a new saved cancellation when rejection prevents final review", async () => {
     const run = waiting();
