@@ -15,10 +15,10 @@ export const backend = {
       ? invoke("agent_task", { payload: { action: "plan", request, mode } })
       : browserDemo.plan(request, mode);
   },
-  run(taskId: string, inputs: Record<string, string>): Promise<unknown> {
+  run(taskId: string, inputs: Record<string, string>, requestId: string, publish: (message: unknown) => void): Promise<unknown> {
     return isDesktop()
       ? invoke("agent_task", { payload: { action: "run", taskId, inputs } })
-      : browserDemo.run(taskId, inputs);
+      : browserDemo.run(taskId, inputs, requestId, publish);
   },
   query(request: Query): Promise<unknown> {
     return isDesktop() ? invoke("workspace_query", { request }) : browserDemo.query(request);
