@@ -3,6 +3,10 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import App from "../src/app/App";
 import { useWorkspace } from "../src/app/store";
+import { Graph } from "../src/components/Graph";
+import { edgeId } from "../src/domain/graphEdit";
+import { startProgress } from "../src/domain/stepProgress";
+import type { Graph as Plan } from "../src/domain/workspace";
 import fixture from "../src/platform/browserDemo.fixture.json";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => true }));
@@ -67,6 +71,7 @@ const clickButton = (name: string) => fireEvent.click(screen.getByRole("button",
 it("keeps the same canvas while adding and deleting and protects focused canvas fields", async () => {
   history.replaceState(null, "", `/workflows/${taskId}`);
   render(<App />);
+  await act(async () => { await vi.dynamicImportSettled(); });
   fireEvent.click(await screen.findByRole("button", { name: "편집" }));
   const canvas = document.querySelector<HTMLElement>(".canvas-side .react-flow")!;
   expect(canvas).toBeInTheDocument();
@@ -86,7 +91,7 @@ it("keeps the same canvas while adding and deleting and protects focused canvas 
   expect(canvas).toBeInTheDocument();
 });
 
-it("splits the selected connection at the canvas + and keeps both original endpoints", async () => {
+function measureGraphNodes() {
   // Give React Flow node dimensions so jsdom can mount its real edges and label portal.
   const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(188);
   const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(120);
@@ -100,9 +105,41 @@ it("splits the selected connection at the canvas + and keeps both original endpo
     unobserve() {}
     disconnect() {}
   });
+  return () => {
+    width.mockRestore();
+    height.mockRestore();
+    vi.unstubAllGlobals();
+  };
+}
+
+it("animates only incoming edges of Running steps, falling back to all edges without events", async () => {
+  const restore = measureGraphNodes();
+  try {
+    const plan = fixture.graph as Plan;
+    const props = { graph: plan, positions: {}, onSelect: () => {} };
+    const { container, rerender } = render(<Graph {...props} running />);
+    const animated = () => Array.from(container.querySelectorAll(".react-flow__edge.animated"), edge => edge.getAttribute("data-id")).sort();
+    const ids = plan.edges.map(edgeId);
+    await waitFor(() => expect(animated()).toEqual([...ids].sort()));
+    const { steps } = startProgress(plan, "request");
+    const current = steps.map(step => step.id === "write" ? { ...step, status: "Running" as const } : step);
+    rerender(<Graph {...props} running steps={current} />);
+    await waitFor(() => expect(animated()).toEqual(ids.filter((_, i) => plan.edges[i].target_node === "write").sort()));
+    rerender(<Graph {...props} running steps={steps} />);
+    await waitFor(() => expect(animated()).toEqual([]));
+    rerender(<Graph {...props} />);
+    expect(animated()).toEqual([]);
+  } finally {
+    restore();
+  }
+});
+
+it("splits the selected connection at the canvas + and keeps both original endpoints", async () => {
+  const restore = measureGraphNodes();
   try {
     history.replaceState(null, "", `/workflows/${taskId}`);
     render(<App />);
+    await act(async () => { await vi.dynamicImportSettled(); });
     fireEvent.click(await screen.findByRole("button", { name: "편집" }));
     clickButton("Steps");
     fireEvent.click(screen.getByRole("button", { name: /기획안과 조건 입력 · user_request → 기획안 정리/ }));
@@ -114,9 +151,7 @@ it("splits the selected connection at the canvas + and keeps both original endpo
     expect(screen.getByRole("button", { name: /새 작업 단계 · output → 기획안 정리 · data/ })).toBeVisible();
     expect(screen.queryByRole("button", { name: /기획안과 조건 입력 · user_request → 기획안 정리/ })).toBeNull();
   } finally {
-    width.mockRestore();
-    height.mockRestore();
-    vi.unstubAllGlobals();
+    restore();
   }
 });
 
