@@ -34,63 +34,104 @@ fn env_helpers_resolve_node_and_runtime_db() {
         resolve_runtime_db(Some(abs.clone().into()), &data_root).unwrap(),
         abs
     );
+
+    let cfg = SidecarConfig::for_runtime(Ok(data_root.clone())).unwrap();
+    assert_eq!(
+        cfg.desktop_tasks_dir,
+        Some(data_root.join("desktop-tasks"))
+    );
+    assert_eq!(cfg.max_requests_per_session, DEFAULT_MAX_REQUESTS_PER_SESSION);
 }
 
 #[test]
-fn read_frame_enforces_max_bytes_and_handles_boundaries() {
-    let exact = vec![b'a'; MAX_FRAME_BYTES];
+fn frame_limits_are_separated_for_request_and_response() {
+    assert_eq!(MAX_REQUEST_BYTES, 1_000_000);
+    assert_eq!(MAX_RESPONSE_BYTES, 8_000_000);
+
+    // Outbound request: exact 1,000,000 bytes passes, 1,000,001 bytes fails.
+    let overhead = serde_json::to_vec(&json!({ "p": "" })).unwrap().len();
+    let ok_req = json!({ "p": "a".repeat(MAX_REQUEST_BYTES - overhead) });
+    assert_eq!(encode_frame(&ok_req, MAX_REQUEST_BYTES).unwrap().len(), MAX_REQUEST_BYTES + 1);
+    let too_big_req = json!({ "p": "a".repeat(MAX_REQUEST_BYTES - overhead + 1) });
+    assert_eq!(
+        encode_frame(&too_big_req, MAX_REQUEST_BYTES),
+        Err(SidecarError::FrameTooLarge)
+    );
+
+    // Inbound response: 167,714-byte demo payload passes cleanly.
+    let demo_payload = vec![b'd'; 167_714];
+    let mut input = demo_payload.clone();
+    input.push(b'\n');
+    let mut reader = BufReader::with_capacity(64, Cursor::new(input));
+    assert_eq!(
+        read_frame(&mut reader, MAX_RESPONSE_BYTES).unwrap(),
+        Some(demo_payload)
+    );
+
+    // Inbound response boundary: exact 8,000,000 bytes passes, 8,000,001 drains and errors.
+    let exact = vec![b'a'; MAX_RESPONSE_BYTES];
     let mut input = exact.clone();
     input.push(b'\n');
     input.extend_from_slice(b"next");
-
-    let mut reader = BufReader::with_capacity(17, Cursor::new(input));
+    let mut reader = BufReader::with_capacity(4096, Cursor::new(input));
     assert_eq!(
-        read_frame(&mut reader, MAX_FRAME_BYTES).unwrap(),
+        read_frame(&mut reader, MAX_RESPONSE_BYTES).unwrap(),
         Some(exact)
     );
     assert_eq!(
-        read_frame(&mut reader, MAX_FRAME_BYTES).unwrap(),
+        read_frame(&mut reader, MAX_RESPONSE_BYTES).unwrap(),
         Some(b"next".to_vec())
     );
-    assert_eq!(read_frame(&mut reader, MAX_FRAME_BYTES).unwrap(), None);
+    assert_eq!(read_frame(&mut reader, MAX_RESPONSE_BYTES).unwrap(), None);
 
-    let mut oversized = vec![b'x'; MAX_FRAME_BYTES + 1];
+    let mut oversized = vec![b'x'; MAX_RESPONSE_BYTES + 1];
     oversized.extend_from_slice(b"tail\nok\n");
-    let mut reader = BufReader::with_capacity(13, Cursor::new(oversized));
+    let mut reader = BufReader::with_capacity(4096, Cursor::new(oversized));
     assert_eq!(
-        read_frame(&mut reader, MAX_FRAME_BYTES),
+        read_frame(&mut reader, MAX_RESPONSE_BYTES),
         Err(SidecarError::FrameTooLarge)
     );
     assert_eq!(
-        read_frame(&mut reader, MAX_FRAME_BYTES).unwrap(),
+        read_frame(&mut reader, MAX_RESPONSE_BYTES).unwrap(),
         Some(b"ok".to_vec())
     );
 }
 
 #[test]
-fn parse_inbound_validates_protocol_v1() {
-    let ready =
-        parse_inbound_message(br#"{"protocolVersion":1,"type":"ready","methods":["run.start"]}"#)
-            .unwrap();
-    assert_eq!(
-        ready,
-        InboundMessage::Ready {
-            methods: vec!["run.start".into()]
-        }
-    );
-
-    let event = parse_inbound_message(
-        br#"{"protocolVersion":1,"type":"event","requestId":"r1","event":"step.status","stepId":"plan","status":"Running"}"#,
+fn parse_inbound_preserves_step_status_fields_and_unknown_extras() {
+    let ready = parse_inbound_message(
+        br#"{"protocolVersion":1,"type":"ready","methods":["task.run","task.resume","task.resumePlan"]}"#,
     )
     .unwrap();
     assert_eq!(
-        event,
-        InboundMessage::Event(StepStatusEvent {
-            request_id: "r1".into(),
-            step_id: "plan".into(),
-            status: "Running".into(),
-        })
+        ready,
+        InboundMessage::Ready {
+            methods: vec!["task.run".into(), "task.resume".into(), "task.resumePlan".into()]
+        }
     );
+
+    let event_json = br#"{"protocolVersion":1,"type":"event","requestId":"r1","event":"step.status","stepId":"plan","status":"Completed","runId":"run-123","sequence":4,"reason":"cache_hit","reused":true,"futureField":{"nested":1}}"#;
+    let event = parse_inbound_message(event_json).unwrap();
+    match event {
+        InboundMessage::Event(ev) => {
+            assert_eq!(ev.request_id, "r1");
+            assert_eq!(ev.step_id, "plan");
+            assert_eq!(ev.status, "Completed");
+            assert_eq!(ev.run_id.as_deref(), Some("run-123"));
+            assert_eq!(ev.sequence, Some(4));
+            assert_eq!(ev.reason.as_deref(), Some("cache_hit"));
+            assert_eq!(ev.reused, Some(true));
+            assert_eq!(ev.extra.get("futureField"), Some(&json!({"nested": 1})));
+
+            let serialized = serde_json::to_value(&ev).unwrap();
+            assert_eq!(serialized["runId"], "run-123");
+            assert_eq!(serialized["sequence"], 4);
+            assert_eq!(serialized["reason"], "cache_hit");
+            assert_eq!(serialized["reused"], true);
+            assert_eq!(serialized["futureField"], json!({"nested": 1}));
+        }
+        other => panic!("expected Event, got {other:?}"),
+    }
 
     let ok_resp = parse_inbound_message(
         br#"{"protocolVersion":1,"type":"response","requestId":"r1","ok":true,"data":{"runs":[]}}"#,
@@ -138,6 +179,12 @@ fn parse_inbound_validates_protocol_v1() {
     assert!(matches!(
         parse_inbound_message(
             br#"{"protocolVersion":1,"type":"event","requestId":"r1","event":"other","stepId":"s","status":"ok"}"#
+        ),
+        Err(SidecarError::InvalidProtocol(_))
+    ));
+    assert!(matches!(
+        parse_inbound_message(
+            br#"{"protocolVersion":1,"type":"event","requestId":"r1","event":"step.status","stepId":"s","status":"ok","sequence":"bad"}"#
         ),
         Err(SidecarError::InvalidProtocol(_))
     ));

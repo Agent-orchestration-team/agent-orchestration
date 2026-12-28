@@ -1,16 +1,17 @@
 use agent_orchestration_lib::sidecar::{
-    MAX_FRAME_BYTES, SidecarConfig, SidecarError, SidecarManager, StepStatusEvent,
+    DEFAULT_MAX_REQUESTS_PER_SESSION, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, SidecarConfig,
+    SidecarError, SidecarManager, StepStatusEvent,
 };
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, mpsc,
         atomic::{AtomicUsize, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 struct TempDir(PathBuf);
@@ -58,15 +59,17 @@ fn mock_node_config(script: &str) -> SidecarConfig {
         args: vec!["-e".into(), script.into()],
         cwd: None,
         runtime_db: None,
+        desktop_tasks_dir: None,
         ready_timeout: Duration::from_secs(5),
         request_timeout: Duration::from_secs(5),
+        max_requests_per_session: DEFAULT_MAX_REQUESTS_PER_SESSION,
     }
 }
 
 #[test]
 fn oversized_outbound_request_fails_without_spawning() {
     let manager = SidecarManager::with_config(mock_node_config("process.exit(1)"));
-    let huge = json!({ "goal": "a".repeat(MAX_FRAME_BYTES) });
+    let huge = json!({ "goal": "a".repeat(MAX_REQUEST_BYTES) });
     assert_eq!(
         manager.request("run.start", huge),
         Err(SidecarError::FrameTooLarge)
@@ -75,7 +78,7 @@ fn oversized_outbound_request_fails_without_spawning() {
 }
 
 #[test]
-fn reuses_single_sidecar_and_matches_out_of_order_request_ids() {
+fn reuses_single_sidecar_and_matches_out_of_order_request_ids_with_signal_sync() {
     let script = r#"
       const readline = require('readline');
       const rl = readline.createInterface({ input: process.stdin });
@@ -85,8 +88,12 @@ fn reuses_single_sidecar_and_matches_out_of_order_request_ids() {
         const msg = JSON.parse(line);
         if (msg.requestId === 'slow') {
           held = msg;
+          process.stdout.write(JSON.stringify({
+            protocolVersion: 1, type: 'event', requestId: msg.requestId,
+            event: 'step.status', stepId: 'plan', status: 'Running',
+            runId: 'run-sync', sequence: 1, reason: 'queued', reused: false, customFlag: 'ok'
+          }) + '\n');
         } else {
-          process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'event', requestId: msg.requestId, event: 'step.status', stepId: 'plan', status: 'Running' }) + '\n');
           process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'response', requestId: msg.requestId, ok: true, data: { order: 'first', id: msg.requestId } }) + '\n');
           if (held) {
             process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'response', requestId: held.requestId, ok: true, data: { order: 'second', id: held.requestId } }) + '\n');
@@ -98,14 +105,20 @@ fn reuses_single_sidecar_and_matches_out_of_order_request_ids() {
     let manager = Arc::new(SidecarManager::with_config(mock_node_config(script)));
     let events = Arc::new(Mutex::new(Vec::<StepStatusEvent>::new()));
     let events_ref = Arc::clone(&events);
+    let (held_tx, held_rx) = mpsc::channel();
     manager.set_event_sink(Some(Arc::new(move |ev| {
+        if ev.request_id == "slow" && ev.step_id == "plan" && ev.status == "Running" {
+            let _ = held_tx.send(());
+        }
         events_ref.lock().unwrap().push(ev);
     })));
 
     let slow_mgr = Arc::clone(&manager);
     let t_slow = thread::spawn(move || slow_mgr.request_with_id("slow", "run.list", json!({})));
-    // Give the slow request a moment to reach the child before sending the fast one.
-    thread::sleep(Duration::from_millis(120));
+    held_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("slow request should signal readiness via step.status event");
+
     let fast_res = manager
         .request_with_id(
             "fast",
@@ -118,15 +131,244 @@ fn reuses_single_sidecar_and_matches_out_of_order_request_ids() {
     assert_eq!(fast_res, json!({ "order": "first", "id": "fast" }));
     assert_eq!(slow_res, json!({ "order": "second", "id": "slow" }));
     assert_eq!(manager.spawn_count(), 1);
+    let mut extra = Map::new();
+    extra.insert("customFlag".into(), json!("ok"));
     assert_eq!(
         *events.lock().unwrap(),
         vec![StepStatusEvent {
-            request_id: "fast".into(),
+            request_id: "slow".into(),
             step_id: "plan".into(),
             status: "Running".into(),
+            run_id: Some("run-sync".into()),
+            sequence: Some(1),
+            reason: Some("queued".into()),
+            reused: Some(false),
+            extra,
         }]
     );
     manager.shutdown();
+}
+
+#[test]
+fn allows_methods_from_ready_and_rejects_unadvertised_methods() {
+    let script = r#"
+      const readline = require('readline');
+      process.stdout.write(JSON.stringify({
+        protocolVersion: 1,
+        type: 'ready',
+        methods: ['task.run', 'task.resume', 'task.resumePlan']
+      }) + '\n');
+      readline.createInterface({ input: process.stdin }).on('line', (line) => {
+        const msg = JSON.parse(line);
+        process.stdout.write(JSON.stringify({
+          protocolVersion: 1,
+          type: 'response',
+          requestId: msg.requestId,
+          ok: true,
+          data: { method: msg.method }
+        }) + '\n');
+      });
+    "#;
+    let manager = SidecarManager::with_config(mock_node_config(script));
+    for method in ["task.run", "task.resume", "task.resumePlan"] {
+        let res = manager.request(method, json!({})).unwrap();
+        assert_eq!(res["method"], method);
+    }
+    let err = manager.request("unknown.method", json!({})).unwrap_err();
+    assert!(
+        matches!(err, SidecarError::InvalidRequest(_)),
+        "expected InvalidRequest for unadvertised method, got {err:?}"
+    );
+    assert_eq!(manager.spawn_count(), 1);
+    manager.shutdown();
+}
+
+#[test]
+fn large_demo_response_167714_bytes_succeeds_alongside_concurrent_request() {
+    let script = r#"
+      const readline = require('readline');
+      const rl = readline.createInterface({ input: process.stdin });
+      let held = null;
+      process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'ready', methods: ['run.start', 'run.get'] }) + '\n');
+      rl.on('line', (line) => {
+        const msg = JSON.parse(line);
+        if (msg.requestId === 'waiter') {
+          held = msg;
+          process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'event', requestId: 'waiter', event: 'step.status', stepId: 'plan', status: 'Running' }) + '\n');
+        } else {
+          const base = { protocolVersion: 1, type: 'response', requestId: msg.requestId, ok: true, data: { blob: '' } };
+          const pad = 167714 - Buffer.byteLength(JSON.stringify(base));
+          base.data.blob = 'x'.repeat(pad);
+          process.stdout.write(JSON.stringify(base) + '\n');
+          if (held) {
+            process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'response', requestId: held.requestId, ok: true, data: { ok: true } }) + '\n');
+            held = null;
+          }
+        }
+      });
+    "#;
+    let manager = Arc::new(SidecarManager::with_config(mock_node_config(script)));
+    let (ready_tx, ready_rx) = mpsc::channel();
+    manager.set_event_sink(Some(Arc::new(move |ev| {
+        if ev.request_id == "waiter" {
+            let _ = ready_tx.send(());
+        }
+    })));
+
+    let waiter_mgr = Arc::clone(&manager);
+    let t_waiter = thread::spawn(move || waiter_mgr.request_with_id("waiter", "run.get", json!({})));
+    ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    let big = manager.request_with_id("big", "run.start", json!({})).unwrap();
+    assert!(big["blob"].as_str().unwrap().len() > 160_000);
+    assert_eq!(t_waiter.join().unwrap().unwrap(), json!({ "ok": true }));
+    assert_eq!(manager.spawn_count(), 1);
+    manager.shutdown();
+}
+
+#[test]
+fn duplicate_inflight_request_id_is_rejected_without_dropping_original() {
+    let script = r#"
+      const readline = require('readline');
+      const rl = readline.createInterface({ input: process.stdin });
+      let held = null;
+      process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'ready', methods: ['run.list', 'run.get'] }) + '\n');
+      rl.on('line', (line) => {
+        const msg = JSON.parse(line);
+        if (msg.requestId === 'dup-1' && !held) {
+          held = msg;
+          process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'event', requestId: 'dup-1', event: 'step.status', stepId: 'plan', status: 'Running' }) + '\n');
+        } else if (msg.requestId === 'release') {
+          process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'response', requestId: msg.requestId, ok: true, data: { released: true } }) + '\n');
+          if (held) {
+            process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'response', requestId: held.requestId, ok: true, data: { original: true } }) + '\n');
+            held = null;
+          }
+        }
+      });
+    "#;
+    let manager = Arc::new(SidecarManager::with_config(mock_node_config(script)));
+    let (held_tx, held_rx) = mpsc::channel();
+    manager.set_event_sink(Some(Arc::new(move |ev| {
+        if ev.request_id == "dup-1" {
+            let _ = held_tx.send(());
+        }
+    })));
+
+    let orig_mgr = Arc::clone(&manager);
+    let t_orig = thread::spawn(move || orig_mgr.request_with_id("dup-1", "run.list", json!({})));
+    held_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    let dup_err = manager
+        .request_with_id("dup-1", "run.get", json!({}))
+        .unwrap_err();
+    assert!(matches!(dup_err, SidecarError::InvalidRequest(_)), "got {dup_err:?}");
+
+    assert_eq!(
+        manager.request_with_id("release", "run.get", json!({})).unwrap(),
+        json!({ "released": true })
+    );
+    assert_eq!(t_orig.join().unwrap().unwrap(), json!({ "original": true }));
+    manager.shutdown();
+}
+
+#[test]
+fn recycles_session_before_max_requests_per_session() {
+    let script = r#"
+      const readline = require('readline');
+      const pid = process.pid;
+      let count = 0;
+      process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'ready', methods: ['run.list'] }) + '\n');
+      readline.createInterface({ input: process.stdin }).on('line', (line) => {
+        const msg = JSON.parse(line);
+        count += 1;
+        process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'response', requestId: msg.requestId, ok: true, data: { pid, count } }) + '\n');
+      });
+    "#;
+    let mut cfg = mock_node_config(script);
+    cfg.max_requests_per_session = 3;
+    let manager = SidecarManager::with_config(cfg);
+
+    let r1 = manager.request("run.list", json!({})).unwrap();
+    let r2 = manager.request("run.list", json!({})).unwrap();
+    let r3 = manager.request("run.list", json!({})).unwrap();
+    assert_eq!(r1["pid"], r2["pid"]);
+    assert_eq!(r2["pid"], r3["pid"]);
+    assert_eq!(r3["count"], 3);
+    assert_eq!(manager.spawn_count(), 1);
+
+    let r4 = manager.request("run.list", json!({})).unwrap();
+    assert_ne!(r4["pid"], r1["pid"]);
+    assert_eq!(r4["count"], 1);
+    assert_eq!(manager.spawn_count(), 2);
+    manager.shutdown();
+}
+
+#[test]
+fn passes_agent_desktop_tasks_dir_and_creates_directory() {
+    let dir = TempDir::new("sidecar-tasks-env");
+    let tasks_dir = dir.path().join("desktop-tasks");
+    let script = r#"
+      const readline = require('readline');
+      process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'ready', methods: ['run.list'] }) + '\n');
+      readline.createInterface({ input: process.stdin }).on('line', (line) => {
+        const msg = JSON.parse(line);
+        process.stdout.write(JSON.stringify({
+          protocolVersion: 1, type: 'response', requestId: msg.requestId, ok: true,
+          data: { tasksDir: process.env.AGENT_DESKTOP_TASKS_DIR || null }
+        }) + '\n');
+      });
+    "#;
+    let mut cfg = mock_node_config(script);
+    cfg.desktop_tasks_dir = Some(tasks_dir.clone());
+    let manager = SidecarManager::with_config(cfg);
+    let res = manager.request("run.list", json!({})).unwrap();
+    assert!(tasks_dir.exists(), "AGENT_DESKTOP_TASKS_DIR should be created before spawn");
+    assert_eq!(res["tasksDir"], tasks_dir.to_string_lossy().as_ref());
+    manager.shutdown();
+}
+
+#[test]
+fn unread_stdin_is_covered_by_deadline_and_shutdown_does_not_block() {
+    let script = r#"
+      process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'ready', methods: ['run.start'] }) + '\n');
+      setInterval(() => {}, 1000);
+    "#;
+    let mut cfg = mock_node_config(script);
+    cfg.request_timeout = Duration::from_millis(200);
+    let manager = SidecarManager::with_config(cfg);
+    let start = Instant::now();
+    let err = manager
+        .request("run.start", json!({ "goal": "a".repeat(250_000) }))
+        .unwrap_err();
+    assert_eq!(err, SidecarError::Timeout);
+    assert!(
+        start.elapsed() < Duration::from_secs(3),
+        "blocked stdin write should hit deadline promptly, took {:?}",
+        start.elapsed()
+    );
+    let shutdown_start = Instant::now();
+    manager.shutdown();
+    assert!(shutdown_start.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
+fn shutdown_aborts_pending_ready_without_waiting_full_timeout() {
+    let script = r#"setInterval(() => {}, 1000);"#;
+    let mut cfg = mock_node_config(script);
+    cfg.ready_timeout = Duration::from_secs(15);
+    let manager = Arc::new(SidecarManager::with_config(cfg));
+    let mgr_clone = Arc::clone(&manager);
+    let t = thread::spawn(move || mgr_clone.request("run.list", json!({})));
+    thread::sleep(Duration::from_millis(100));
+    let start = Instant::now();
+    manager.shutdown();
+    assert_eq!(t.join().unwrap(), Err(SidecarError::Shutdown));
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "shutdown should abort waiting ready quickly, took {:?}",
+        start.elapsed()
+    );
 }
 
 #[test]
@@ -146,6 +388,7 @@ fn oversized_and_malformed_inbound_lines_error_and_respawn() {
     let dir = TempDir::new("sidecar-bad-frame");
     let flag = dir.path().join("seen");
     let flag_js = serde_json::to_string(&flag.to_string_lossy().into_owned()).unwrap();
+    let over_response = MAX_RESPONSE_BYTES + 10;
     let script = format!(
         r#"
         const fs = require('fs');
@@ -157,7 +400,7 @@ fn oversized_and_malformed_inbound_lines_error_and_respawn() {
         readline.createInterface({{ input: process.stdin }}).on('line', (line) => {{
           const msg = JSON.parse(line);
           if (first) {{
-            process.stdout.write('a'.repeat(70000) + '\n');
+            process.stdout.write('a'.repeat({over_response}) + '\n');
           }} else {{
             process.stdout.write(JSON.stringify({{ protocolVersion: 1, type: 'response', requestId: msg.requestId, ok: true, data: {{ recovered: true }} }}) + '\n');
           }}
@@ -254,6 +497,7 @@ fn abnormal_exit_fails_pending_and_respawns_on_next_request() {
 fn real_sidecar_demo_run_start_roundtrip() {
     let dir = TempDir::new("sidecar-real-demo");
     let db_path = dir.path().join("runtime/agent-runtime.sqlite");
+    let tasks_dir = dir.path().join("desktop-tasks");
     let workflow_path = project_root().join("packages/agent-runtime/workflows/content-tools.json");
     let workflow: Value =
         serde_json::from_str(&std::fs::read_to_string(workflow_path).unwrap()).unwrap();
@@ -268,8 +512,10 @@ fn real_sidecar_demo_run_start_roundtrip() {
         ],
         cwd: Some(project_root().join("packages/agent-runtime")),
         runtime_db: Some(db_path.clone()),
+        desktop_tasks_dir: Some(tasks_dir.clone()),
         ready_timeout: Duration::from_secs(20),
         request_timeout: Duration::from_secs(30),
+        max_requests_per_session: DEFAULT_MAX_REQUESTS_PER_SESSION,
     };
 
     let events = Arc::new(Mutex::new(Vec::<StepStatusEvent>::new()));
@@ -297,6 +543,7 @@ fn real_sidecar_demo_run_start_roundtrip() {
     assert_eq!(started["run"]["status"], "Completed");
     assert_eq!(manager.spawn_count(), 1);
     assert!(db_path.exists(), "AGENT_RUNTIME_DB file should be created");
+    assert!(tasks_dir.exists(), "AGENT_DESKTOP_TASKS_DIR should be created");
 
     let fetched = manager
         .request_with_id("kan19-demo-get", "run.get", json!({ "runId": run_id }))
@@ -378,7 +625,7 @@ fn cancel_active_run_transitions_state_blocks_busy_and_allows_next_run() {
     let manager = Arc::new(SidecarManager::with_config(mock_node_config(script)));
     let events = Arc::new(Mutex::new(Vec::<StepStatusEvent>::new()));
     let events_ref = Arc::clone(&events);
-    let (started_tx, started_rx) = std::sync::mpsc::channel();
+    let (started_tx, started_rx) = mpsc::channel();
     manager.set_event_sink(Some(Arc::new(move |ev| {
         if ev.request_id == "run-1" && ev.step_id == "plan" && ev.status == "Running" {
             let _ = started_tx.send(());
@@ -449,6 +696,7 @@ fn cancel_active_run_transitions_state_blocks_busy_and_allows_next_run() {
 fn real_sidecar_demo_start_run_emits_ordered_events_and_clears_active_state() {
     let dir = TempDir::new("sidecar-real-start-run");
     let db_path = dir.path().join("runtime/agent-runtime.sqlite");
+    let tasks_dir = dir.path().join("desktop-tasks");
     let workflow_path = project_root().join("packages/agent-runtime/workflows/content-tools.json");
     let workflow: Value =
         serde_json::from_str(&std::fs::read_to_string(workflow_path).unwrap()).unwrap();
@@ -463,8 +711,10 @@ fn real_sidecar_demo_start_run_emits_ordered_events_and_clears_active_state() {
         ],
         cwd: Some(project_root().join("packages/agent-runtime")),
         runtime_db: Some(db_path),
+        desktop_tasks_dir: Some(tasks_dir),
         ready_timeout: Duration::from_secs(20),
         request_timeout: Duration::from_secs(30),
+        max_requests_per_session: DEFAULT_MAX_REQUESTS_PER_SESSION,
     };
 
     let events = Arc::new(Mutex::new(Vec::<StepStatusEvent>::new()));
