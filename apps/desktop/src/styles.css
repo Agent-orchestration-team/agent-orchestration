@@ -1849,6 +1849,46 @@ code {
   font-size: 9px;
   color: #9c8c72;
 }
+.approval-link {
+  background: transparent;
+  border: 0;
+  padding: 5px 0;
+  margin-right: 8px;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.approval-actions {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.approval-actions fieldset {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.approval-actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 10px 8px 0;
+  cursor: pointer;
+}
+.approval-actions input[type="radio"] {
+  margin: 0;
+  padding: 0;
+  accent-color: var(--text);
+}
+.approval-actions input:focus-visible,
+.intervention h3:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
 .intervention {
   padding: 14px;
   border: 1px solid #dccdaf;

@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/app/App";
 import { useWorkspace } from "../src/app/store";
@@ -22,14 +22,15 @@ const workflowOf = (run: Run) => ({
 });
 
 let list: Run[] = [];
-function open(run: Run, view: "result" | "flow" = "result") {
+function open(run: Run, view: "result" | "flow" = "result", action?: () => unknown, next?: Run) {
   cleanup();
   useWorkspace.setState({ ...initial, runResults: useWorkspace.getState().runResults }, true);
   history.replaceState(null, "", `/runs/${run.taskId}/${run.runId}`);
   ipc.mockImplementation(async (command: string, args?: unknown) => {
-    const request = (args as { request?: { action: string; name?: string } }).request;
+    if (command === "agent_task" && action) return action();
+    const request = (args as { request?: { action: string; name?: string; runId?: string } }).request;
     if (command !== "workspace_query" || !request) throw "unexpected";
-    if (request.action === "get_run") return { items: [run], warnings: [] };
+    if (request.action === "get_run") return { items: [next && request.runId === next.runId ? next : run], warnings: [] };
     if (request.action === "get_artifact")
       return { items: [{ kind: "artifact", taskId: run.taskId, runId: run.runId, title: run.title, time: run.time, status: run.status, mode: run.mode, name: request.name, markdown: "저장된 본문" }], warnings: [] };
     if (request.action === "get_workflow") return { items: [workflowOf(run), { ...run, steps: undefined }], warnings: [] };
@@ -189,6 +190,136 @@ describe("a run that waits for approval (spec 5.6.1, 5.6.2)", () => {
     await open({ ...without, approvalDecided: true });
     expect(boxes(overview())).toHaveLength(0);
     expect(within(overview()).getByText(/이미 결정했습니다/)).toBeVisible();
+  });
+});
+
+describe("approval decisions from the run inspector", () => {
+  const button = (name: string) => screen.getByRole("button", { name });
+  const radio = (name: string) => screen.getByRole("radio", { name });
+  const sent = () => ipc.mock.calls.filter(([command]) => command === "agent_task");
+  const reply = ({ taskId, runId, mode }: Run) => ({
+    taskId, runId, mode, status: "waiting_approval", markdown: "", issues: [], artifacts: [],
+    recordPath: `desktop-tasks/${taskId}/runs/${runId}/execution.json`,
+  });
+  function twoRequests() {
+    const run = parallel();
+    delete run.approvalDecided;
+    update(run, "b", { status: "waiting_approval", attempts: [], approval_request: {
+      requested_at: run.time, input_refs: {}, reason: "확인 필요",
+      reject_impact: { blocked: [], partial: [], final_review_blocked: true },
+    } });
+    return run;
+  }
+  it("focuses a request, submits only the chosen approval once and starts fresh on the new waiting run", async () => {
+    const run = twoRequests();
+    const next = structuredClone(run);
+    next.runId = "00000000-0000-4000-8000-000000000089";
+    update(next, "a", { status: "completed", approval_request: undefined });
+    let finish!: (value: unknown) => void;
+    await open(run, "result", () => new Promise(resolve => { finish = resolve; }), next);
+    fireEvent.click(button("a 승인 요청 보기"));
+    await waitFor(() => expect(screen.getByRole("heading", { name: /‘a’ 단계를 실행하기/ })).toHaveFocus());
+    expect(screen.getByRole("group", { name: "a 단계 결정" })).toBeVisible();
+    expect(button("승인 제출 · 0개")).toBeDisabled();
+    fireEvent.click(radio("승인"));
+    const send = button("승인 제출 · 1개");
+    fireEvent.click(send);
+    expect(send).toBeDisabled();
+    expect(radio("거절")).toBeDisabled();
+    fireEvent.click(send);
+    expect(sent()).toEqual([["agent_task", { payload: { action: "approve", taskId: run.taskId, runId: run.runId, approve: ["a"] } }]]);
+    await act(async () => finish(reply(next)));
+    fireEvent.click(await screen.findByRole("button", { name: "b 승인 요청 보기" }));
+    expect(location.pathname).toBe(`/runs/${run.taskId}/${next.runId}`);
+    expect(radio("미선택")).toBeChecked();
+    expect(button("승인 제출 · 0개")).toBeDisabled();
+    expect(run.approvalDecided).toBeUndefined();
+  });
+  it("preserves mixed choices across steps and confirms the rejected step's impact before one submission", async () => {
+    const run = twoRequests();
+    await open(run, "flow", () => ({ status: "failed", error: "RUNTIME_ERROR", message: "private details" }));
+    select("a");
+    fireEvent.click(radio("승인"));
+    fireEvent.click(button("b 승인 요청 보기"));
+    fireEvent.click(radio("거절"));
+    fireEvent.click(button("a 승인 요청 보기"));
+    expect(radio("승인")).toBeChecked();
+    fireEvent.click(button("거절 포함 결정 확인 · 2개"));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("a · 승인");
+    expect(dialog).toHaveTextContent("b · 거절");
+    expect(dialog).toHaveTextContent("최종 검토를 할 수 없어");
+    fireEvent.click(button("돌아가기"));
+    expect(sent()).toHaveLength(0);
+    fireEvent.click(button("거절 포함 결정 확인 · 2개"));
+    fireEvent.click(button("거절 포함 제출"));
+    expect(sent()).toEqual([["agent_task", { payload: { action: "approve", taskId: run.taskId, runId: run.runId, approve: ["a"], reject: ["b"] } }]]);
+    expect(await screen.findByRole("alert")).toHaveTextContent("결정 처리 결과를 확인하지 못했습니다");
+    expect(document.body.textContent).not.toMatch(/private details|RUNTIME_ERROR|OPERATION_FAILED/);
+    expect(location.pathname).toBe(`/runs/${run.taskId}/${run.runId}`);
+    expect(ipc.mock.calls.filter(([, args]) => (args as { request?: { action: string } }).request?.action === "get_run").length).toBeGreaterThan(1);
+    run.approvalDecided = true;
+    fireEvent.click(button("다시 조회"));
+    expect(await screen.findByText(/이미 결정했습니다/)).toBeVisible();
+    select("a");
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+  it("keeps the old request locked until a delayed retry returns a validated waiting record", async () => {
+    const run = waiting();
+    await open(run, "flow", () => ({ status: "failed", error: "RUNTIME_ERROR" }));
+    select("review");
+    fireEvent.click(radio("승인"));
+    fireEvent.click(button("승인 제출 · 1개"));
+    await screen.findByRole("alert");
+    let finish!: (value: unknown) => void;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const original = ipc.getMockImplementation()!;
+    ipc.mockImplementation((command, args, options) =>
+      (args as { request?: { action: string } })?.request?.action === "get_run"
+        ? pending : original(command, args, options));
+    fireEvent.click(button("다시 조회"));
+    fireEvent.click(button("review 승인 요청 보기"));
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByRole("button", { name: /승인 제출/ })).toBeNull();
+    expect(button("조회 중…")).toBeDisabled();
+    expect(sent()).toHaveLength(1);
+    await act(async () => finish({ items: [structuredClone(run)], warnings: [] }));
+    expect(await screen.findByRole("radio", { name: "미선택" })).toBeChecked();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(sent()).toHaveLength(1);
+  });
+  it("opens a new saved cancellation when rejection prevents final review", async () => {
+    const run = waiting();
+    const next = { ...run, runId: "00000000-0000-4000-8000-000000000088", status: "cancelled", error: "APPROVAL_REJECTED" };
+    next.node_runs = structuredClone(run.node_runs);
+    update(next, "review", { status: "skipped", skip_reason: "rejected", approval_request: undefined });
+    await open(run, "flow", () => ({ ...reply(next), status: next.status, error: next.error }), next);
+    select("review");
+    fireEvent.click(radio("거절"));
+    fireEvent.click(button("거절 포함 결정 확인 · 1개"));
+    fireEvent.click(button("거절 포함 제출"));
+    expect(await screen.findByText("APPROVAL_REJECTED")).toBeVisible();
+    expect(location.pathname).toBe(`/runs/${run.taskId}/${next.runId}`);
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+  it("omits the empty approval array and refuses a reply pointing back at the source record", async () => {
+    const run = waiting();
+    await open(run, "flow", () => reply(run));
+    select("review");
+    fireEvent.click(radio("거절"));
+    fireEvent.click(button("거절 포함 결정 확인 · 1개"));
+    fireEvent.click(button("거절 포함 제출"));
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(sent()).toEqual([["agent_task", { payload: { action: "approve", taskId: run.taskId, runId: run.runId, reject: ["review"] } }]]);
+    expect(useWorkspace.getState().runResults[run.runId]).toBeUndefined();
+  });
+  it("does not offer choices on closed records or when the plan or mode is unavailable", async () => {
+    for (const fields of [{ approvalDecided: true }, { status: "failed" }, { hasWorkflow: false }, { mode: "unknown" as const }]) {
+      await open({ ...waiting(), ...fields }, "flow");
+      select("review");
+      expect(screen.queryByRole("radio")).toBeNull();
+    }
+    expect(sent()).toHaveLength(0);
   });
 });
 

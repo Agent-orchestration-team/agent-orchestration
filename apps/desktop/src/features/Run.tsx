@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 import {
   ArrowLeft,
   List,
@@ -16,7 +16,9 @@ import { Graph } from "../components/Graph";
 import { Dialog, Download, Empty, PageHead, Status } from "../components/ui";
 import MarkdownContent from "../components/markdown/MarkdownContent";
 import { runErrorMessage } from "../domain/run";
+import { isDesktop } from "../platform/desktop";
 import {
+  actionableRequests, type Choices,
   approvalMetrics, closedRequest, decidedNotice, decisionLine, decisionRun, isPartialResult, leftOutNotices, noReason, primaryFile, rejectedToEnd,
   rejectImpactLines, rejectionEnd, requestInputs, runHeading, runStatus, unreadableRequests, waitingRequests,
 } from "../domain/approval";
@@ -28,7 +30,7 @@ import { PlanLink, StepDetail } from "./Workflow";
 const fileLabels: Record<FileName, string> = { "answer.md": "최종 답변", "draft.md": "미완료 초안", "review.md": "검토 의견" };
 
 /** The steps that wait for approval, or one line when their decision is made or the record does not say. */
-function ApprovalSummary({ run }: { run: Run }) {
+function ApprovalSummary({ run, choices, inspect }: { run: Run; choices: Choices; inspect(id: string): void }) {
   if (run.status !== "waiting_approval") return null;
   if (run.approvalDecided)
     return (
@@ -44,10 +46,16 @@ function ApprovalSummary({ run }: { run: Run }) {
           <h3>승인을 기다리는 단계 {waiting.length}개</h3>
           {waiting.map(item => (
             <div key={item.node_id}>
-              <strong>{stepName(run.graph, item.node_id)}</strong>
+              <button className="approval-link" onClick={() => inspect(item.node_id)}
+                aria-label={`${stepName(run.graph, item.node_id)} 승인 요청 보기`}>
+                <strong>{stepName(run.graph, item.node_id)}</strong>
+              </button>
+              {choices.has(item.node_id) && <span className="pill">{choices.get(item.node_id) === "approve" ? "승인 선택" : "거절 선택"}</span>}
               <p className="verbatim">{item.approval_request.reason?.trim() ? item.approval_request.reason : noReason}</p>
             </div>
           ))}
+          {!actionableRequests(run) ? <p>실행 모드, 계획 또는 대기 단계를 확인할 수 없어 결정할 수 없습니다.</p>
+            : !isDesktop() && <p>데스크톱 앱에서 결정할 수 있습니다.</p>}
         </>
       ) : (
         <p>{unreadableRequests}</p>
@@ -56,13 +64,73 @@ function ApprovalSummary({ run }: { run: Run }) {
   );
 }
 
-/** What one waiting step asks to be approved: its reason, the values it would receive and what rejecting it would do. */
-export function ApprovalRequestBox({ run, nodeId }: { run: Run; nodeId: string }) {
-  // A new box for each request: values opened in one must not start open in the next, whose ports may have the same names.
-  return <ApprovalRequest key={`${run.runId}/${nodeId}`} run={run} nodeId={nodeId} />;
+function ApprovalActions({ run, nodeId, choices, change }: {
+  run: Run; nodeId: string; choices: Choices; change(next: Choices): void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const job = useWorkspace(state => state.job);
+  const submit = useWorkspace(state => state.submitApproval);
+  const waiting = actionableRequests(run);
+  if (!waiting?.some(step => step.node_id === nodeId) || !isDesktop()) return null;
+  const selected = waiting.filter(step => choices.has(step.node_id));
+  const rejecting = selected.some(step => choices.get(step.node_id) === "reject");
+  const send = () => {
+    setConfirming(false);
+    void submit(run, choices);
+    change(new Map());
+  };
+  const mode = run.mode === "live" ? "Live · 이어 실행하면 모델 사용량이 발생할 수 있습니다." : "Demo · 고정 응답";
+  return (
+    <div className="approval-actions">
+      <fieldset disabled={!!job}>
+        <legend>{stepName(run.graph, nodeId)} 단계 결정</legend>
+        {(["none", "approve", "reject"] as const).map(value => (
+          <label key={value}>
+            <input type="radio" name="approval-choice" value={value} checked={(choices.get(nodeId) ?? "none") === value}
+              onChange={() => {
+                const next = new Map(choices);
+                if (value === "none") next.delete(nodeId);
+                else next.set(nodeId, value);
+                change(next);
+              }} />
+            {value === "none" ? "미선택" : value === "approve" ? "승인" : "거절"}
+          </label>
+        ))}
+      </fieldset>
+      <p className="subtle">{mode} 원래 기록은 보존하고 새 실행으로 이어갑니다.</p>
+      {waiting.length > 1 && <p>선택한 단계만 함께 제출합니다. 실행이 계속되면 미선택 단계는 다시 승인을 기다립니다.</p>}
+      <div role="status">
+        {selected.map(({ node_id }) => <div key={node_id}>{stepName(run.graph, node_id)} · {choices.get(node_id) === "approve" ? "승인" : "거절"}</div>)}
+      </div>
+      <button className="button primary wide" disabled={!!job || !selected.length} onClick={() => rejecting ? setConfirming(true) : send()}>
+        {rejecting ? "거절 포함 결정 확인" : "승인 제출"} · {selected.length}개
+      </button>
+      {confirming && rejecting && <Dialog title="거절을 포함해 제출할까요?" onClose={() => setConfirming(false)}>
+        <p>{run.title} · Run {run.runId.slice(0, 8)}</p>
+        <p>{mode}</p>
+        {selected.map(({ node_id, approval_request }) => (
+          <section key={node_id}>
+            <h3>{stepName(run.graph, node_id)} · {choices.get(node_id) === "reject" ? "거절" : "승인"}</h3>
+            {choices.get(node_id) === "reject" && rejectImpactLines(run, approval_request).map(line => <p key={line.text}>{line.text}</p>)}
+          </section>
+        ))}
+        <div className="actions end">
+          <button className="button secondary" onClick={() => setConfirming(false)}>돌아가기</button>
+          <button className="button primary" disabled={!!job} onClick={send}>거절 포함 제출</button>
+        </div>
+      </Dialog>}
+    </div>
+  );
 }
 
-function ApprovalRequest({ run, nodeId }: { run: Run; nodeId: string }) {
+/** What one waiting step asks to be approved: its reason, the values it would receive and what rejecting it would do. */
+type RequestProps = { run: Run; nodeId: string; focusRef?: Ref<HTMLHeadingElement> };
+export function ApprovalRequestBox({ run, nodeId, focusRef }: RequestProps) {
+  // A new box for each request: values opened in one must not start open in the next, whose ports may have the same names.
+  return <ApprovalRequest key={`${run.runId}/${nodeId}`} run={run} nodeId={nodeId} focusRef={focusRef} />;
+}
+
+function ApprovalRequest({ run, nodeId, focusRef }: RequestProps) {
   const step = nodeRun(run, nodeId);
   const request = step?.status === "waiting_approval" ? step.approval_request : undefined;
   if (!request) return null;
@@ -73,7 +141,7 @@ function ApprovalRequest({ run, nodeId }: { run: Run; nodeId: string }) {
   return (
     <section className="intervention">
       <div className="eyebrow">승인 요청</div>
-      <h3>{closed ? `‘${name}’ 단계는 실행 전 승인을 기다리고 있었습니다.` : `‘${name}’ 단계를 실행하기 전에 승인이 필요합니다.`}</h3>
+      <h3 ref={focusRef} tabIndex={-1}>{closed ? `‘${name}’ 단계는 실행 전 승인을 기다리고 있었습니다.` : `‘${name}’ 단계를 실행하기 전에 승인이 필요합니다.`}</h3>
       {purpose?.trim() && <p className="verbatim">목적: {purpose}</p>}
       <p className="verbatim">{request.reason?.trim() ? `확인 이유: ${request.reason}` : noReason}</p>
       <span className="subtle">{formatTime(request.requested_at)}에 요청</span>
@@ -218,6 +286,18 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
   const statuses = useMemo(() => (graph && run ? nodeStatuses(graph, run, steps) : {}), [graph, run, steps]);
   const notes = useMemo(() => (graph && run ? stepNotes(graph, run) : {}), [graph, run]);
   const session = s.runResults;
+  const [draft, setDraft] = useState<{ run: Run; choices: Choices }>();
+  const requestTitle = useRef<HTMLHeadingElement>(null);
+  const failure = useWorkspace(state => state.approvalFailure);
+  const failedHere = failure?.taskId === taskId && failure.runId === runId;
+  // useQuery keeps the old page visible while refreshing. Only a newly decoded page can unlock decisions.
+  const [retryPage, setRetryPage] = useState<typeof page>();
+  useEffect(() => {
+    if (!retryPage || !run || page === retryPage) return;
+    setRetryPage(undefined);
+    if (failedHere) useWorkspace.setState({ approvalFailure: undefined });
+  }, [retryPage, run, page, failedHere]);
+  const submitting = useWorkspace(state => state.job?.kind === "approve" && state.job.taskId === taskId && state.job.runId === runId);
   if (!page || !run)
     return (
       <div className="page">
@@ -246,6 +326,28 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
   const kicker = `${run.mode === "live" ? "LIVE" : run.mode === "demo" ? "DEMO" : "MODE UNKNOWN"}${decision ? ` · ${decision.label}` : ""}`;
   const decided = selectedNode && decisionLine(run, selectedNode.id);
   const time = formatTime(run.time);
+  const choices = draft?.run === run ? draft.choices : new Map<string, "approve" | "reject">();
+  const summary = (
+    <>
+      {submitting && <p role="status">결정을 제출하고 새 실행을 기다리고 있습니다…</p>}
+      {failedHere && (
+        <div className="notice error-notice" role="alert">
+          <p>{failure.message}</p>
+          <button className="button secondary" disabled={!!retryPage} onClick={() => {
+            setDraft(undefined);
+            setRetryPage(page);
+            s.select(undefined);
+            setRetry(n => n + 1);
+          }}>{retryPage ? "조회 중…" : "다시 조회"}</button>
+        </div>
+      )}
+      <ApprovalSummary run={run} choices={choices} inspect={id => {
+        s.select(id);
+        setView("flow");
+        requestAnimationFrame(() => requestTitle.current?.focus());
+      }} />
+    </>
+  );
   if (view === "result")
     return (
       <div className="page result-page">
@@ -291,7 +393,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
               <b>{steps.length}</b> Attempts
             </span>
           </div>
-          <ApprovalSummary run={run} />
+          {summary}
         </div>
         <div className="result-columns">
           <ResultDocument run={run} taskId={taskId} runId={runId} />
@@ -391,7 +493,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
           </div>
           <div className="run-footer-note">
             <CircleCheck size={14} />
-            <span>실행이 끝난 뒤 저장된 단계 결과를 표시합니다. 실시간 진행·중단·재개는 아직 지원하지 않습니다.</span>
+            <span>실행이 끝난 뒤 저장된 단계 결과를 표시합니다.</span>
           </div>
         </section>
         <aside className="inspector run-inspector">
@@ -416,7 +518,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
             </button>
           </div>
           <div className="inspector-content">
-            <ApprovalSummary run={run} />
+            {summary}
             {rejectedToEnd(run) ? (
               <section className="intervention">
                 <h3>{runErrorMessage(run.error!)}</h3>
@@ -436,7 +538,10 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
               <>
                 <Status value={statuses[selectedNode.id] ?? "pending"} />
                 {decided && <p className="subtle">{decided}</p>}
-                <ApprovalRequestBox run={run} nodeId={selectedNode.id} />
+                <ApprovalRequestBox run={run} nodeId={selectedNode.id} focusRef={requestTitle} />
+                {!failedHere && !retryPage && (
+                  <ApprovalActions run={run} nodeId={selectedNode.id} choices={choices} change={next => setDraft({ run, choices: next })} />
+                )}
                 <StepDetail graph={graph} node={selectedNode} />
                 <h3>Attempts</h3>
                 {selectedSteps.map(step => (

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { PlanMode } from "../domain/plan";
+import type { ApprovalPayload } from "../domain/approval";
 import type { Query } from "../domain/workspace";
 import type { UserInputRequest } from "../domain/userInputRequest";
 import { isDesktop } from "./desktop";
@@ -19,6 +20,10 @@ export const backend = {
     return isDesktop()
       ? invoke("agent_task", { payload: { action: "run", taskId, inputs } })
       : browserDemo.run(taskId, inputs, requestId, publish);
+  },
+  approve(decision: ApprovalPayload): Promise<unknown> {
+    if (!isDesktop()) return Promise.reject(new Error("Desktop only"));
+    return invoke("agent_task", { payload: { action: "approve", ...decision } });
   },
   query(request: Query): Promise<unknown> {
     return isDesktop() ? invoke("workspace_query", { request }) : browserDemo.query(request);
