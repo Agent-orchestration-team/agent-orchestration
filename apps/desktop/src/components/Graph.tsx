@@ -187,6 +187,7 @@ export const Graph = memo(function Graph({
     function displayStep(node: GraphNode): ActiveStep | undefined {
       if (!steps) return undefined;
       if (node.type === "work_step") return steps.find(step => step.id === node.id);
+      if (statuses[node.id]) return undefined;
       return { id: node.id, name: node.name, review: false, status: node.type === "input" ? "Completed" : "Pending" };
     }
     let work = 0;

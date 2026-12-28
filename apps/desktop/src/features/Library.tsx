@@ -1,9 +1,10 @@
+import { runStatus } from "../domain/resumeDisplay";
 import { useState } from "react";
 import { Plus, Search, ArrowUpRight, FileText, Workflow as WorkflowIcon } from "lucide-react";
 import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import { Empty, PageHead, Status, statusLabel } from "../components/ui";
-import { runStatus } from "../domain/approval";
+
 import { formatTime, queryErrorMessage, useQuery, type Query, type Warning } from "../domain/workspace";
 import { ArtifactPreview } from "./Run";
 import { samples } from "./Home";
@@ -179,7 +180,7 @@ export function RunsPage() {
           </div>
           {visible.length ? (
             <div className="table-scroll">
-              <table>
+              <table className="runs-table">
                 <thead>
                   <tr>
                     <th>Workflow</th>

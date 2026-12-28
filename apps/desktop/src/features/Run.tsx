@@ -13,15 +13,16 @@ import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import { useGraphLayout } from "../app/useGraphLayout";
 import { Graph } from "../components/Graph";
-import { Dialog, Download, Empty, PageHead, Status } from "../components/ui";
+import { runStatus, savedSteps, resumeDescription, resultDetails } from "../domain/resumeDisplay";
+import { StepBadge, Dialog, Download, Empty, PageHead, Status } from "../components/ui";
 import MarkdownContent from "../components/markdown/MarkdownContent";
 import { runErrorMessage } from "../domain/run";
 import {
-  approvalMetrics, closedRequest, decidedNotice, decisionLine, decisionRun, isPartialResult, leftOutNotices, noReason, primaryFile, rejectedToEnd,
-  rejectImpactLines, rejectionEnd, requestInputs, runHeading, runStatus, unreadableRequests, waitingRequests,
+  closedRequest, decidedNotice, decisionLine, decisionRun, noReason, primaryFile, rejectedToEnd,
+  rejectImpactLines, rejectionEnd, requestInputs, runHeading, unreadableRequests, waitingRequests,
 } from "../domain/approval";
 import { nodeRun, nodeStatuses, stepName, stepNotes } from "../domain/stepStatus";
-import { formatTime, queryErrorMessage, useQuery, type FileName, type Run } from "../domain/workspace";
+import { formatTime, queryErrorMessage, useQuery, type FileName, type Step, type Run } from "../domain/workspace";
 import { QueryWarnings } from "./Library";
 import { PlanLink, StepDetail } from "./Workflow";
 
@@ -156,7 +157,7 @@ export function ArtifactPreview({
   );
 }
 
-function ResultDocument({ run, taskId, runId }: { run: Run; taskId: string; runId: string }) {
+function ResultDocument({ run, taskId, runId, partial }: { partial: boolean; run: Run; taskId: string; runId: string }) {
   const revision = useWorkspace(s => s.revision);
   const primary = primaryFile(run);
   const end = rejectedToEnd(run) ? rejectionEnd(run) : undefined;
@@ -169,7 +170,7 @@ function ResultDocument({ run, taskId, runId }: { run: Run; taskId: string; runI
   const reviewText = text(review.page);
   return (
     <article className="document">
-      <div className="eyebrow">{primary ? `${primary} · ${fileLabels[primary]}${isPartialResult(run) ? " · 부분 결과" : ""}` : "RUN OUTPUT"}</div>
+      <div className="eyebrow">{primary ? `${primary} · ${fileLabels[primary]}${partial ? " · 부분 결과" : ""}` : "RUN OUTPUT"}</div>
       {end ? (
         // The person chose this end, so it is not shown as an error.
         <div className="notice" role="note">
@@ -216,6 +217,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
   const [artifact, setArtifact] = useState<FileName>();
   const steps = useMemo(() => run?.steps ?? [], [run]);
   const statuses = useMemo(() => (graph && run ? nodeStatuses(graph, run, steps) : {}), [graph, run, steps]);
+  const recorded = useMemo(() => graph && run ? savedSteps(graph, run) : [], [graph, run]);
   const notes = useMemo(() => (graph && run ? stepNotes(graph, run) : {}), [graph, run]);
   const session = s.runResults;
   if (!page || !run)
@@ -240,12 +242,23 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
     );
   const workSteps = graph?.nodes.filter(node => node.type === "work_step") ?? [];
   const done = workSteps.filter(node => statuses[node.id] === "completed").length;
+  const selectedStep = recorded.find(item => item.id === s.selected);
+  const status = runStatus(run);
+  const reused = new Map<Step, string>();
+  for (const node of run.node_runs ?? []) {
+    for (const attempt of node.attempts) {
+      if (attempt.cause !== "reused" || attempt.status !== "completed" || attempt.step_index === undefined) continue;
+      const step = steps[attempt.step_index];
+      if (step?.node_id === node.node_id) reused.set(step, node.reused_from?.run_id.slice(0, 8) ?? "");
+    }
+  }
   const selectedNode = graph?.nodes.find(node => node.id === s.selected);
   const selectedSteps = steps.filter(step => step.node_id === s.selected);
-  const decision = decisionRun(run);
+  const decision = decisionRun(run) ?? resumeDescription(run, id => stepName(graph, id));
   const kicker = `${run.mode === "live" ? "LIVE" : run.mode === "demo" ? "DEMO" : "MODE UNKNOWN"}${decision ? ` · ${decision.label}` : ""}`;
   const decided = selectedNode && decisionLine(run, selectedNode.id);
   const time = formatTime(run.time);
+  const { metrics, notices, partial } = resultDetails(run);
   if (view === "result")
     return (
       <div className="page result-page">
@@ -260,14 +273,15 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
         <div className="result-overview">
           <div className="row">
             <div className="step-marks">
-              <Status value={runStatus(run)} />
-              {isPartialResult(run) && <span className="pill">부분 결과</span>}
+              <Status value={status} />
+              {partial && <span className="pill">부분 결과</span>}
             </div>
             <span className="subtle">갱신 {time}</span>
           </div>
           {decision?.summary && <span className="subtle">{decision.summary}</span>}
-          <h2>{runHeading(run, session?.message)}</h2>
-          {leftOutNotices(run).map(notice => (
+          <h2>{status === "paused" ? "앱이 종료되어 실행이 끝나지 못했습니다." : runHeading(run, session?.message)}</h2>
+          {status === "paused" && <p className="notice small">끝난 단계 {done}개의 결과는 이 기록에 남아 있습니다.</p>}
+          {notices.map(notice => (
             <div className="notice small" role="note" key={notice}>
               {notice}
             </div>
@@ -279,7 +293,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
               </b>{" "}
               완료 단계
             </span>
-            {approvalMetrics(run).map(([label, count]) => (
+            {metrics.map(([label, count]) => (
               <span key={label}>
                 <b>{count}</b> {label}
               </span>
@@ -294,7 +308,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
           <ApprovalSummary run={run} />
         </div>
         <div className="result-columns">
-          <ResultDocument run={run} taskId={taskId} runId={runId} />
+          <ResultDocument partial={partial} run={run} taskId={taskId} runId={runId} />
           <aside>
             <div className="card">
               <h3>결과물</h3>
@@ -351,7 +365,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
             <div className="eyebrow">WORKFLOW RUN · {kicker} · 읽기 전용 기록</div>
             <h1>{run.title}</h1>
           </div>
-          <Status value={runStatus(run)} />
+          <Status value={status} />
         </div>
         <div className="actions">
           <button className="button primary" onClick={() => setView("result")}>
@@ -382,7 +396,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
           </div>
           <div className="graph-container">
             {graph ? (
-              <Graph graph={graph} positions={layout.positions} statuses={statuses} notes={notes} list={list} selected={s.selected} onSelect={s.select} />
+              <Graph graph={graph} positions={layout.positions} statuses={statuses} notes={notes} steps={recorded} list={list} selected={s.selected} onSelect={s.select} />
             ) : (
               <Empty title="실행 당시 그래프가 저장되지 않았습니다">
                 <p>오른쪽 Activity에서 단계 결과를 확인하세요.</p>
@@ -434,17 +448,21 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
             )}
             {selectedNode && graph ? (
               <>
-                <Status value={statuses[selectedNode.id] ?? "pending"} />
+                {selectedStep ? <StepBadge step={selectedStep} /> : <Status value={statuses[selectedNode.id] ?? "pending"} />}
+                {selectedStep?.detail && <p className="subtle">{selectedStep.detail}</p>}
+                {!!selectedStep?.missing?.length && <p className="notice small">일부 입력으로 실행했습니다. 빠진 갈래의 내용은 이 단계 결과에 들어 있지 않습니다.</p>}
                 {decided && <p className="subtle">{decided}</p>}
                 <ApprovalRequestBox run={run} nodeId={selectedNode.id} />
-                <StepDetail graph={graph} node={selectedNode} />
+                <StepDetail graph={graph} node={selectedNode} missing={selectedStep?.missing} />
                 <h3>Attempts</h3>
                 {selectedSteps.map(step => (
                   <div className="attempt-card" key={step.attempt}>
                     <div className="row">
                       <strong>Attempt #{step.attempt}</strong>
+                      {reused.has(step) && <span className="pill">재사용</span>}
                       {step.verdict && <Status value={step.verdict} />}
                     </div>
+                    {reused.get(step) && <p className="subtle">Run {reused.get(step)}의 결과</p>}
                     {step.issues.map((issue, i) => (
                       <p className="error-text" key={i}>
                         {issue}
@@ -486,11 +504,11 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
                 <div className="activity-list">
                   {steps.map(step => (
                     <button className="activity-item" key={`${step.node_id}:${step.attempt}`} onClick={() => s.select(step.node_id)}>
-                      <span className={`activity-dot ${step.verdict === "needs_revision" || step.issues.length ? "error" : "done"}`} />
+                      <span className={`activity-dot ${!reused.has(step) && (step.verdict === "needs_revision" || step.issues.length) ? "error" : "done"}`} />
                       <div>
                         <strong>{stepName(graph, step.node_id)}</strong>
                         <p>
-                          시도 {step.attempt}
+                          시도 {step.attempt}{reused.has(step) && " · 재사용"}
                           {step.verdict ? ` · 검토 ${step.verdict === "pass" ? "통과" : "수정 필요"}` : ""}
                           {step.issues.length ? ` · 확인 항목 ${step.issues.length}` : ""}
                         </p>

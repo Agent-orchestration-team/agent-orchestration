@@ -1372,12 +1372,29 @@ code {
   overflow: visible;
 }
 .step-badges {
+  align-items: baseline;
   display: inline-flex;
   flex-wrap: wrap;
   gap: 4px;
 }
-.graph-step[data-status="Skipped"] .step-head,
-.graph-step[data-status="Skipped"] .step-body > :is(strong, p),
+.graph-step[data-status="Skipped"] .step-head {
+  background: var(--panel);
+  color: #68583c;
+}
+.graph-step[data-status="Skipped"] .step-body strong,
+.graph-step .step-body p,
+.runs-table td small,
+.result-page .eyebrow,
+.workflow-title .eyebrow,
+.list-step p,
+.run-inspector :is(.subtle, .port-field small, .activity-item p),
+.result-overview :is(.subtle, .result-metrics span),
+.result-bottom .subtle,
+.result-overview .notice.small,
+.run-inspector .notice.small,
+:is(.step-badges, .step-marks, .result-overview, .attempt-card, .runs-table) .pill {
+  color: #68583c;
+}
 .graph-step[data-status="Skipped"] .react-flow__handle {
   opacity: 0.45;
 }
@@ -1456,10 +1473,9 @@ code {
   align-items: center;
   gap: 0 5px;
 }
-/* A step that did not run: its head and title are faded. The reason, badge and pill stay readable. */
-.graph-step.skipped > .step-head,
-.graph-step.skipped .step-body > strong {
-  opacity: 0.45;
+/* Mute the background while retaining contrast for titles and reasons. */
+.graph-step.skipped {
+  background: var(--shell);
 }
 .react-flow__handle {
   background: var(--surface) !important;
@@ -2997,6 +3013,18 @@ button.activity-item:hover strong {
 }
 .status.pending {
   color: #a0968a;
+}
+:is(.step-badges, .result-overview, .workflow-title, .runs-table, .run-inspector, .graph-step, .list-step) .status {
+  color: #68583c;
+}
+:is(.step-badges, .result-overview, .workflow-title, .runs-table, .run-inspector, .graph-step, .list-step) .status.completed {
+  color: #485e36;
+}
+:is(.step-badges, .result-overview, .workflow-title, .runs-table, .run-inspector, .graph-step, .list-step) .status.running {
+  color: #425c70;
+}
+:is(.step-badges, .result-overview, .workflow-title, .runs-table, .run-inspector, .graph-step, .list-step) .status:is(.failed, .cancelled) {
+  color: #824830;
 }
 
 h1[tabindex='-1']:focus {

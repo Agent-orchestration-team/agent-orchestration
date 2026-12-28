@@ -342,7 +342,7 @@ describe("the runs a rejection made (spec 5.6.4~5.6.6)", () => {
     await open(run);
     expect(within(overview()).getByText("Run 00000000에서 ‘a’ 외 1개을(를) 승인하고 ‘b’을(를) 거절해 이어 실행했습니다 · 결과를 다시 쓴 단계 1개")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "실행 흐름 보기" }));
-    expect(cardText("a")).toEqual(["목적", "완료", "승인함"]);
+    expect(cardText("a")).toEqual(["목적", "완료 · 재사용됨", "승인함"]);
     expect(cardText("review")).toEqual(["실행이 멈춰서 실행하지 않았습니다.", "건너뜀", "승인함"]);
     select("review");
     expect(within(inspector()).getByText(/에 승인했습니다 · Run 00000000에서 물음$/)).toBeVisible();
