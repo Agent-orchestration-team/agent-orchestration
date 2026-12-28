@@ -95,6 +95,34 @@ it.each([
   expect(screen.getByText(label).querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 });
 
+it("keeps the before_run pill beside the event badge on the same Canvas card and Steps row", async () => {
+  const taskId = crypto.randomUUID();
+  const plan = structuredClone(graph);
+  const node = plan.nodes.find(item => item.id === message.stepId)!;
+  node.task = { ...node.task, hitl_policy: "before_run" };
+  const progress = advanceProgress(startProgress(plan, message.requestId), message);
+  useWorkspace.setState({ job: { kind: "run", taskId, title: plan.name, startedAt: Date.now() }, progress });
+  const query = vi.spyOn(backend, "query").mockResolvedValueOnce({
+    items: [{
+      kind: "workflow", taskId, mode: "demo", title: plan.name, status: "draft", graph: plan, time: new Date().toISOString(),
+      request: "기획안 비교", goal: fixture.goal, markdown: fixture.planMarkdown,
+    }],
+    warnings: [],
+  });
+  try {
+    render(<WorkflowPage taskId={taskId} />);
+    const card = (await screen.findByText(node.name, { selector: ".graph-step strong" })).closest(".graph-step")!;
+    expect(card.querySelector(".status")).toHaveTextContent("실행 중");
+    expect(card.querySelector(".pill")).toHaveTextContent("승인 후 실행");
+    fireEvent.click(screen.getByRole("button", { name: "Steps" }));
+    const row = screen.getByText(node.name, { selector: ".list-step strong" }).closest(".list-step")!;
+    expect(row.querySelector(".status")).toHaveTextContent("실행 중");
+    expect(row.querySelector(".pill")).toHaveTextContent("승인 후 실행");
+  } finally {
+    query.mockRestore();
+  }
+});
+
 it("shows Output as pending during revision and re-review without counting it as a work step", async () => {
   vi.useFakeTimers();
   const taskId = saveTask();
