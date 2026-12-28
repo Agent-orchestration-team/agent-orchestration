@@ -32,11 +32,12 @@ fn mock_config(script: &str) -> SidecarConfig {
         args: vec!["-e".into(), script.into()],
         cwd: None,
         runtime_db: None,
+        desktop_tasks_dir: None,
         ready_timeout: Duration::from_secs(5),
         request_timeout: Duration::from_secs(5),
+        max_requests_per_session: 1_000,
     }
 }
-
 fn invoke(
     window: &tauri::WebviewWindow<tauri::test::MockRuntime>,
     cmd: &str,
