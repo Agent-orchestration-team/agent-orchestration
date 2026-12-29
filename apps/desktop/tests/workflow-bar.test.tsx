@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import App from "../src/app/App";
 import { useWorkspace } from "../src/app/store";
 import fixture from "../src/platform/browserDemo.fixture.json";
+// The app loads its screens on demand. Loaded here, so the first test does not wait for that.
+import "../src/features/Run";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => true }));
 const initial = useWorkspace.getState();
