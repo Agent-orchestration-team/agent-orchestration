@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import App from "../src/app/App";
 import { useWorkspace } from "../src/app/store";
 import { dayTime, groupByDay } from "../src/domain/recordTime";
-import { runsByTask, runTodo } from "../src/domain/runHistory";
+import { pastRuns, runTodo } from "../src/domain/runHistory";
 import type { Run } from "../src/domain/workspace";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => true }));
@@ -180,7 +180,7 @@ it("does not call an unread kind of record empty in the search", async () => {
   expect(dialog.queryByText(/없습니다/)).toBeNull();
 });
 
-// Runs: three arrangements to compare (trial/KAN-93-runs). Newest first, as the query returns them.
+// Runs. Newest first, as the query returns them.
 const history_ = [
   run(1, id(1), { title: "비교 보고서", files: ["answer.md"], time: at(2026, 11, 29, 14, 42) }),
   run(2, id(2), { title: "인터뷰 정리", status: "waiting_approval", time: at(2026, 11, 29, 11, 7) }),
@@ -191,17 +191,17 @@ const history_ = [
   run(7, id(6), { title: "결정한 업무", status: "waiting_approval", approvalDecided: true, time: at(2026, 11, 27, 9, 0) }),
   run(8, id(1), { title: "비교 보고서", files: ["answer.md"], hasPartial: true, resumed: true, time: at(2026, 11, 27, 8, 0) }),
 ];
-async function openRuns(view: string, warnings: unknown[] = []) {
-  lists.list_runs = () => page(history_, warnings);
+async function openRuns(items = history_, warnings: unknown[] = []) {
+  lists.list_runs = () => page(items, warnings);
   open("/runs");
-  fireEvent.click(await main().findByRole("button", { name: view }));
+  await main().findByRole("textbox", { name: "실행 검색" });
 }
 /** The rows inside a named part, each as its texts. */
 const rows = (part: HTMLElement) =>
   Array.from(part.querySelectorAll(".record-row"), item => Array.from(item.querySelectorAll(".status, strong, small, .run-action"), text => text.textContent!.replace(/\u00a0/g, " ")).filter(Boolean));
 
 it("puts the runs that ask for something first and says where each leads", async () => {
-  await openRuns("확인할 것 먼저");
+  await openRuns();
   expect(rows(main().getByRole("region", { name: "확인할 실행 3" }))).toEqual([
     ["승인 대기", "인터뷰 정리", "승인을 기다리고 있습니다", "승인하러 가기", "오늘 오전 11:07"],
     ["검토 필요", "할 일 정리", "결과를 사람이 한 번 확인해야 합니다 · 이어한 실행 · 부분 결과 · Demo", "결과 보기", "어제 오후 9:09"],
@@ -223,49 +223,40 @@ it("puts the runs that ask for something first and says where each leads", async
 });
 
 it("leaves out the first part when nothing asks for the person", async () => {
-  lists.list_runs = () => page([history_[0]]);
-  open("/runs");
-  fireEvent.click(await main().findByRole("button", { name: "확인할 것 먼저" }));
+  await openRuns([history_[0]]);
   expect(main().getAllByRole("region").map(part => part.getAttribute("aria-labelledby"))).toEqual(["past-runs"]);
 });
 
+it("does not say a decided run was run again, though its task goes on in a next run", async () => {
+  const decided = run(2, id(1), { status: "waiting_approval", approvalDecided: true, time: at(2026, 11, 29, 10, 0) });
+  await openRuns([run(1, id(1), { files: ["answer.md"], time: at(2026, 11, 29, 11, 0) }), decided, run(3, id(1), { status: "failed", time: at(2026, 11, 29, 9, 0) })]);
+  expect(rows(main().getByRole("region", { name: "지난 실행 3" })).map(texts => [texts[0], texts[2]])).toEqual([
+    ["완료", "3번째 실행 · 결과물 1개"],
+    ["승인 대기 · 결정함", "2번째 실행"],
+    ["실패", "1번째 실행 · 그 뒤 다시 실행함"],
+  ]);
+});
+
 it("numbers no run when some records were not read", async () => {
-  await openRuns("확인할 것 먼저", [warning]);
+  await openRuns(history_, [warning]);
   expect(main().queryByText(/번째 실행/)).toBeNull();
   expect(main().getByText(/^그 뒤 다시 실행함/)).toBeVisible();
-  fireEvent.click(main().getByRole("button", { name: "업무별" }));
-  expect(main().queryByText(/번째 실행/)).toBeNull();
 });
 
-it("puts a task's runs under one title, the task run last first", async () => {
-  await openRuns("업무별");
-  expect(main().getAllByRole("heading", { level: 2 }).map(title => title.textContent)).toEqual(
-    ["비교 보고서 실행 3번", "인터뷰 정리 실행 1번", "할 일 정리 실행 1번", "초록 비교표 실행 1번", "멈춘 업무 실행 1번", "결정한 업무 실행 1번"]);
-  expect(rows(main().getByRole("region", { name: "비교 보고서" }))).toEqual([
-    ["완료", "3번째 실행 · 결과물 1개", "오늘 오후 2:42"],
-    ["실패", "2번째 실행", "오늘 오전 10:18"],
-    ["완료", "1번째 실행 · 결과물 1개 · 이어한 실행 · 부분 결과", "12월 27일 오전 8:00"],
-  ]);
-  // A search keeps the number a run has among all runs of its task.
-  fireEvent.change(main().getByRole("textbox", { name: "실행 검색" }), { target: { value: id(103) } });
-  expect(rows(screen.getByRole("main"))).toEqual([["실패", "2번째 실행", "오늘 오전 10:18"]]);
-});
-
-it("filters the runs by day with the counts of the old boxes", async () => {
-  await openRuns("날짜순");
-  const filters = within(main().getByRole("group", { name: "실행 거르기" }));
-  expect(filters.getAllByRole("button").map(button => button.textContent)).toEqual(["전체 8", "완료 2", "확인 필요 5"]);
-  expect(rows(main().getByRole("group", { name: "어제" }))[0]).toEqual(["검토 필요", "할 일 정리", "Demo · Run 00000104 · 이어한 실행 · 부분 결과", "결과물 2", "오후 9:09"]);
-  fireEvent.click(filters.getByRole("button", { name: "완료 2" }));
-  expect(filters.getByRole("button", { pressed: true })).toHaveTextContent("완료 2");
-  expect(document.querySelectorAll(".run-row")).toHaveLength(2);
-  fireEvent.change(main().getByRole("textbox", { name: "실행 검색" }), { target: { value: "인터뷰" } });
+it("finds runs by title, number and state, and keeps the place each has in its task", async () => {
+  await openRuns();
+  const word = main().getByRole("textbox", { name: "실행 검색" });
+  fireEvent.change(word, { target: { value: id(103) } });
+  expect(rows(screen.getByRole("main"))).toEqual([["실패", "비교 보고서", "2번째 실행 · 그 뒤 다시 실행함", "오전 10:18"]]);
+  fireEvent.change(word, { target: { value: "실패" } });
+  expect(main().getAllByRole("region").map(part => part.querySelector("h2")!.textContent)).toEqual(["확인할 실행 1", "지난 실행 1"]);
+  fireEvent.change(word, { target: { value: "없는 말" } });
   expect(main().getByRole("heading", { name: "검색 결과가 없습니다" })).toBeVisible();
   fireEvent.click(main().getByRole("button", { name: "검색 지우기" }));
-  expect(document.querySelectorAll(".run-row")).toHaveLength(2);
+  expect(document.querySelectorAll(".record-row")).toHaveLength(8);
 });
 
 it("asks nothing for a run that is still recorded as running, and trusts no order without a time", () => {
-  const [task] = runsByTask([run(1, id(1), { status: "running" }), run(2, id(1), { status: "failed", time: "언제인지 모름" })] as Run[], true);
-  expect(task.runs.map(item => [item.order, item.rerun, runTodo(item)?.action])).toEqual([[undefined, false, undefined], [undefined, false, "원인 보기"]]);
+  const items = pastRuns([run(1, id(1), { status: "running" }), run(2, id(1), { status: "failed", time: "언제인지 모름" })] as Run[], true);
+  expect(items.map(item => [item.order, item.rerun, runTodo(item)?.action])).toEqual([[undefined, false, undefined], [undefined, false, "원인 보기"]]);
 });

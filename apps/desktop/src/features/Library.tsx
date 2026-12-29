@@ -7,7 +7,7 @@ import { DayGroups, ListHead, SearchField } from "../components/RecordList";
 import { Empty, Status, statusLabel } from "../components/ui";
 import { dayTime, groupByDay, shortTime } from "../domain/recordTime";
 import { runStatus } from "../domain/resumeDisplay";
-import { runTodo, runsByTask, type PastRun, type TaskRuns } from "../domain/runHistory";
+import { pastRuns, runTodo, type PastRun } from "../domain/runHistory";
 import { queryErrorMessage, useQuery, type Artifact, type Page, type Query, type Run, type Warning, type Workflow } from "../domain/workspace";
 import { SampleRows } from "./Home";
 import { ArtifactContent, ArtifactDownload, fileLabels, useArtifact } from "./Run";
@@ -157,174 +157,81 @@ export function LibraryPage() {
   );
 }
 
-const needsAttention = ["needs_review", "failed", "cancelled", "running", "waiting_approval", "paused"];
-const runFilters = [
-  { label: "전체", keep: () => true },
-  { label: "완료", keep: (run: Run) => run.status === "completed" },
-  { label: "확인 필요", keep: (run: Run) => needsAttention.includes(runStatus(run)) },
-];
 const joined = (...parts: (string | false | undefined)[]) => keepDots(parts.filter(Boolean).join(" · "));
-const orderOf = (run: PastRun) => run.order !== undefined && `${run.order}번째 실행`;
-const filesOf = (run: Run) => run.files.length > 0 && `결과물 ${run.files.length}개`;
-/** What every arrangement keeps in the second line. */
-const marksOf = (run: Run) => [run.resumed && "이어한 실행", run.hasPartial && run.files.length > 0 && "부분 결과"];
-const modeOf = (run: Run) => run.mode !== "live" && modeLabel(run.mode);
-
-type OpenRun = (run: Run) => void;
-
-/** 1안: the runs that ask something of the person, then everything else by day. */
-function RunsToCheckFirst({ runs, open }: { runs: PastRun[]; open: OpenRun }) {
-  const waiting = runs.filter(runTodo);
-  const past = runs.filter(run => !runTodo(run));
-  return (
-    <>
-      {!!waiting.length && (
-        <section className="run-part" aria-labelledby="runs-to-check">
-          <h2 id="runs-to-check">
-            확인할 실행 <span>{waiting.length}</span>
-          </h2>
-          {waiting.map(run => (
-            <button className="record-row todo-row" key={run.runId} title={`Run ${run.runId}`} onClick={() => open(run)}>
-              <span>
-                <Status value={runStatus(run)} />
-              </span>
-              <span>
-                <strong>{keepDots(run.title)}</strong>
-                <small>{joined(runTodo(run)?.text, ...marksOf(run), modeOf(run))}</small>
-              </span>
-              <span className="run-action">
-                {runTodo(run)?.action}
-                <ChevronRight size={14} aria-hidden="true" />
-              </span>
-              <small>{dayTime(run.time)}</small>
-            </button>
-          ))}
-        </section>
-      )}
-      {!!past.length && (
-        <section className="run-part" aria-labelledby="past-runs">
-          <h2 id="past-runs">
-            지난 실행 <span>{past.length}</span>
-          </h2>
-          <DayGroups
-            days={groupByDay(past)}
-            row={run => (
-              <button className="record-row run-row past" key={run.runId} title={`Run ${run.runId}`} onClick={() => open(run)}>
-                <span>
-                  <Status value={runStatus(run)} />
-                </span>
-                <span>
-                  <strong>{keepDots(run.title)}</strong>
-                  <small>{joined(orderOf(run), filesOf(run), run.rerun && "그 뒤 다시 실행함", ...marksOf(run), modeOf(run))}</small>
-                </span>
-                <small>{shortTime(run.time)}</small>
-              </button>
-            )}
-          />
-        </section>
-      )}
-    </>
+/** What both parts of the list keep in the second line. */
+const marksOf = (run: Run) => [run.resumed && "이어한 실행", run.hasPartial && run.files.length > 0 && "부분 결과", run.mode !== "live" && modeLabel(run.mode)];
+/** The second line of a past run. After a decision the task goes on in a next run: nobody ran it again. */
+const pastNote = (run: PastRun) =>
+  joined(
+    run.order !== undefined && `${run.order}번째 실행`,
+    run.files.length > 0 && `결과물 ${run.files.length}개`,
+    run.rerun && runStatus(run) !== "waiting_approval_decided" && "그 뒤 다시 실행함",
+    ...marksOf(run),
   );
-}
-
-/** 2안: one title for each task, with its runs below. The count is of all its runs, also while a search hides some. */
-function RunsByTask({ tasks, runs, open }: { tasks: TaskRuns[]; runs: PastRun[]; open: OpenRun }) {
-  return tasks.map(task => {
-    const shown = task.runs.filter(run => runs.includes(run));
-    if (!shown.length) return null;
-    return (
-      <section className="run-task" key={task.taskId} aria-label={task.title}>
-        <h2>
-          {keepDots(task.title)} <span>실행 {task.runs.length}번</span>
-        </h2>
-        {shown.map(run => (
-          <button className="record-row task-run" key={run.runId} title={`Run ${run.runId}`} onClick={() => open(run)}>
-            <span>
-              <Status value={runStatus(run)} />
-            </span>
-            <small>{joined(orderOf(run), filesOf(run), ...marksOf(run), modeOf(run))}</small>
-            <small>{dayTime(run.time)}</small>
-          </button>
-        ))}
-      </section>
-    );
-  });
-}
-
-/** 3안: the list of the UI spec 2.5. */
-function RunsByDay({ runs, open }: { runs: PastRun[]; open: OpenRun }) {
-  return (
-    <DayGroups
-      days={groupByDay(runs)}
-      row={run => (
-        <button className="record-row run-row" key={run.runId} title={`Run ${run.runId}`} onClick={() => open(run)}>
-          <span>
-            <Status value={runStatus(run)} />
-          </span>
-          <span>
-            <strong>{keepDots(run.title)}</strong>
-            <small>{joined(modeLabel(run.mode), `Run ${run.runId.slice(0, 8)}`, ...marksOf(run))}</small>
-          </span>
-          <small className="run-files">{run.files.length > 0 && `결과물 ${run.files.length}`}</small>
-          <small>{shortTime(run.time)}</small>
-        </button>
-      )}
-    />
-  );
-}
-
-// Trial only (trial/KAN-93-runs): the person compares three arrangements in the app and picks one.
-const runViews = ["확인할 것 먼저", "업무별", "날짜순"] as const;
-// Kept while the app is open, so coming back from a run shows the same arrangement.
-let lastView: (typeof runViews)[number] = runViews[0];
 
 export function RunsPage() {
   const navigate = useWorkspace(state => state.navigate);
-  const [view, setView] = useState(lastView);
-  const [filter, setFilter] = useState(runFilters[0]);
   const [search, setSearch] = useState("");
   const { page, fallback } = useList({ action: "list_runs" });
-  const tasks = runsByTask(runsOf(page), !page?.warnings.length);
-  const known = new Map(tasks.flatMap(task => task.runs.map(run => [run.runId, run])));
-  // The order of the reply, newest first.
-  const runs = runsOf(page).map(run => known.get(run.runId)!);
+  const runs = pastRuns(runsOf(page), !page?.warnings.length);
   const word = search.trim().toLowerCase();
-  const visible = runs.filter(run =>
-    (view !== "날짜순" || filter.keep(run)) && `${run.title} ${run.runId} ${statusLabel(runStatus(run))}`.toLowerCase().includes(word));
-  const open: OpenRun = run => navigate({ screen: "run", taskId: run.taskId, runId: run.runId });
+  const visible = runs.filter(run => `${run.title} ${run.runId} ${statusLabel(runStatus(run))}`.toLowerCase().includes(word));
+  const waiting = visible.filter(runTodo);
+  const past = visible.filter(run => !runTodo(run));
+  const open = (run: Run) => navigate({ screen: "run", taskId: run.taskId, runId: run.runId });
   return (
     <div className="list-page">
-      <ListHead title="Runs">
-        {!!runs.length && (
-          <>
-            <SearchField label="실행 검색" value={search} onChange={setSearch} />
-            <div className="tabs" role="group" aria-label="구성 고르기">
-              {runViews.map(item => (
-                <button key={item} aria-pressed={item === view} onClick={() => setView((lastView = item))}>
-                  {item}
-                </button>
-              ))}
-            </div>
-            {view === "날짜순" && (
-              <div className="tabs" role="group" aria-label="실행 거르기">
-                {runFilters.map(item => (
-                  <button key={item.label} aria-pressed={item === filter} onClick={() => setFilter(item)}>
-                    {item.label} <span>{runs.filter(item.keep).length}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </>
-        )}
-      </ListHead>
+      <ListHead title="Runs">{!!runs.length && <SearchField label="실행 검색" value={search} onChange={setSearch} />}</ListHead>
       {fallback || (
         <>
           <QueryWarnings warnings={page!.warnings} />
           {visible.length ? (
-            <div className="record-list" key={view}>
-              {view === "확인할 것 먼저" ? <RunsToCheckFirst runs={visible} open={open} />
-                : view === "업무별" ? <RunsByTask tasks={tasks} runs={visible} open={open} />
-                : <RunsByDay runs={visible} open={open} />}
+            <div className="record-list">
+              {!!waiting.length && (
+                <section className="run-part" aria-labelledby="runs-to-check">
+                  <h2 id="runs-to-check">
+                    확인할 실행 <span>{waiting.length}</span>
+                  </h2>
+                  {waiting.map(run => (
+                    <button className="record-row todo-row" key={run.runId} title={`Run ${run.runId}`} onClick={() => open(run)}>
+                      <span>
+                        <Status value={runStatus(run)} />
+                      </span>
+                      <span>
+                        <strong>{keepDots(run.title)}</strong>
+                        <small>{joined(runTodo(run)?.text, ...marksOf(run))}</small>
+                      </span>
+                      <span className="run-action">
+                        {runTodo(run)?.action}
+                        <ChevronRight size={14} aria-hidden="true" />
+                      </span>
+                      <small>{dayTime(run.time)}</small>
+                    </button>
+                  ))}
+                </section>
+              )}
+              {!!past.length && (
+                <section className="run-part" aria-labelledby="past-runs">
+                  <h2 id="past-runs">
+                    지난 실행 <span>{past.length}</span>
+                  </h2>
+                  <DayGroups
+                    days={groupByDay(past)}
+                    row={run => (
+                      <button className="record-row run-row" key={run.runId} title={`Run ${run.runId}`} onClick={() => open(run)}>
+                        <span>
+                          <Status value={runStatus(run)} />
+                        </span>
+                        <span>
+                          <strong>{keepDots(run.title)}</strong>
+                          <small>{pastNote(run)}</small>
+                        </span>
+                        <small>{shortTime(run.time)}</small>
+                      </button>
+                    )}
+                  />
+                </section>
+              )}
             </div>
           ) : runs.length ? (
             <NoMatch search={word} onClear={() => setSearch("")} />

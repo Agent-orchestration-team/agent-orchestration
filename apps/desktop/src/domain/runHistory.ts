@@ -7,22 +7,19 @@ export type PastRun = Run & {
   /** The same task has a newer run. */
   rerun: boolean;
 };
-export type TaskRuns = { taskId: string; title: string; runs: PastRun[] };
 
 /**
- * The runs of each task, newest first; the task run last comes first. `runs` is the reply of list_runs (newest first).
- * `complete` is false when some records were not read: then no run is given a number.
+ * Adds to each run its place among the runs of its task. `runs` is the reply of list_runs (newest first) and keeps
+ * its order. `complete` is false when some records were not read: then no run is given a number.
  */
-export function runsByTask(runs: Run[], complete: boolean): TaskRuns[] {
+export function pastRuns(runs: Run[], complete: boolean): PastRun[] {
   const tasks = new Map<string, Run[]>();
   for (const run of runs) tasks.set(run.taskId, [...(tasks.get(run.taskId) ?? []), run]);
-  return Array.from(tasks, ([taskId, items]) => {
-    const ordered = items.every(run => !Number.isNaN(Date.parse(run.time)));
-    return {
-      taskId,
-      title: items[0].title,
-      runs: items.map((run, at) => ({ ...run, order: ordered && complete ? items.length - at : undefined, rerun: ordered && at > 0 })),
-    };
+  return runs.map(run => {
+    const items = tasks.get(run.taskId)!;
+    const at = items.indexOf(run);
+    const ordered = items.every(item => !Number.isNaN(Date.parse(item.time)));
+    return { ...run, order: ordered && complete ? items.length - at : undefined, rerun: ordered && at > 0 };
   });
 }
 
@@ -31,6 +28,7 @@ const todo: Record<string, { text: string; action: string }> = {
   waiting_approval: { text: "승인을 기다리고 있습니다", action: "승인하러 가기" },
   needs_review: { text: "결과를 사람이 한 번 확인해야 합니다", action: "결과 보기" },
   failed: { text: "끝까지 실행하지 못했습니다", action: "원인 보기" },
+  // An app closed mid-run leaves "running" today. Such a run comes here once runStatus can tell it apart (KAN-52).
   paused: { text: "중간에 멈췄습니다", action: "원인 보기" },
 };
 /** Only the last run of a task asks for something. A cancelled run was stopped on purpose, a decided one is done. */

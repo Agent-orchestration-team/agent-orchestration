@@ -2271,9 +2271,6 @@ code {
   flex-basis: 100%;
   margin-left: -4px;
 }
-.list-head .tabs span {
-  font-size: var(--font-size-caption);
-}
 .list-page > .notice {
   flex: none;
   margin: 12px 28px 4px;
@@ -2344,30 +2341,27 @@ code {
   line-height: 1.5;
 }
 /* Rows with columns. The row itself is the button. */
-:is(.plan-row, .run-row, .todo-row, .task-run, .sample-row, .search-row) {
+:is(.plan-row, .run-row, .todo-row, .sample-row, .search-row) {
   display: grid;
   align-items: center;
   column-gap: 18px;
 }
-:is(.plan-row, .run-row, .todo-row, .task-run, .search-row) > small {
+:is(.plan-row, .run-row, .todo-row, .search-row) > small {
   margin: 0;
   white-space: nowrap;
 }
-:is(.plan-row, .run-row, .todo-row, .task-run) > small:last-child {
+:is(.plan-row, .run-row, .todo-row) > small:last-child {
   text-align: right;
 }
 .plan-row {
   grid-template-columns: minmax(0, 1fr) auto minmax(124px, auto);
 }
 .run-row {
-  grid-template-columns: 104px minmax(0, 1fr) 72px 84px;
+  grid-template-columns: 104px minmax(0, 1fr) 84px;
 }
 /* The longest states take two lines in this column. */
-:is(.run-row, .todo-row, .task-run) .status {
+:is(.run-row, .todo-row) .status {
   white-space: normal;
-}
-.run-row.past {
-  grid-template-columns: 104px minmax(0, 1fr) 84px;
 }
 .todo-row {
   grid-template-columns: 104px minmax(0, 1fr) auto minmax(124px, auto);
@@ -2379,13 +2373,13 @@ code {
   gap: 2px;
   font-weight: 600;
 }
-/* A part of the runs (to check, past), or one task with its runs. */
-:is(.run-part, .run-task) > h2 {
+/* The two parts of the runs: to check, past. */
+.run-part > h2 {
   margin: 0;
   padding: 16px 12px 4px;
   font-size: var(--font-size-item);
 }
-:is(.run-part, .run-task) > h2 > span {
+.run-part > h2 > span {
   margin-left: 4px;
   font-size: var(--font-size-caption);
   font-weight: 400;
@@ -2397,15 +2391,6 @@ code {
 }
 .run-part > h2 + div > .record-day {
   padding-top: 6px;
-}
-.run-task {
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
-}
-.task-run {
-  grid-template-columns: 104px minmax(0, 1fr) minmax(124px, auto);
-  min-height: 36px;
-  border-bottom: 0;
 }
 .sample-row {
   grid-template-columns: 20px 110px minmax(0, 1fr) 16px;
@@ -2442,12 +2427,6 @@ code {
   }
   .list-page > .notice {
     margin-inline: 24px;
-  }
-  .run-row {
-    grid-template-columns: 104px minmax(0, 1fr) 84px;
-  }
-  .run-files {
-    display: none;
   }
 }
 .search-field {
