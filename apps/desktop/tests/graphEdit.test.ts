@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadDraft, saveDraft } from "../src/app/graphDraftStorage";
 import { act, renderHook } from "@testing-library/react";
 import { useGraphEditor } from "../src/app/useGraphEditor";
+import { useGraphLayout } from "../src/app/useGraphLayout";
 import { defaultPositions } from "../src/components/Graph";
 import fixture from "../src/platform/browserDemo.fixture.json";
 import { connectionProblem, withoutStep } from "../src/domain/graphEdit";
@@ -70,6 +71,92 @@ it("keeps the folded review card clear of two disconnected additions after draft
       expect(Math.abs(point.x - other.x) >= 188 || Math.abs(point.y - other.y) >= 155).toBe(true);
     }
   }
+});
+
+// Card sizes measured in the browser (docs/validation/graph-overlap.md): 188 wide, 168 tall with three
+// lines of purpose and a badge, 187 with a two-line name and an approval pill as well.
+const longName = "세 가지 평가 기준별 점수와 근거를 한 표로 합친 비교 결과 작성";
+const tall = (node: Graph["nodes"][number]) => (node.name === longName ? 187 : 168);
+function overlaps({ nodes }: Graph, positions: ReturnType<typeof defaultPositions>) {
+  return nodes.flatMap((a, i) => nodes.slice(i + 1).filter(b => {
+    const [p, q] = [positions[a.id], positions[b.id]];
+    return Math.abs(p.x - q.x) < 188 && p.y < q.y + tall(b) && q.y < p.y + tall(a);
+  }).map(b => `${a.id}-${b.id}`));
+}
+/** A plan of stages: every step of a stage takes the results of the whole stage before it. */
+function staged(sizes: number[], name?: string): Graph {
+  const stages = sizes.map((size, stage) => Array.from({ length: size }, (_, i) => `s${stage}_${i}`));
+  return {
+    name: "staged",
+    nodes: stages.flat().map(id => ({
+      id, name: name ?? id, type: "work_step",
+      ...(name && { task: { kind: "work", hitl_policy: "before_run" } }),
+    })),
+    edges: stages.slice(1).flatMap((targets, i) => targets.flatMap(target => stages[i].map(source => edge(source, target)))),
+  };
+}
+
+it.each([
+  ["two parallel steps", [1, 1, 2, 1, 1]],
+  ["three parallel steps", [1, 1, 3, 1, 1]],
+  ["four parallel steps", [1, 4, 1, 1, 1]],
+  ["six parallel steps", [1, 1, 6, 1, 1]],
+  ["a long plan in several bands", [1, 4, 1, 2, 1, 3, 1, 5, 1, 1, 1, 1]],
+])("keeps the cards of %s apart", (_, sizes) => {
+  for (const plan of [staged(sizes), staged(sizes, longName)]) expect(overlaps(plan, defaultPositions(plan))).toEqual([]);
+});
+
+it("keeps a saved arrangement until it is reset", () => {
+  const plan = staged([1, 1, 3, 1, 1]);
+  const layoutKey = `agent-workspace:layout:${taskId}`;
+  const saved = Object.fromEntries(plan.nodes.map((node, i) => [node.id, { x: i * 10, y: i * 20 }]));
+  localStorage.setItem(layoutKey, JSON.stringify(saved));
+  const { result } = renderHook(() => useGraphLayout(taskId, plan));
+  expect(result.current.positions).toEqual(saved);
+  act(() => result.current.reset());
+  expect(overlaps(plan, result.current.positions)).toEqual([]);
+  expect(localStorage.getItem(layoutKey)).toBeNull();
+});
+
+it("adds and resets steps clear of tall cards, leaving the connected cards in place", () => {
+  const plan = staged([1, 3, 1, 1], longName);
+  const before = defaultPositions(plan);
+  const { result } = renderHook(() => useGraphEditor(taskId, { ...workflow, graph: plan }, before));
+  act(() => result.current.open());
+  for (let i = 0; i < 4; i++) act(() => result.current.add("work_step"));
+  expect(overlaps(result.current.draft!.graph, result.current.draft!.positions)).toEqual([]);
+  act(() => result.current.reset());
+  expect(result.current.draft!.positions).toMatchObject(before);
+  expect(overlaps(result.current.draft!.graph, result.current.draft!.positions)).toEqual([]);
+});
+
+it.each([1, 2, 5])("resets the demo plan with %i added steps without overlaps", count => {
+  const demo = fixture.graph as Graph;
+  const original = defaultPositions(demo);
+  const { result } = renderHook(() => useGraphEditor(taskId, { ...workflow, graph: demo }, original));
+  act(() => result.current.open());
+  for (let i = 0; i < count; i++) act(() => result.current.add("work_step"));
+  expect(overlaps(result.current.draft!.graph, result.current.draft!.positions)).toEqual([]);
+  act(() => result.current.reset());
+  expect(result.current.draft!.positions).toMatchObject(original);
+  expect(overlaps(result.current.draft!.graph, result.current.draft!.positions)).toEqual([]);
+  // The last added step is still selected; a long name makes its card taller.
+  act(() => result.current.updateStep("name", longName, Symbol()));
+  expect(result.current.draft!.graph.nodes.slice(-1)[0].name).toBe(longName);
+  act(() => result.current.add("work_step"));
+  act(() => result.current.reset());
+  expect(result.current.draft!.positions).toMatchObject(original);
+  expect(overlaps(result.current.draft!.graph, result.current.draft!.positions)).toEqual([]);
+});
+
+it("adds a step clear of a card that sits below the free place", () => {
+  const demo = fixture.graph as Graph;
+  const positions = { ...defaultPositions(demo), review: { x: 30, y: 355 } };
+  const { result } = renderHook(() => useGraphEditor(taskId, { ...workflow, graph: demo }, positions));
+  act(() => result.current.open());
+  act(() => result.current.add("work_step"));
+  expect(result.current.draft!.positions).toMatchObject(positions);
+  expect(overlaps(result.current.draft!.graph, result.current.draft!.positions)).toEqual([]);
 });
 
 it("rejects self, duplicate, indirect cycle and outgoing Output with a reason", () => {
