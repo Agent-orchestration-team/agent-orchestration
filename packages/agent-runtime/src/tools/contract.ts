@@ -4,6 +4,10 @@ import { z } from 'zod';
 const Name = z.string().min(1);
 const Risk = z.enum(['LOW', 'MEDIUM', 'HIGH']);
 
+/** 모델에 그대로 보내는 인수 형식(JSON Schema의 object). 필수 인수는 모두 `properties`에 있어야 합니다. */
+const ParametersSchema = z.looseObject({
+  type: z.literal('object'), properties: z.record(z.string(), z.record(z.string(), z.unknown())), required: z.array(z.string()),
+}).refine(p => p.required.every(name => Object.hasOwn(p.properties, name)), 'required에 properties에 없는 이름이 있습니다.');
 const ActionSchema = z.object({
   action: Name,
   /** 계획 요청 `tools[].capabilities`와 같은 값(`src/generator/schema.ts`). */
@@ -11,7 +15,7 @@ const ActionSchema = z.object({
   base_risk: Risk,
   /** 모델에 보여 줄 설명과 인수 형식. 모델에 보여 줄 수 있는 동작에만 적습니다. */
   description: Name.optional(),
-  parameters: z.looseObject({ type: z.literal('object') }).optional(),
+  parameters: ParametersSchema.optional(),
 }).strict();
 const ToolSchema = z.object({
   /** 계획의 `required_tools`에 들어가는 ID라 형식이 같습니다. */
@@ -49,7 +53,7 @@ const ToolErrorCode = z.enum(['POLICY_DENIED', 'APPROVAL_REQUIRED', 'DENIED_BY_U
   'STATE_CHANGED', 'INVALID_TOOL_INPUT', 'TOOL_FAILED', 'NOT_EXECUTED']);
 const Common = {
   artifacts: z.array(z.object({ path: Name, bytes: z.number().int().nonnegative(), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).strict()),
-  /** decision·reason_code의 null은 정책 판정을 거치지 않았다는 뜻입니다(계산 도구, 판정 전 오류). risk의 null은 등록되지 않은 동작입니다. */
+  /** null의 뜻(설계 3.3). decision: 정책 판정을 거치지 않음, reason_code: 이유 코드가 없음(계산 도구, 인수 오류), risk: 등록되지 않은 동작. */
   metadata: z.object({
     decision: z.enum(['ALLOW', 'ASK', 'DENY']).nullable(), risk: Risk.nullable(), reason_code: Name.nullable(), duration_ms: z.number().nonnegative(),
   }).strict(),

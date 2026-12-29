@@ -29,7 +29,7 @@ export const toolDefinitions = [...entries.values()].filter(e => e.effect === 'n
 export interface ToolCall { id: string; name: string; args: unknown }
 /** 모델에 돌려주는 결과. `data`의 모양은 동작마다 다르고, 실행 기록에 남기기 전에 `ToolTraceSchema`가 검사합니다. */
 export type ToolReply = { id: string; name: string } & (
-  { ok: true; data: any } | { ok: false; code: 'TOOL_NOT_ALLOWED' | 'INVALID_TOOL_INPUT' });
+  { ok: true; data: any } | { ok: false; code: 'TOOL_NOT_ALLOWED' | 'INVALID_TOOL_INPUT' | 'NOT_EXECUTED' });
 
 const calculatorFor = (name: string) => entries.get(name)?.effect === 'none' ? calculators.get(name) : undefined;
 
@@ -55,16 +55,23 @@ function toRequest(call: ToolCall, permission: GatewayLink['permission']): ToolR
     arguments: call.args ?? null, permission_context: permission, execution_context: { call_id: call.id } });
 }
 /**
- * 모델이 한 차례에 낸 호출을 처리해 원래 순서로 돌려줍니다. Runtime이 계산하지 않는 호출은 한 묶음으로 Gateway에 넘기고, 계산은 그 뒤에 합니다(설계 4.3).
- * Gateway의 결과가 하나라도 실패면 모델에 돌려주지 않고 멈춥니다. 다시 판정·승인 대기는 S5·S6에서 더합니다.
+ * 모델이 한 차례에 낸 호출을 처리해 원래 순서로 돌려줍니다. Runtime이 계산하지 않는 호출은 한 묶음으로 Gateway에 넘깁니다(설계 4.3).
+ * - 인수 오류는 판정 전 오류라 모델에 돌려주고, 같은 차례의 나머지는 `NOT_EXECUTED`입니다. 계산 도구의 인수가 잘못됐으면 Gateway에 넘기지 않습니다.
+ * - 그 밖의 실패가 하나라도 있으면 모델에 돌려주지 않고 멈춥니다. 다시 판정·승인 대기는 S5·S6에서 더합니다.
  */
 export async function executeTools(calls: ToolCall[], link?: GatewayLink, signal?: AbortSignal): Promise<ToolReply[]> {
   const outside = calls.filter(c => !calculatorFor(c.name));
   if (!link || !outside.length) return calls.map(executeTool);
+  // 계산은 바깥에 영향을 주지 않으므로 먼저 해서 인수 오류를 찾습니다.
+  const replies = new Map(calls.filter(c => !outside.includes(c)).map(c => [c, executeTool(c)]));
+  const invalidTurn = (invalid: ToolCall[]) => calls.map((c): ToolReply => ({ id: c.id, name: c.name, ok: false, code: invalid.includes(c) ? 'INVALID_TOOL_INPUT' : 'NOT_EXECUTED' }));
+  const invalid = [...replies].filter(([, r]) => !r.ok).map(([c]) => c);
+  if (invalid.length) return invalidTurn(invalid);
   const results = ToolResultSchema.array().length(outside.length).parse(await link.gateway.submit(outside.map(c => toRequest(c, link.permission)), signal));
+  const codes = results.map(r => r.error?.code);
+  if (codes.includes('INVALID_TOOL_INPUT') && codes.every(code => code === 'INVALID_TOOL_INPUT' || code === 'NOT_EXECUTED'))
+    return invalidTurn(outside.filter((_, i) => codes[i] === 'INVALID_TOOL_INPUT'));
   if (results.some(r => !r.success)) throw new AgentError('도구 요청이 허용되지 않았거나 실패해 실행을 멈췄습니다.');
-  return calls.map(c => {
-    const at = outside.indexOf(c);
-    return at < 0 ? executeTool(c) : { id: c.id, name: c.name, ok: true, data: results[at]!.output };
-  });
+  outside.forEach((c, i) => replies.set(c, { id: c.id, name: c.name, ok: true, data: results[i]!.output }));
+  return calls.map(c => replies.get(c)!);
 }

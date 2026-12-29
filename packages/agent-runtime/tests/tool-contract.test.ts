@@ -15,6 +15,8 @@ const unknown = { id: 'c-shell', name: 'shell', args: { command: 'ls' } };
 const stats = { characters: 5, words: 2, lines: 1 };
 const metadata = { decision: 'ALLOW' as const, risk: 'LOW' as const, reason_code: 'LOW_RISK', duration_ms: 1 };
 const success = (output: string): ToolResult => ({ success: true, output, error: null, artifacts: [], metadata });
+const failure = (code: NonNullable<ToolResult['error']>['code']): ToolResult => ({ success: false, output: null, error: { code, message: '오류' }, artifacts: [],
+  metadata: { decision: null, risk: 'LOW', reason_code: null, duration_ms: 0 } });
 const denied: ToolResult = { success: false, output: null, error: { code: 'POLICY_DENIED', message: '거부' }, artifacts: [],
   metadata: { decision: 'DENY', risk: null, reason_code: 'UNREGISTERED_ACTION', duration_ms: 0 } };
 
@@ -32,6 +34,9 @@ test('등록 항목: 중복 ID·모르는 값과 필드·빈 동작·설명 없�
     t => { t[0].tool_id = 'File'; }, t => { t[0].effect = 'network'; }, t => { delete t[0].effect; }, t => { t[0].actions = []; },
     t => { t[0].actions[0].capability = 'shell'; }, t => { t[0].actions[0].base_risk = 'low'; }, t => { delete t[0].actions[0].base_risk; },
     t => { t[0].actions[0].extra = true; }, t => { t[0].extra = true; }, t => { delete t[1].actions[0].description; }, t => { delete t[1].actions[0].parameters; },
+    ...[{ type: 'string' }, { properties: undefined }, { properties: 'text' }, { properties: ['text'] }, { properties: { text: 'string' } },
+      { required: undefined }, { required: 'text' }, { required: [1] }, { required: ['text', 'path'] }, { required: ['toString'] }]
+      .map(part => (t: any[]) => { Object.assign(t[1].actions[0].parameters, part); }),
   ];
   changes.forEach((change, i) => assert.equal(broken(change), false, `${i}번째 변경`));
 });
@@ -143,10 +148,34 @@ test('계산 도구만 부르면 Gateway를 쓰지 않는다', async () => {
   assert.equal((await runToolLoop(s.value, undefined, undefined, link)).status, 'Completed');
   assert.equal(batches.length, 0); assert.equal(s.seen.length, 1);
 });
+test('인수 오류는 모델에 돌려주고 같은 차례의 나머지는 NOT_EXECUTED로, 원래 순서와 개수 그대로 돌려준다', async () => {
+  const other = { ...read, id: 'c-read-2' }, badText = { ...text, id: 'c-bad', args: { text: 1 } };
+  const reply = (call: { id: string; name: string }, code: string) => ({ id: call.id, name: call.name, ok: false, code });
+  // Gateway가 찾은 인수 오류. 계산 도구가 앞뒤에 섞여 있다.
+  const found = fakeGateway(() => [failure('NOT_EXECUTED'), failure('INVALID_TOOL_INPUT')]);
+  const first = session([text, other, read, { ...text, id: 'c-text-2' }]);
+  const result = await runToolLoop(first.value, undefined, undefined, found.link);
+  assert.equal(result.status, 'Completed'); assert.equal(first.turns(), 2);
+  assert.deepEqual(first.seen, [reply(text, 'NOT_EXECUTED'), reply(other, 'NOT_EXECUTED'), reply(read, 'INVALID_TOOL_INPUT'), reply({ ...text, id: 'c-text-2' }, 'NOT_EXECUTED')]);
+  assert.deepEqual(result.tools, first.seen);
+  // 계산 도구의 인수 오류. 판정 전이므로 Gateway에 넘기지 않는다.
+  const unused = fakeGateway(() => assert.fail('넘기면 안 됩니다'));
+  const second = session([read, badText, text]);
+  assert.equal((await runToolLoop(second.value, undefined, undefined, unused.link)).status, 'Completed');
+  assert.equal(unused.batches.length, 0);
+  assert.deepEqual(second.seen, [reply(read, 'NOT_EXECUTED'), reply(badText, 'INVALID_TOOL_INPUT'), reply(text, 'NOT_EXECUTED')]);
+  // 계산 도구만 부른 차례는 전과 같이 호출마다 따로 답한다.
+  const third = session([badText, text]);
+  await runToolLoop(third.value, undefined, undefined, unused.link);
+  assert.deepEqual(third.seen, [reply(badText, 'INVALID_TOOL_INPUT'), { id: 'c-text', name: 'text_stats', ok: true, data: stats }]);
+});
 test('Gateway가 거부하거나 형식이 다른 결과를 주면 모델을 다시 부르지 않고 실패한다', async () => {
   for (const answer of [
     () => [success('내용'), denied], () => [success('내용')], () => [success('1'), success('2'), success('3')], () => undefined,
-    () => [{ ok: true }, { ok: true }], () => { throw new Error('PRIVATE'); },
+    () => [{ ok: true }, { ok: true }],
+    // 인수 오류가 있어도 이미 실행했거나 다른 실패가 섞였으면 멈춘다. 인수 오류 없는 NOT_EXECUTED도 멈춘다.
+    () => [failure('INVALID_TOOL_INPUT'), success('내용')], () => [failure('INVALID_TOOL_INPUT'), denied], () => [failure('NOT_EXECUTED'), failure('NOT_EXECUTED')],
+    ...(['APPROVAL_REQUIRED', 'DENIED_BY_USER', 'OUT_OF_SCOPE', 'CONTEXT_MISMATCH', 'STATE_CHANGED', 'TOOL_FAILED'] as const).map(code => () => [failure(code), failure('NOT_EXECUTED')]), () => { throw new Error('PRIVATE'); },
   ]) {
     const s = session([read, unknown]);
     const result = await runToolLoop(s.value, undefined, undefined, fakeGateway(answer).link);

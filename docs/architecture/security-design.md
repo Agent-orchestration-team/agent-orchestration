@@ -157,15 +157,21 @@ ToolRequest
 
 ToolResult
 ├─ success            true | false
-├─ output             동작별 JSON. 파일 읽기는 내용 문자열(크기 한도 안)
-├─ error              { code, message }
+├─ output             동작별 JSON. 파일 읽기는 내용 문자열(크기 한도 안). 실패면 null
+├─ error              { code, message }. 성공이면 null
 │                     code: POLICY_DENIED | APPROVAL_REQUIRED | DENIED_BY_USER | OUT_OF_SCOPE | CONTEXT_MISMATCH
 │                           | STATE_CHANGED | INVALID_TOOL_INPUT | TOOL_FAILED | NOT_EXECUTED
 ├─ artifacts[]        { path, bytes, sha256 }   도구가 만든 파일
-└─ metadata           { decision: ALLOW | ASK | DENY, risk, reason_code, duration_ms }
+└─ metadata           { decision: ALLOW | ASK | DENY | null, risk: LOW | MEDIUM | HIGH | null, reason_code | null, duration_ms }
 ```
 
 - `permission_context`에는 허가 목록을 넣지 않습니다. 허가는 Rust가 자기 저장소에서 찾습니다(5장).
+- `ToolResult`의 필드는 빼지 않고, 값이 없으면 `null`로 적습니다(KAN-83). `null`의 뜻은 다음과 같습니다.
+  - `error`: 성공. `success: true`면 반드시 `null`입니다.
+  - `output`: 실패. `success: false`면 반드시 `null`입니다.
+  - `metadata.decision`: 정책 판정을 거치지 않음. Runtime이 직접 계산한 도구(`text_stats`)와 판정 전에 끝난 오류(`INVALID_TOOL_INPUT`, `CONTEXT_MISMATCH`)입니다.
+  - `metadata.reason_code`: 4.3의 이유 코드가 없음. 직접 계산한 도구와 `INVALID_TOOL_INPUT`입니다. `CONTEXT_MISMATCH`는 판정은 없지만 이유 코드가 있습니다.
+  - `metadata.risk`: 등록되지 않은 동작이라 `base_risk`가 없음.
 - 모델에 돌려주는 것은 `success`·`output`·`error.code`뿐입니다. 지금의 공급자별 결과 모양(1.1)으로 바꿔 보냅니다.
 
 #### 등록 항목: 도구 ID와 동작 ID
@@ -856,7 +862,7 @@ SecurityEvent
   - 프런트: 화면
   - 총괄 쪽: Runtime 실행 엔진, Runtime Contract, Integration
 - 분량은 모두 추정입니다.
-- 구현 작업의 Jira·GitHub 이슈는 아직 없습니다. 매니저가 만들어 이 표의 번호와 잇습니다.
+- 구현 작업의 Jira·GitHub 이슈: S1은 KAN-83(#174)입니다. 나머지는 매니저가 만들어 이 표의 번호와 잇습니다.
 
 ### 11.1 작업
 
