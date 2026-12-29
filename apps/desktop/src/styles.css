@@ -2031,13 +2031,6 @@ code {
   color: #685941;
   margin-right: 5px;
 }
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 21px 0;
-}
 .result-columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 265px;
@@ -2213,7 +2206,7 @@ code {
     display: inline-grid;
   }
 }
-/* List screens: Workflows and Settings. Artifacts shares the head and the rows. */
+/* List screens: Workflows, Runs and Settings. Artifacts shares the head and the rows. */
 .list-page {
   container-type: inline-size;
   display: flex;
@@ -2318,20 +2311,68 @@ code {
   line-height: 1.5;
 }
 /* Rows with columns. The row itself is the button. */
-:is(.plan-row, .sample-row, .search-row) {
+:is(.plan-row, .run-row, .todo-row, .task-run, .sample-row, .search-row) {
   display: grid;
   align-items: center;
   column-gap: 18px;
 }
-:is(.plan-row, .search-row) > small {
+:is(.plan-row, .run-row, .todo-row, .task-run, .search-row) > small {
   margin: 0;
   white-space: nowrap;
 }
-.plan-row > small {
+:is(.plan-row, .run-row, .todo-row, .task-run) > small:last-child {
   text-align: right;
 }
 .plan-row {
   grid-template-columns: minmax(0, 1fr) auto minmax(124px, auto);
+}
+.run-row {
+  grid-template-columns: 104px minmax(0, 1fr) 72px 84px;
+}
+/* The longest states take two lines in this column. */
+:is(.run-row, .todo-row, .task-run) .status {
+  white-space: normal;
+}
+.run-row.past {
+  grid-template-columns: 104px minmax(0, 1fr) 84px;
+}
+.todo-row {
+  grid-template-columns: 104px minmax(0, 1fr) auto minmax(124px, auto);
+}
+/* What a press on the row leads to. It is not a button of its own. */
+.run-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 600;
+}
+/* A part of the runs (to check, past), or one task with its runs. */
+:is(.run-part, .run-task) > h2 {
+  margin: 0;
+  padding: 16px 12px 4px;
+  font-size: var(--font-size-item);
+}
+:is(.run-part, .run-task) > h2 > span {
+  margin-left: 4px;
+  font-size: var(--font-size-caption);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--secondary-text);
+}
+.run-part + .run-part {
+  margin-top: 14px;
+}
+.run-part > h2 + div > .record-day {
+  padding-top: 6px;
+}
+.run-task {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.task-run {
+  grid-template-columns: 104px minmax(0, 1fr) minmax(124px, auto);
+  min-height: 36px;
+  border-bottom: 0;
 }
 .sample-row {
   grid-template-columns: 20px 110px minmax(0, 1fr) 16px;
@@ -2368,6 +2409,12 @@ code {
   }
   .list-page > .notice {
     margin-inline: 24px;
+  }
+  .run-row {
+    grid-template-columns: 104px minmax(0, 1fr) 84px;
+  }
+  .run-files {
+    display: none;
   }
 }
 .search-field {
@@ -2409,60 +2456,10 @@ code {
 .empty > .button {
   margin-top: 12px;
 }
-.stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 15px;
-  margin: 24px 0;
-}
-.stats > div {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  padding: 21px;
-}
-.stats span {
-  color: var(--secondary-text);
-  font-size: var(--font-size-caption);
-}
-.stats strong {
-  display: block;
-  font-size: var(--font-size-title);
-  font-weight: 500;
-  margin-top: 12px;
-  color: #766247;
-}
-.table-scroll {
-  overflow: auto;
-}
 table {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
-}
-th {
-  padding: 13px;
-  white-space: nowrap;
-  font-size: var(--font-size-caption);
-  color: var(--secondary-text);
-  font-weight: 500;
-  border-bottom: 1px solid var(--line);
-}
-td {
-  padding: 18px 13px;
-  border-bottom: 1px solid var(--line);
-  font-size: var(--font-size-caption);
-  color: var(--secondary-text);
-}
-td strong {
-  font-size: var(--font-size-item);
-  font-weight: 500;
-  color: #6b593d;
-}
-td small {
-  color: var(--secondary-text);
-  max-width: 300px;
-  margin-top: 5px;
 }
 details {
   color: #8b7759;
@@ -2696,9 +2693,6 @@ summary {
   .setup-note {
     padding-top: 0;
   }
-  .toolbar {
-    flex-wrap: wrap;
-  }
   .result-metrics {
     gap: 14px;
     flex-wrap: wrap;
@@ -2708,12 +2702,6 @@ summary {
   }
   .result-bottom {
     flex-wrap: wrap;
-  }
-  .stats {
-    gap: 8px;
-  }
-  .stats > div {
-    padding: 14px;
   }
   .card {
     padding: 19px;

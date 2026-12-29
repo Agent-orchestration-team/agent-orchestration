@@ -556,12 +556,13 @@ it("tells waiting, decided and partial runs apart in the Runs list", async () =>
   ipc.mockImplementation(async () => ({ items: list, warnings: [] }));
   render(<App />);
   await screen.findByRole("heading", { name: "Runs" });
-  await screen.findByRole("table");
-  expect(within(screen.getByRole("table")).getAllByRole("row").slice(1).map(row => row.querySelectorAll("td")[1].textContent)).toEqual(
-    ["승인 대기 · 결정함", "완료부분 결과", "승인 대기 · 결정함", "취소", "승인 대기"]);
-  expect(all("td small").map(small => small.textContent!.includes("이어한 실행"))).toEqual([false, true, false, true, true]);
+  fireEvent.click(await screen.findByRole("button", { name: "날짜순" }));
+  expect(all(".run-row .status").map(badge => badge.textContent)).toEqual(["승인 대기 · 결정함", "완료", "승인 대기 · 결정함", "취소", "승인 대기"]);
+  const notes = all(".run-row strong + small").map(note => note.textContent!);
+  expect(notes.map(note => note.includes("이어한 실행"))).toEqual([false, true, false, true, true]);
+  expect(notes.map(note => note.includes("부분 결과"))).toEqual([false, true, false, false, false]);
   // The cancelled run and the undecided waiting run; decided records need nothing more.
-  expect(screen.getByText("확인 필요").parentElement).toHaveTextContent("확인 필요2");
+  expect(screen.getByRole("button", { name: "확인 필요 2" })).toBeVisible();
 });
 
 it("tells decided runs apart in the sidebar's recent runs", async () => {

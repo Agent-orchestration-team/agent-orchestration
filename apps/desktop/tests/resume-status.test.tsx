@@ -139,7 +139,7 @@ it("uses summary flags in Runs and never shows the source ID there", async () =>
   ], warnings: [] });
   render(<RunsPage />);
   expect(await screen.findAllByText(/이어한 실행/)).toHaveLength(2);
-  expect(screen.getAllByText("부분 결과")).toHaveLength(1);
+  expect(screen.getAllByText(/부분 결과/)).toHaveLength(1);
   expect(screen.queryByText(/12345678/)).toBeNull();
 });
 
@@ -197,9 +197,9 @@ it("opens the fixed interrupted preview without adding a task or artifact to bro
   sessionStorage.setItem(key, saved);
   try {
     const view = render(<RunsPage />);
-    const open = await screen.findByRole("button", { name: "중단된 실행 예시 실행 열기" });
+    const open = await screen.findByRole("button", { name: /중단된 실행 예시/ });
     expect(screen.getAllByText("중단됨")).toHaveLength(1);
-    expect(screen.getByText("확인 필요").nextElementSibling).toHaveTextContent(/^1$/);
+    expect(open).toHaveTextContent("중간에 멈췄습니다");
     expect(screen.getByText("완료", { selector: ".status" })).toHaveClass("completed");
     fireEvent.click(open);
     const route = useWorkspace.getState().route;
