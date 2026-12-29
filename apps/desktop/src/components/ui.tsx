@@ -79,7 +79,6 @@ const icons: Record<string, LucideIcon> = {
   waiting_approval: UserCheck,
   waiting_approval_decided: UserCheck,
   skipped: Minus,
-  step_failed: X,
 };
 export function Status({ value }: { value: string }) {
   const kind = tone[value] ?? 'pending';
@@ -91,9 +90,11 @@ export function Status({ value }: { value: string }) {
         ? LoaderCircle
         : kind === 'cancelled'
           ? Ban
-          : ['failed', 'blocked', 'waiting_approval'].includes(kind)
-            ? AlertTriangle
-            : Circle);
+          : kind === 'failed'
+            ? X
+            : ['blocked', 'waiting_approval'].includes(kind)
+              ? AlertTriangle
+              : Circle);
   return (
     <span className={`status ${kind}`}>
       <Icon size={12} className={kind === 'running' ? 'spin' : ''} />
