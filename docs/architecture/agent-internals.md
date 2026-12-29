@@ -6,7 +6,7 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 
 **읽는 법**
 
-- 경로는 모두 `packages/agent-runtime/` 기준입니다(`apps/`로 시작하는 경로만 예외). 줄 번호는 `develop` 3b24067 기준입니다.
+- 경로는 모두 `packages/agent-runtime/` 기준입니다(`apps/`로 시작하는 경로만 예외). 줄 번호는 `develop` 3b24067 기준입니다. `src/tool-loop.ts`와 `src/tools/`의 줄 번호는 KAN-83에서 바뀐 코드 기준입니다.
 - **사실**에는 `파일:줄`을 붙였습니다. 코드로 확인하지 못한 것은 "미확인", 판단은 "추정"이라고 적었습니다.
 - **[제안]** 표시가 붙은 절과 문장은 앞으로의 구조입니다. 아직 코드에 없고, 정해지지도 않았습니다.
 - **[확정 Dn]** 표시는 총괄이 정한 구조입니다(2026-12-17). 아직 코드에 없고, 9장의 표에 적은 작업이 구현합니다.
@@ -305,31 +305,32 @@ HTTP 공통 처리(시간 제한·크기 상한·리다이렉트·원문 차단)
 
 ### 5.1 지금 코드
 
-**구조** — `runToolLoop(session, limits, signal)`(`src/tool-loop.ts:8-40`)이 공급자와 무관한 반복을 맡습니다. 공급자별 대화는 `ToolSession.next(results)`가 맡습니다(`src/tool-loop.ts:4`).
+**구조** — `runToolLoop(session, limits, signal, link)`(`src/tool-loop.ts:10-42`)이 공급자와 무관한 반복을 맡습니다. 공급자별 대화는 `ToolSession.next(results)`가 맡습니다(`src/tool-loop.ts:5`).
 
 - OpenAI·Gemini 직접: `src/providers/tool-session.ts:9-70`
 - FactChat: `src/providers/factchat.ts:27-51`
 
 **반복 규칙**
 
-- 모델 응답에 도구 호출이 없으면 끝입니다. 텍스트가 비면 실패합니다(`src/tool-loop.ts:23-26`).
-- 마지막 모델 호출에서 나온 도구 호출은 실행하지 않습니다(`:28`). 결과를 모델에 돌려줄 수 없기 때문입니다.
-- 도구 호출 ID가 비거나 중복이면 실패합니다(`:30-31`).
+- 모델 응답에 도구 호출이 없으면 끝입니다. 텍스트가 비면 실패합니다(`src/tool-loop.ts:25-28`).
+- 마지막 모델 호출에서 나온 도구 호출은 실행하지 않습니다(`:30`). 결과를 모델에 돌려줄 수 없기 때문입니다.
+- 도구 호출 ID가 비거나 중복이면 실패합니다(`:32-33`).
 
 **한도**
 
-- 모델 호출: 기본 4, 최대 10. 도구 호출: 기본 8, 최대 20(`src/tool-loop.ts:8,13-15`, 단계 설정 `src/workflow/schema.ts:14`).
+- 모델 호출: 기본 4, 최대 10. 도구 호출: 기본 8, 최대 20(`src/tool-loop.ts:10,15-17`, 단계 설정 `src/workflow/schema.ts:14`).
 - 공급자 요청마다 출력 토큰 한도가 있습니다: 직접 4,096(`src/providers/tool-session.ts:33,53`), FactChat 16,384(`src/providers/factchat.ts:35`).
 - 첫 프롬프트는 10,000자까지입니다(`src/providers/tool-session.ts:11`).
 
 **도구**
 
-- 등록된 도구는 `text_stats` 하나입니다(`src/tools/registry.ts:1-5`). Runtime 안에서 바로 계산하고, 외부·로컬 시스템에 닿지 않습니다(`:10-24`).
-- 허용되지 않은 도구나 잘못된 인수는 `TOOL_NOT_ALLOWED`·`INVALID_TOOL_INPUT` 결과로 모델에 돌려줍니다(`:12,14,16-17`).
+- **등록된 도구:** `file`(읽기·만들기·덮어쓰기·삭제 4동작)과 `text_stats`입니다(`registry/tools.json`, 읽기와 검사 `src/tools/registry.ts:8`).
+- **실행할 수 있는 도구:** `text_stats` 하나입니다. Runtime 안에서 바로 계산하고(`src/tools/calculators/text-stats.ts`), 외부·로컬 시스템에 닿지 않습니다. 모델에 보여 주는 도구 정의도 이것뿐입니다(`src/tools/registry.ts:26-27`). `file`은 정책이 읽을 값만 등록되어 있고 실행하는 코드가 없습니다.
+- 실행할 수 없는 도구나 잘못된 인수는 `TOOL_NOT_ALLOWED`·`INVALID_TOOL_INPUT` 결과로 모델에 돌려줍니다(`src/tools/registry.ts:46-51`).
 
 **기록**
 
-- 반복 이벤트는 `ModelTurn`·`ToolCompleted`(`src/tool-loop.ts:5,20,34`)입니다.
+- 반복 이벤트는 `ModelTurn`·`ToolCompleted`(`src/tool-loop.ts:6,22,36`)입니다.
 - 실행 기록에는 `toolTrace`(모델 호출 수와 도구 결과)만 남깁니다(`src/workflow/tool-executor.ts:16-17`, 형식 `src/workflow/tool-trace.ts:4-10`).
 - 원시 모델 응답·reasoning·인증 정보·도구 입력 원문은 남기지 않습니다(`src/workflow/tool-executor.ts:16` 주석).
 - 공급자 대화 이력(OpenAI reasoning 항목, Gemini thoughtSignature)은 세션 안에서만 보존합니다(`src/providers/tool-session.ts:8,48,66-67`).
@@ -349,7 +350,7 @@ HTTP 공통 처리(시간 제한·크기 상한·리다이렉트·원문 차단)
 
 어느 쪽을 쓸지는 단계의 `required_tools`가 정합니다. 기획의 Work Step `Execution: Auto | Model | Agent`(GitBook 04. Workflow 설계)와 같은 자리입니다.
 
-**[제안] 도구 루프의 끝** — 도구 루프의 마지막 답도 3장의 출력 계약(`{outputs, verdict, issues}`)으로 검증합니다. 지금 루프의 끝은 "비어 있지 않은 텍스트"뿐이라(`src/tool-loop.ts:24`) 포트별 출력과 맞지 않습니다.
+**[제안] 도구 루프의 끝** — 도구 루프의 마지막 답도 3장의 출력 계약(`{outputs, verdict, issues}`)으로 검증합니다. 지금 루프의 끝은 "비어 있지 않은 텍스트"뿐이라(`src/tool-loop.ts:26`) 포트별 출력과 맞지 않습니다.
 
 **[제안] 한도와 기록** — 한도는 지금 값(4·8)을 단계 기본값으로 두고, 실행 기록에는 지금의 `toolTrace` 수준만 남깁니다. 원문을 남기지 않는 규칙은 기획의 로그 정책(GitBook 06. 개발 규칙: Prompt / Response 전문, API Key, Authorization Header는 일반 로그에 저장하지 않음)과 같습니다.
 
@@ -436,7 +437,7 @@ StepResult
 
 ### 6.2 Tool Gateway·정책(코어, 1월)과의 경계
 
-**지금 코드** — Tool Gateway는 없습니다. 도구는 Runtime 안의 `executeTool`이 바로 실행합니다(`src/tools/registry.ts:10-24`).
+**지금 코드** — Tool Gateway는 없고, 호출을 넘길 자리(`ToolGateway`, `src/tools/contract.ts:71`)만 있습니다. `effect: "none"`으로 등록된 도구는 Runtime 안의 `executeTool`이 바로 계산하고(`src/tools/registry.ts:46-51`), 그 밖의 호출은 실행하지 않고 막습니다.
 
 **Provider 호출과 외부 전송 정책** — Provider 호출은 Node가 직접 HTTPS로 보냅니다(`src/providers/http.ts:40-43`). 기획은 Provider 호출도 외부 데이터 전송으로 보고 Outbound Policy를 적용하라고 합니다(GitBook 05. 보안 및 권한 설계). 지금 코드에는 이 정책 검사가 없습니다.
 
@@ -446,7 +447,7 @@ StepResult
 
 - **Tool 계약은 Agent / AI와 코어가 함께 정합니다**(기획 07. 팀 역할의 공동 설계 영역). Agent Loop는 모델의 도구 호출을 기획의 `ToolRequest`(`tool_id`·`action`·`arguments`·`permission_context`·`execution_context`)로 바꿔 Tool Registry에 넘깁니다. `ToolResult`(`success`·`output`·`error`·`artifacts[]`·`metadata`)를 모델에 돌려줍니다.
 - **로컬에 영향을 주는 도구는 반드시 Rust Tool Gateway를 거칩니다.** 정책 판정(ALLOW·ASK·DENY)과 승인 대기는 코어와 Runtime이 맡습니다. 단계 내부는 ASK를 "승인 대기 결과"로 받아 루프를 멈추고 Runtime에 돌려줍니다. 기다리는 동안 모델 호출을 붙잡지 않습니다.
-- **`text_stats`처럼 순수 계산만 하는 내부 도구는 명시적으로 등록된 `effect: "none"` 도구일 때만 Gateway 밖(Runtime)에서 실행합니다.** 미등록 이름은 Gateway로 보내 정책 DENY와 감사 기록 대상으로 둡니다([보안·권한 설계](security-design.md) 3.2). D8은 그대로이고, 앱 경로의 도구는 호스트가 Gateway 지원을 알린 뒤에만 켜집니다(같은 문서 3.4·11장).
+- **`text_stats`처럼 순수 계산만 하는 내부 도구는 명시적으로 등록된 `effect: "none"` 도구일 때만 Gateway 밖(Runtime)에서 실행합니다.** 미등록 이름은 Gateway로 보내 정책 DENY와 감사 기록 대상으로 둡니다([보안·권한 설계](security-design.md) 3.2). 예외로, 계산 도구의 인수 오류가 있는 차례는 로컬에 영향을 주는 호출을 하나도 실행하지 않고 모델에 돌려주므로 Gateway에 넘기지 않습니다(같은 문서 4.3). D8은 그대로이고, 앱 경로의 도구는 호스트가 Gateway 지원을 알린 뒤에만 켜집니다(같은 문서 3.4·11장).
 - **Provider 호출의 Outbound Policy와 `secret_ref`는 코어의 정책 작업이 생긴 뒤 Provider 공통 계약에 자리만 둡니다.** 예를 들어 요청 전 검사 hook, 키를 `secret_ref`로 받는 설정이 그 자리입니다. 이 문서는 그 정책 내용을 정하지 않습니다.
 - 보안·권한 설계(Tool Gateway, 정책, 허가, Secret, 외부 전송 검사, 감사 기록)는 [보안·권한 설계](security-design.md)(KAN-67)에서 정했습니다.
 
@@ -472,14 +473,14 @@ AI 쪽 작업은 실제 모델 호출 없이 개발·검증합니다. 목표는 
 
 | 항목 | 기획(GitBook) | 지금 코드 |
 | --- | --- | --- |
-| Provider 계약 | `ModelRequest`(model·messages·system·tools·generation_options·response_format) / `ModelResponse`(content·tool_calls·usage·finish_reason·metadata)로 정규화(05. 데이터 / 인터페이스 설계) | 두 벌: `Provider`(`src/types.ts:2-4`, 사용량·종료 사유 없음)와 `GenerationProvider`(`src/generator/provider.ts:7-11`). 도구 호출은 별도 `ToolSession`(`src/tool-loop.ts:4`) |
+| Provider 계약 | `ModelRequest`(model·messages·system·tools·generation_options·response_format) / `ModelResponse`(content·tool_calls·usage·finish_reason·metadata)로 정규화(05. 데이터 / 인터페이스 설계) | 두 벌: `Provider`(`src/types.ts:2-4`, 사용량·종료 사유 없음)와 `GenerationProvider`(`src/generator/provider.ts:7-11`). 도구 호출은 별도 `ToolSession`(`src/tool-loop.ts:5`) |
 | 공급자 | OpenAI·Anthropic·Gemini·Other/Local | OpenAI·Gemini 직접, Claude는 학교 Gateway로만(`src/providers/config.ts:36`). 계획 생성은 OpenAI 직접·Gateway만(`src/generator/provider.ts:106`) |
 | SDK | 공급자 SDK는 Adapter 내부에서만 | SDK 없이 HTTP 직접(`src/providers/http.ts:35-59`). 기획과 어긋나지 않음 |
 | 오류 분류 | Error Category와 공급자별 재시도 정책 분리(08. 위험요소 및 대응) | 문구 부분 문자열로 분류(`src/execution/errors.ts:9-15`). 단계 실행은 재시도 없음, 계획 생성만 재시도(`src/generator/generate.ts:62-74`) |
 | Prompt / Context | Work Step은 Prompt 하나 중심, System Context·Tool 정보·선행 Output은 Runtime이 조합(04. Workflow 설계) | 계획의 `task`(목적·지시·완료 조건 등 여러 필드)를 그대로 JSON에 넣음(`src/execution/run.ts:97`). 조합은 실행 엔진 함수 안에 있음(`:95-108`) |
 | Structured Output | `response_format` 공통 필드 | OpenAI·Gateway는 strict JSON Schema(`src/providers/openai.ts:7`, `factchat.ts:21`), Gemini 직접은 미지원(`src/run.ts:13-14`) |
 | Agent Loop | Work Step `Execution: Auto/Model/Agent`, Tools `Auto/선택` | 앱 경로는 단발 호출만. 도구 루프는 Sidecar 경로에만(`src/workflow/executors.ts:17`) |
-| Tool 계약 | `ToolRequest`/`ToolResult`, Tool Registry → Local(Rust Gateway)·MCP·Remote | Runtime 안의 `text_stats` 하나(`src/tools/registry.ts`). Gateway·MCP 없음 |
+| Tool 계약 | `ToolRequest`/`ToolResult`, Tool Registry → Local(Rust Gateway)·MCP·Remote | 계약과 등록 항목(`src/tools/contract.ts`, `registry/tools.json`). 실행하는 것은 Runtime 안의 `text_stats` 하나. Gateway·MCP 없음 |
 | 실행 기록 단위 | Run·NodeRun·Attempt, 재시도는 Attempt로 남김(05. 도메인 및 실행 모델) | `ExecutionRecord.steps[]`에 시도마다 한 줄(`attempt` 번호, `src/execution/run.ts:31,120`). API 재시도·형식 재시도는 기록 없음 |
 | 사용량 | `ModelResponse.usage` | 단계 실행은 버림(`src/types.ts:3`에 자리 없음). 계획 생성만 합계(`src/generator/generate.ts:50-53`) |
 | 키 | `secret_ref` → Rust Secret Manager → Stronghold | `.env` 직접(`src/providers/config.ts:37`), 기록에서는 가림(`src/execution/report.ts:8`) |
