@@ -11,8 +11,10 @@ import {
 import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import { keepDots } from "../components/keepDots";
+import { useInspectorPanel } from "../app/inspectorPanel";
 import { useGraphLayout } from "../app/useGraphLayout";
 import { Graph } from "../components/Graph";
+import { InspectorSplit, PanelToggle } from "../components/InspectorSplit";
 import { runStatus, savedSteps, resumeDescription, resultDetails } from "../domain/resumeDisplay";
 import { StepBadge, Dialog, Download, Empty, PageHead, Status } from "../components/ui";
 import MarkdownContent from "../components/markdown/MarkdownContent";
@@ -295,6 +297,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
   const graph = run?.graph;
   const layout = useGraphLayout(taskId, graph);
   const [view, setView] = useState<"result" | "flow">("result");
+  const panel = useInspectorPanel();
   const [list, setList] = useState(false);
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const [tab, setTab] = useState<"activity" | "artifacts">("activity");
@@ -315,6 +318,11 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
     setRetryPage(undefined);
     if (failedHere) useWorkspace.setState({ approvalFailure: undefined });
   }, [retryPage, run, page, failedHere]);
+  const openPanel = panel.setOpen;
+  useEffect(() => {
+    // The failure is told in the panel, which may have been folded while waiting.
+    if (failedHere) openPanel(true);
+  }, [failedHere, openPanel]);
   const submitting = useWorkspace(state => state.job?.kind === "approve" && state.job.taskId === taskId && state.job.runId === runId);
   if (!page || !run)
     return (
@@ -375,6 +383,8 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
       <ApprovalSummary run={run} choices={choices} inspect={id => {
         s.select(id);
         setView("flow");
+        // The request is in the panel, which may have been folded before.
+        panel.setOpen(true);
         requestAnimationFrame(() => requestTitle.current?.focus());
       }} />
     </>
@@ -497,7 +507,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
         <span style={{ width: `${workSteps.length ? (done / workSteps.length) * 100 : 0}%` }} />
       </div>
       <QueryWarnings warnings={page.warnings} />
-      <div className="workspace-grid">
+      <InspectorSplit panel={panel}>
         <section className="canvas-side">
           <div className="canvas-toolbar">
             <div className="view-tabs">
@@ -512,6 +522,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
             </div>
             <div className="actions">
               <span className="subtle">{done}/{workSteps.length} 완료</span>
+              {!panel.open && <PanelToggle panel={panel} />}
             </div>
           </div>
           <div className="graph-container">
@@ -528,129 +539,132 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
             "실행이 끝난 뒤 저장된 단계 결과를 표시합니다",
           ]} />
         </section>
-        <aside className="inspector run-inspector">
-          <div className="inspector-tabs">
-            <button
-              className={tab === "activity" ? "active" : ""}
-              onClick={() => {
-                setTab("activity");
-                s.select(undefined);
-              }}
-            >
-              Activity
-            </button>
-            <button
-              className={tab === "artifacts" ? "active" : ""}
-              onClick={() => {
-                setTab("artifacts");
-                s.select(undefined);
-              }}
-            >
-              Artifacts <span>{run.files.length}</span>
-            </button>
-          </div>
-          <div className="inspector-content">
-            {summary}
-            {rejectedToEnd(run) ? (
-              <section className="intervention">
-                <h3>{runErrorMessage(run.error!)}</h3>
-                {rejectionEnd(run).rejected && <p>{rejectionEnd(run).rejected}</p>}
-                <span className="subtle">완료된 단계의 결과는 보존됩니다.</span>
-              </section>
-            ) : run.error && (
-              <section className="intervention error">
-                <h3>{runErrorMessage(run.error)}</h3>
-                <p>
-                  <code>{run.error}</code>
-                </p>
-                <span className="subtle">완료된 단계의 결과는 보존됩니다.</span>
-              </section>
-            )}
-            {selectedNode && graph ? (
-              <>
-                {selectedStep ? <StepBadge step={selectedStep} /> : <Status value={statuses[selectedNode.id] ?? "pending"} />}
-                {selectedStep?.detail && <p className="subtle">{selectedStep.detail}</p>}
-                {!!selectedStep?.missing?.length && <p className="notice small">일부 입력으로 실행했습니다. 빠진 갈래의 내용은 이 단계 결과에 들어 있지 않습니다.</p>}
-                {decided && <p className="subtle">{decided}</p>}
-                <ApprovalRequestBox run={run} nodeId={selectedNode.id} focusRef={requestTitle} />
-                {!failedHere && !retryPage && (
-                  <ApprovalActions run={run} nodeId={selectedNode.id} choices={choices} change={next => setDraft({ run, choices: next })} />
-                )}
-                <StepDetail graph={graph} node={selectedNode} missing={selectedStep?.missing} />
-                <h3>Attempts</h3>
-                {selectedSteps.map(step => (
-                  <div className="attempt-card" key={step.attempt}>
-                    <div className="row">
-                      <strong>Attempt #{step.attempt}</strong>
-                      {reused.has(step) && <span className="pill">재사용</span>}
-                      {step.verdict && <Status value={step.verdict} />}
-                    </div>
-                    {reused.get(step) && <p className="subtle">Run {reused.get(step)}의 결과</p>}
-                    {step.issues.map((issue, i) => (
-                      <p className="error-text" key={i}>
-                        {issue}
-                      </p>
-                    ))}
-                    {Object.entries(step.outputs).map(([port, text]) => (
-                      <details key={port}>
-                        <summary>OUT · {port}</summary>
-                        <MarkdownContent content={text} />
-                      </details>
-                    ))}
-                  </div>
-                ))}
-                {!selectedSteps.length && <p className="subtle">이 단계의 실행 기록이 없습니다.</p>}
-              </>
-            ) : tab === "artifacts" ? (
-              run.files.length ? (
-                run.files.map(name => (
-                  <button className="artifact-row" key={name} onClick={() => setArtifact(name)}>
-                    <FileText size={18} />
-                    <span>
-                      <strong>{name}</strong>
-                      <small>{fileLabels[name]} · Markdown</small>
-                    </span>
-                    <ArrowUpRight size={14} />
-                  </button>
-                ))
-              ) : (
-                <Empty title="저장된 결과물이 없습니다">
-                  <p>실패하거나 중단된 실행은 결과물이 없을 수 있습니다.</p>
-                </Empty>
-              )
-            ) : (
-              <>
-                <div className="row section-heading">
-                  <h3>실행 활동</h3>
-                  <span className="subtle">{steps.length} attempts</span>
-                </div>
-                <div className="activity-list">
-                  {steps.map(step => (
-                    <button className="activity-item" key={`${step.node_id}:${step.attempt}`} onClick={() => s.select(step.node_id)}>
-                      <span className={`activity-dot ${!reused.has(step) && (step.verdict === "needs_revision" || step.issues.length) ? "error" : "done"}`} />
-                      <div>
-                        <strong>{stepName(graph, step.node_id)}</strong>
-                        <p>
-                          {keepDots(`시도 ${step.attempt}${reused.has(step) ? " · 재사용" : ""}${
-                            step.verdict ? ` · 검토 ${step.verdict === "pass" ? "통과" : "수정 필요"}` : ""}${
-                            step.issues.length ? ` · 확인 항목 ${step.issues.length}` : ""}`)}
-                        </p>
+        {panel.open && (
+          <>
+            <div className="inspector-tabs">
+              <button
+                className={tab === "activity" ? "active" : ""}
+                onClick={() => {
+                  setTab("activity");
+                  s.select(undefined);
+                }}
+              >
+                Activity
+              </button>
+              <button
+                className={tab === "artifacts" ? "active" : ""}
+                onClick={() => {
+                  setTab("artifacts");
+                  s.select(undefined);
+                }}
+              >
+                Artifacts <span>{run.files.length}</span>
+              </button>
+              <PanelToggle panel={panel} />
+            </div>
+            <div className="inspector-content">
+              {summary}
+              {rejectedToEnd(run) ? (
+                <section className="intervention">
+                  <h3>{runErrorMessage(run.error!)}</h3>
+                  {rejectionEnd(run).rejected && <p>{rejectionEnd(run).rejected}</p>}
+                  <span className="subtle">완료된 단계의 결과는 보존됩니다.</span>
+                </section>
+              ) : run.error && (
+                <section className="intervention error">
+                  <h3>{runErrorMessage(run.error)}</h3>
+                  <p>
+                    <code>{run.error}</code>
+                  </p>
+                  <span className="subtle">완료된 단계의 결과는 보존됩니다.</span>
+                </section>
+              )}
+              {selectedNode && graph ? (
+                <>
+                  {selectedStep ? <StepBadge step={selectedStep} /> : <Status value={statuses[selectedNode.id] ?? "pending"} />}
+                  {selectedStep?.detail && <p className="subtle">{selectedStep.detail}</p>}
+                  {!!selectedStep?.missing?.length && <p className="notice small">일부 입력으로 실행했습니다. 빠진 갈래의 내용은 이 단계 결과에 들어 있지 않습니다.</p>}
+                  {decided && <p className="subtle">{decided}</p>}
+                  <ApprovalRequestBox run={run} nodeId={selectedNode.id} focusRef={requestTitle} />
+                  {!failedHere && !retryPage && (
+                    <ApprovalActions run={run} nodeId={selectedNode.id} choices={choices} change={next => setDraft({ run, choices: next })} />
+                  )}
+                  <StepDetail graph={graph} node={selectedNode} missing={selectedStep?.missing} />
+                  <h3>Attempts</h3>
+                  {selectedSteps.map(step => (
+                    <div className="attempt-card" key={step.attempt}>
+                      <div className="row">
+                        <strong>Attempt #{step.attempt}</strong>
+                        {reused.has(step) && <span className="pill">재사용</span>}
+                        {step.verdict && <Status value={step.verdict} />}
                       </div>
-                    </button>
+                      {reused.get(step) && <p className="subtle">Run {reused.get(step)}의 결과</p>}
+                      {step.issues.map((issue, i) => (
+                        <p className="error-text" key={i}>
+                          {issue}
+                        </p>
+                      ))}
+                      {Object.entries(step.outputs).map(([port, text]) => (
+                        <details key={port}>
+                          <summary>OUT · {port}</summary>
+                          <MarkdownContent content={text} />
+                        </details>
+                      ))}
+                    </div>
                   ))}
-                  {!steps.length && <p className="subtle">저장된 단계 기록이 없습니다.</p>}
-                </div>
-              </>
-            )}
-          </div>
-          <div className="inspector-footer">
-            <span className="subtle">{run.mode === "demo" ? "Demo · 고정 응답 · 실제 Tool 실행 없음" : run.mode === "live" ? "Live · 텍스트 작업만 실행" : "MODE UNKNOWN"}</span>
-            <button className="button secondary wide" onClick={() => setView("result")}>
-              결과 문서 보기 <ArrowUpRight size={13} />
-            </button>
-          </div>
-        </aside>
-      </div>
+                  {!selectedSteps.length && <p className="subtle">이 단계의 실행 기록이 없습니다.</p>}
+                </>
+              ) : tab === "artifacts" ? (
+                run.files.length ? (
+                  run.files.map(name => (
+                    <button className="artifact-row" key={name} onClick={() => setArtifact(name)}>
+                      <FileText size={18} />
+                      <span>
+                        <strong>{name}</strong>
+                        <small>{fileLabels[name]} · Markdown</small>
+                      </span>
+                      <ArrowUpRight size={14} />
+                    </button>
+                  ))
+                ) : (
+                  <Empty title="저장된 결과물이 없습니다">
+                    <p>실패하거나 중단된 실행은 결과물이 없을 수 있습니다.</p>
+                  </Empty>
+                )
+              ) : (
+                <>
+                  <div className="row section-heading">
+                    <h3>실행 활동</h3>
+                    <span className="subtle">{steps.length} attempts</span>
+                  </div>
+                  <div className="activity-list">
+                    {steps.map(step => (
+                      <button className="activity-item" key={`${step.node_id}:${step.attempt}`} onClick={() => s.select(step.node_id)}>
+                        <span className={`activity-dot ${!reused.has(step) && (step.verdict === "needs_revision" || step.issues.length) ? "error" : "done"}`} />
+                        <div>
+                          <strong>{stepName(graph, step.node_id)}</strong>
+                          <p>
+                            {keepDots(`시도 ${step.attempt}${reused.has(step) ? " · 재사용" : ""}${
+                              step.verdict ? ` · 검토 ${step.verdict === "pass" ? "통과" : "수정 필요"}` : ""}${
+                              step.issues.length ? ` · 확인 항목 ${step.issues.length}` : ""}`)}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                    {!steps.length && <p className="subtle">저장된 단계 기록이 없습니다.</p>}
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="inspector-footer">
+              <span className="subtle">{run.mode === "demo" ? "Demo · 고정 응답 · 실제 Tool 실행 없음" : run.mode === "live" ? "Live · 텍스트 작업만 실행" : "MODE UNKNOWN"}</span>
+              <button className="button secondary wide" onClick={() => setView("result")}>
+                결과 문서 보기 <ArrowUpRight size={13} />
+              </button>
+            </div>
+          </>
+        )}
+      </InspectorSplit>
       {artifact && <ArtifactPreview taskId={taskId} runId={runId} name={artifact} onClose={() => setArtifact(undefined)} />}
     </div>
   );

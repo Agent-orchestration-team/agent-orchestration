@@ -1,12 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useLayoutEffect, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/app/App";
 import { loadPanelWidth, panelLayout, useInspectorPanel } from "../src/app/inspectorPanel";
 import { useWorkspace } from "../src/app/store";
 import { InspectorSplit, PanelToggle } from "../src/components/InspectorSplit";
+import type { Run } from "../src/domain/workspace";
 import fixture from "../src/platform/browserDemo.fixture.json";
+import waitingReplies from "./fixtures/approval-waiting-reply.json";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => true }));
 const initial = useWorkspace.getState();
@@ -249,6 +251,49 @@ describe("InspectorSplit", () => {
     expect(now()).toBe(400);
   });
 
+  it.each([
+    ["ArrowLeft", () => press("ArrowLeft")],
+    ["ArrowRight", () => press("ArrowRight")],
+    ["Home", () => press("Home")],
+    ["End", () => press("End")],
+    ["a double click of another pointer", () => fireEvent.doubleClick(edge())],
+  ])("ignores %s during a drag, so the saved width stays the one on the screen", (_, interrupt) => {
+    localStorage.setItem(key, "500");
+    render(<Page />);
+    fireEvent.pointerDown(edge(), { ...pointer, clientX: 1000 });
+    interrupt();
+    fireEvent.pointerMove(edge(), { ...pointer, clientX: 940 });
+    interrupt();
+    expect(now()).toBe(560);
+    expect(saved()).toBe("500");
+    fireEvent.pointerUp(edge(), { ...pointer, buttons: 0, clientX: 940 });
+    expect(now()).toBe(560);
+    expect(saved()).toBe("560");
+    interrupt();
+    expect(now()).not.toBe(560);
+  });
+
+  it("keeps the width when arrow keys are pressed on an edge that is held but not moved", () => {
+    render(<Page />);
+    fireEvent.pointerDown(edge(), { ...pointer, clientX: 1000 });
+    for (let i = 0; i < 3; i++) press("ArrowLeft");
+    fireEvent.pointerUp(edge(), { ...pointer, buttons: 0, clientX: 1000 });
+    expect(now()).toBe(340);
+    expect(saved()).toBeNull();
+  });
+
+  it("still folds with Enter during a drag", () => {
+    localStorage.setItem(key, "500");
+    render(<Page />);
+    fireEvent.pointerDown(edge(), { ...pointer, clientX: 1000 });
+    fireEvent.pointerMove(edge(), { ...pointer, clientX: 940 });
+    press("Enter");
+    expect(screen.queryByRole("separator")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "패널 펼치기" }));
+    expect(now()).toBe(500);
+    expect(saved()).toBe("500");
+  });
+
   it("goes on when the window changes during a drag and saves the width that was dragged", () => {
     render(<Page />);
     fireEvent.pointerDown(edge(), { ...pointer, clientX: 1000 });
@@ -442,5 +487,78 @@ describe("the Workflow screen", () => {
     await open();
     expect(now()).toBe(640);
     expect(saved()).toBe("640");
+  });
+});
+
+describe("the run flow", () => {
+  const run = structuredClone((waitingReplies as unknown as { reply: { items: Run[] } }[])[1].reply.items[0]);
+  async function open(runId = run.runId) {
+    history.replaceState(null, "", `/runs/${run.taskId}/${runId}`);
+    useWorkspace.setState(initial, true);
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command === "agent_task") throw "failed";
+      const { action } = (args as { request: { action: string } }).request;
+      return { items: action === "get_run" ? [{ ...run, runId }] : [], warnings: [] };
+    });
+    const view = render(<App />);
+    await act(async () => { await vi.dynamicImportSettled(); });
+    fireEvent.click(await screen.findByRole("button", { name: "실행 흐름 보기" }));
+    return view;
+  }
+  const request = () => screen.queryByRole("heading", { name: /실행하기 전에 승인이 필요합니다/ });
+  const button = (name: string | RegExp) => screen.getByRole("button", { name });
+
+  it("shares the width with the Workflow screen and opens again after folding", async () => {
+    localStorage.setItem(key, "500");
+    const first = await open();
+    expect(now()).toBe(500);
+    fireEvent.pointerDown(edge(), { ...pointer, clientX: 1000 });
+    fireEvent.pointerMove(edge(), { ...pointer, clientX: 940 });
+    fireEvent.pointerUp(edge(), { ...pointer, buttons: 0, clientX: 940 });
+    expect(saved()).toBe("560");
+    button("패널 접기").focus();
+    fireEvent.click(button("패널 접기"));
+    expect(screen.queryByRole("separator")).toBeNull();
+    expect(button("패널 펼치기")).toHaveFocus();
+    expect(button("패널 펼치기").closest(".canvas-toolbar")).not.toBeNull();
+    first.unmount();
+    await open();
+    expect(now()).toBe(560);
+  });
+
+  it("keeps the canvas and the selected step while the edge moves and the panel folds", async () => {
+    await open();
+    const card = document.querySelector<HTMLElement>(".graph-step")!;
+    act(() => useWorkspace.getState().select(run.graph!.nodes[0].id));
+    const canvas = document.querySelector(".canvas-side .react-flow")!;
+    const transform = canvas.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform;
+    press("ArrowLeft");
+    fireEvent.click(button("패널 접기"));
+    expect(document.querySelector(".canvas-side .react-flow")).toBe(canvas);
+    expect(card.isConnected).toBe(true);
+    expect(canvas.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform).toBe(transform);
+    expect(useWorkspace.getState().selected).toBe(run.graph!.nodes[0].id);
+    // Choosing a step does not open what the person folded, like the Workflow screen.
+    act(() => useWorkspace.getState().select(run.graph!.nodes[1].id));
+    expect(screen.queryByRole("separator")).toBeNull();
+  });
+
+  it("opens a folded panel to show the approval request asked for on the result screen", async () => {
+    await open();
+    fireEvent.click(button("패널 접기"));
+    fireEvent.click(button(/결과 보기/));
+    fireEvent.click(screen.getAllByRole("button", { name: /승인 요청 보기$/ })[0]);
+    expect(request()).not.toBeNull();
+    await waitFor(() => expect(request()).toHaveFocus());
+  });
+
+  it("opens the panel folded while waiting when the decision could not be submitted", async () => {
+    await open();
+    fireEvent.click(screen.getAllByRole("button", { name: /승인 요청 보기$/ })[0]);
+    fireEvent.click(screen.getByRole("radio", { name: "승인" }));
+    fireEvent.click(button(/^승인 제출/));
+    fireEvent.click(button("패널 접기"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("결정 처리 결과를 확인하지 못했습니다.");
+    expect(button("패널 접기")).toBeVisible();
   });
 });

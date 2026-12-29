@@ -141,8 +141,15 @@ function rule(selector: string, within = "") {
 it("gives the toolbar the whole width when the panel floats, and starts the panel under it", async () => {
   // The smallest window with the sidebar open.
   const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(690);
-  await openPlan(true);
-  expect(find(".workspace-grid")!.className).toContain("inspector-over");
+  // Preview, run flow and edit are drawn by the same grid.
+  for (const open of [openPlan, openFlow, () => openPlan(true)]) {
+    cleanup();
+    await open();
+    const grid = find(".workspace-grid")!;
+    expect(grid.className).toContain("inspector-over");
+    expect(Array.from(grid.children, item => item.className)).toEqual([expect.stringContaining("canvas-side"), "inspector"]);
+    expect(find(".canvas-side")!.firstElementChild!.className).toBe("canvas-toolbar");
+  }
   expect(rule("\n.canvas-toolbar")).toContain("height: var(--toolbar-height)");
   expect(rule(".inspector-over > .inspector")).toContain("inset: var(--toolbar-height) 0 0 auto");
   // Only what is under the toolbar gives way to the panel.
@@ -194,6 +201,9 @@ it("puts the zoom buttons under the canvas, on the plan and on the run flow", as
 it("draws the run flow like the plan: count in the toolbar, one line under the canvas", async () => {
   await openFlow();
   expect(find(".canvas-toolbar .subtle")!.textContent).toBe("5/5 완료");
+  expect(names(".canvas-toolbar")).toEqual(["Canvas", "Steps"]);
+  click("패널 접기");
+  expect(names(".canvas-toolbar")).toEqual(["Canvas", "Steps", "패널 펼치기"]);
   expect(find(".canvas-caption p")!.textContent).toBe("7단계 · 8개 연결 · 실행 당시 계획 · 실행이 끝난 뒤 저장된 단계 결과를 표시합니다");
 });
 
