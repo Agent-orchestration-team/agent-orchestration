@@ -46,9 +46,11 @@ function skipSummary(reason: unknown, failedName?: string) {
 
 // Resolve the opening group in plan order. A step that ran with partial input breaks the chain.
 function blockedSummary(state: StepProgress, id: string) {
-  const skipped = new Set(state.steps.filter(step => step.status === "Skipped").map(step => step.id));
+  const skipped = new Map(state.steps.filter(step => step.status === "Skipped").map(step => [step.id, step.skipReason]));
   const ancestors = new Set([id]);
   for (const target of ancestors) {
+    // An explicitly omitted step is itself the cause, even if its own inputs were missing.
+    if (skipped.get(target) !== "upstream_failed") continue;
     for (const edge of state.edges) {
       if (edge.target_node === target && skipped.has(edge.source_node)) ancestors.add(edge.source_node);
     }
@@ -70,11 +72,14 @@ export function advanceProgress(state: StepProgress, message: unknown): StepProg
   if (!step || !status) return state;
 
   const review = state.steps.find(item => item.review);
-  const revising = status === "Running" && !step.review && step.status === "Completed" && review?.status === "Completed";
+  // A replayed revision has no Running event. Its repeated completion starts the same review cycle.
+  const replay = status === "Completed" && message.reused === true;
+  const revising = (status === "Running" || replay) && !step.review && step.status === "Completed" && review?.status === "Completed";
   // One review request can restart several work steps before the next review.
   const revisions = state.revisions + (revising && !review.requested ? 1 : 0);
   const initialSkips = state.initialSkips && status === "Skipped"
     && (message.reason === "excluded" || message.reason === "rejected" || message.reason === "upstream_failed");
+  const finished = status === "Completed" || (status === "Attention" && step.review && message.reason === undefined);
   const missing = new Set(state.steps.filter(item => item.skipReason === "excluded" || item.skipReason === "rejected" || item.skipReason === "upstream_failed").map(item => item.id));
   const steps = state.steps.map(item => {
     if (state.initialSkips && !initialSkips && item !== step && item.skipReason === "upstream_failed") {
@@ -84,10 +89,10 @@ export function advanceProgress(state: StepProgress, message: unknown): StepProg
     if (item !== step) return item;
     return {
       ...step, status, requested: false,
-      reused: status === "Completed" && message.reused === true,
+      reused: replay,
       skipReason: status === "Skipped" && typeof message.reason === "string" ? message.reason : undefined,
-      missing: status === "Completed" ? state.edges.filter(edge => edge.target_node === item.id && missing.has(edge.source_node)) : undefined,
-      revision: revising || (step.review && status === "Running" && revisions > 0) ? `${revisions}/2` : undefined,
+      missing: finished ? state.edges.filter(edge => edge.target_node === item.id && missing.has(edge.source_node)) : undefined,
+      revision: status === "Running" && (revising || (step.review && revisions > 0)) ? `${revisions}/2` : undefined,
       summary: status === "Skipped" ? skipSummary(message.reason, state.failedName) : undefined,
     };
   });

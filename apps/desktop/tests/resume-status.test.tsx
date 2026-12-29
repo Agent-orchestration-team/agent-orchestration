@@ -188,3 +188,103 @@ it("keeps approval decisions and a single partial badge when exclusions and reje
   expect(screen.getByText("분석의 summary · 빠짐")).toBeVisible();
   expect(screen.getByText("정리의 summary")).toBeVisible();
 });
+
+
+it("opens the fixed interrupted preview without adding a task or artifact to browser storage", async () => {
+  const key = "agent-workspace:browser-preview";
+  const time = "2026-12-17T00:00:00Z";
+  const saved = JSON.stringify([{ taskId, time, request: "예시", runs: [{ runId, time, inputs: {} }] }]);
+  sessionStorage.setItem(key, saved);
+  try {
+    const view = render(<RunsPage />);
+    const open = await screen.findByRole("button", { name: "중단된 실행 예시 실행 열기" });
+    expect(screen.getAllByText("중단됨")).toHaveLength(1);
+    expect(screen.getByText("완료", { selector: ".status" })).toHaveClass("completed");
+    fireEvent.click(open);
+    const route = useWorkspace.getState().route;
+    if (route.screen !== "run") throw Error("Expected the example run");
+    view.rerender(<RunPage taskId={route.taskId} runId={route.runId} />);
+    expect(await screen.findByText("앱이 종료되어 실행이 끝나지 못했습니다.")).toBeVisible();
+    expect(screen.getByText("끝난 단계 1개의 결과는 이 기록에 남아 있습니다.")).toBeVisible();
+    expect(screen.getByText("저장된 결과물이 없습니다.")).toBeVisible();
+    fireEvent.click(screen.getByText("실행 흐름 보기"));
+    fireEvent.click(screen.getByText("Steps"));
+    expect(screen.getByRole("button", { name: /기획안 정리.*완료/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /기준별 비교.*중단됨/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /추천안 도출.*대기/ })).toBeVisible();
+    expect(await backend.query({ action: "list_artifacts" })).toMatchObject({
+      items: [{ runId, taskId, name: "answer.md" }],
+    });
+    expect(await backend.query({ action: "get_run", taskId, runId })).toMatchObject({
+      items: [{ status: "completed", files: ["answer.md"] }],
+    });
+    expect(sessionStorage.getItem(key)).toBe(saved);
+  } finally {
+    sessionStorage.removeItem(key);
+  }
+});
+
+const reviewGraph: Graph = {
+  ...graph, nodes: graph.nodes.map(node => node.id === "작성"
+    ? { ...node, task: { kind: "final_review", partial_input: true } } : node),
+};
+
+function events(plan: Graph) {
+  let progress = startProgress(plan, "request");
+  return (stepId: string, status: string, extra: { reason?: string; reused?: boolean } = {}) => {
+    progress = advanceProgress(progress, {
+      protocolVersion: 1, type: "event", event: "step.status", requestId: "request", runId,
+      sequence: progress.sequence + 1, stepId, status, ...extra,
+    });
+    return progress;
+  };
+}
+
+it("counts a replayed round once before retrying revision two", () => {
+  const send = events(reviewGraph);
+  for (const id of ["분석", "정리", "작성", "분석", "정리", "작성"]) send(id, "Completed", { reused: true });
+  const second = send("분석", "Running");
+  expect(second.steps[0].revision).toBe("2/2");
+  expect(second.steps[3].requested).toBe(true);
+  expect(send("정리", "Running").revisions).toBe(2);
+});
+
+it("stops at a nearer exclusion even when that step could previously use partial inputs", () => {
+  const send = events({
+    ...reviewGraph,
+    nodes: [...reviewGraph.nodes, { id: "후속", name: "후속", type: "work_step" }],
+    edges: [...reviewGraph.edges, { source_node: "작성", target_node: "후속", source_port: "summary", target_port: "자료" }],
+  });
+  send("분석", "Skipped", { reason: "excluded" });
+  send("작성", "Skipped", { reason: "excluded" });
+  send("후속", "Skipped", { reason: "upstream_failed" });
+  const state = send("정리", "Completed", { reused: true });
+  expect(state.steps[4].summary).toBe("뺀 단계 ‘작성’의 결과가 없어 실행하지 않았습니다.");
+});
+
+it("marks attention after a partial final review but not an approval request", async () => {
+  for (const approval of [true, false]) {
+    const send = events(reviewGraph);
+    send("분석", "Skipped", { reason: "excluded" });
+    send("정리", "Completed", { reused: true });
+    if (!approval) send("작성", "Running");
+    const state = send("작성", "Attention", approval ? { reason: "approval" } : {});
+    expect(state.steps[3].missing).toEqual(approval ? undefined : [reviewGraph.edges[1]]);
+    const view = show({
+      ...run, graph: reviewGraph, status: approval ? "waiting_approval" : "needs_review",
+      node_runs: [...nodes.slice(0, 3), { ...nodes[3], status: approval ? "waiting_approval" : "attention" }],
+    });
+    fireEvent.click(await screen.findByText("실행 흐름 보기"));
+    fireEvent.click(screen.getByText("Steps"));
+    if (approval) {
+      expect(screen.getByRole("button", { name: /작성.*승인 대기/ })).toBeVisible();
+      expect(screen.queryByText("일부 입력")).toBeNull();
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: /작성.*확인 필요.*일부 입력/ }));
+      expect(screen.getByText(/일부 입력으로 실행했습니다/)).toBeVisible();
+      expect(screen.getByText("분석의 summary · 빠짐")).toBeVisible();
+      expect(screen.getByText("정리의 summary")).toBeVisible();
+    }
+    view.unmount();
+  }
+});

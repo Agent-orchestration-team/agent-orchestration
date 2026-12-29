@@ -68,9 +68,9 @@ export function savedSteps(graph: Graph, run: Run): SavedStep[] {
     if (!node) continue;
     const base = { id, name, review: task?.kind === "final_review" };
     if (node.status === "running" && paused) result.push({ ...base, status: "Paused" });
-    if (node.status === "completed") {
+    if (node.status === "completed" || (node.status === "attention" && base.review)) {
       const reused = currentlyReused(node);
-      const step: SavedStep = { ...base, status: "Completed", reused,
+      const step: SavedStep = { ...base, status: node.status === "attention" ? "Attention" : "Completed", reused,
         missing: graph.edges.filter(edge => edge.target_node === id && missing.has(edge.source_node)) };
       if (reused && node.reused_from) {
         step.detail = `Run ${node.reused_from.run_id.slice(0, 8)}의 결과를 다시 썼습니다. 이 실행에서는 모델을 부르지 않았습니다.`;
