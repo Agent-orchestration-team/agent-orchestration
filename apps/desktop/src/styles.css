@@ -2426,7 +2426,7 @@ code {
   }
 }
 /* Too narrow for both, for example the smallest window with the sidebar open: one at a time. */
-@container (max-width: 721px) {
+@container (max-width: 739px) {
   .artifact-list {
     width: 100%;
     border-right: 0;
