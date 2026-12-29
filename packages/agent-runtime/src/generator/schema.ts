@@ -35,8 +35,11 @@ const policy = z.enum(['none', 'before_run']);
 // The plan: no default, so plans that omit the mark parse unchanged; read it with hitlPolicy().
 const task = baseTask.extend({ hitl_policy: policy.optional(), hitl_reason: hitlReason.optional() }).strict();
 // The model reply: strict structured output requires every property, so "no reason" is null there and both fields are
-// required in the sent schema (responseJsonSchema). A recorded reply that omits them reads like an older plan.
-const wireTask = baseTask.extend({ hitl_policy: policy.optional(), hitl_reason: hitlReason.nullable().optional() }).strict();
+// required in the sent schema (responseJsonSchema). The policy is required here too: prompt mode (providers/structured.ts)
+// does not enforce the schema, and a missing mark read as "none" would drop a confirmation the user asked for.
+const wirePolicy = z.enum(policy.options, { error: i => i.input === undefined
+  ? 'hitl_policy가 빠졌습니다. 실행 전 확인 규칙에 따라 none 또는 before_run을 적으세요.' : undefined });
+const wireTask = baseTask.extend({ hitl_policy: wirePolicy, hitl_reason: hitlReason.nullable().optional() }).strict();
 // A plan has no null reason: a null in the reply becomes an absent field.
 const generatedTask = wireTask.transform(({ hitl_reason, ...rest }) => typeof hitl_reason === 'string' ? { ...rest, hitl_reason } : rest);
 const draft = <T extends z.ZodType>(task: T) => z.object({
@@ -94,7 +97,7 @@ export type GeneratorRequest = z.infer<typeof GeneratorRequestSchema>;
 export function responseJsonSchema(): Record<string, unknown> {
   const schema = z.toJSONSchema(wireDraft) as Record<string, unknown>;
   delete schema.$schema;
-  // Legacy records may omit prerequisites, partial_input and the approval mark; wire responses must explicitly include them.
+  // Defaults and optional fields (prerequisites, partial_input, hitl_reason) are for reading; wire responses must explicitly include them.
   function requireAll(value: unknown): void {
     if (!value || typeof value !== 'object') return;
     if (!Array.isArray(value)) {
@@ -107,8 +110,8 @@ export function responseJsonSchema(): Record<string, unknown> {
   requireAll(schema);
   return schema;
 }
-/** The plan generator's Structured Output. The validator is the same schema validate.ts checks before graph rules. */
+/** The plan generator's Structured Output. The validator is the schema normalize.ts reads a reply with, before graph rules. */
 let draftOutput: StructuredOutput<DraftResponse> | undefined;
 export function workflowDraftOutput(): StructuredOutput<DraftResponse> {
-  return draftOutput ??= defineStructuredOutput('workflow_draft', DraftResponseSchema as unknown as z.ZodType<DraftResponse>, responseJsonSchema());
+  return draftOutput ??= defineStructuredOutput('workflow_draft', GeneratedDraftSchema as unknown as z.ZodType<DraftResponse>, responseJsonSchema());
 }

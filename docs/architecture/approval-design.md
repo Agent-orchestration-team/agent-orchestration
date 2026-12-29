@@ -328,7 +328,7 @@ develop f3c94c1의 코드를 그대로 불러, 고정 응답으로만 돌렸습�
 
 ### 4.6 승인 지점이 실제로 켜지는 조건
 
-- **정한 방식: A1은 계획 스키마(`DraftResponseSchema`)와 계획 검사만 `hitl_policy`를 받게 합니다. 생성 경로는 표시를 뺀 스키마(`GeneratedDraftSchema`)를 쓰며, 이 스키마를 응답 스키마로 보내고 모델 응답도 이 스키마로 검사합니다. 생성 경로에 표시를 여는 것은 A2 하나입니다.** → A2(KAN-75)에서 열었습니다. 이제 `GeneratedDraftSchema`는 두 필드를 받고, 아래의 생성 경로 거부는 A2 전까지의 동작입니다.
+- **정한 방식: A1은 계획 스키마(`DraftResponseSchema`)와 계획 검사만 `hitl_policy`를 받게 합니다. 생성 경로는 표시를 뺀 스키마(`GeneratedDraftSchema`)를 쓰며, 이 스키마를 응답 스키마로 보내고 모델 응답도 이 스키마로 검사합니다. 생성 경로에 표시를 여는 것은 A2 하나입니다.** → A2(KAN-75)에서 열었습니다. 이제 `GeneratedDraftSchema`는 두 필드를 받고 `hitl_policy`가 빠진 응답은 거부해 보정하며, 아래의 생성 경로 거부는 A2 전까지의 동작입니다.
   - 생성 경로: 모델 응답에 `hitl_policy`·`hitl_reason`이 있으면 다른 모르는 필드처럼 `SCHEMA_INVALID`로 거부하고 보정(repair)으로 보냅니다. 그래서 실행 가능한 계획으로 저장되지 않습니다.
   - 계획 스키마로 읽는 것: 저장된 계획, 옛 기록, 테스트용 계획입니다.
   - KAN-63 PR #122가 이렇게 구현했습니다(`generator/schema.ts`의 `GeneratedDraftSchema`, `generator/normalize.ts`의 `validateDraft(…, GeneratedDraftSchema)`). 이 문서를 쓴 시점에 #122는 `develop`에 합쳐지지 않았습니다.

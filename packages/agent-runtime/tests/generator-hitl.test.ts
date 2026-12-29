@@ -6,8 +6,7 @@ import { validateDraft, MAX_APPROVAL_POINTS } from '../src/generator/validate.js
 import { generateWorkflow } from '../src/generator/generate.js';
 import { DEMO_REQUEST, sampleDraft } from '../src/generator/demo.js';
 import { buildContext, SYSTEM_PROMPT } from '../src/generator/prompt.js';
-import { createOpenAIProvider, type GenerationProvider } from '../src/generator/provider.js';
-import { DEFAULT_FACTCHAT_URL } from '../src/providers/config.js';
+import { createGenerationProvider, type GenerationProvider } from '../src/generator/provider.js';
 import { draftRevisionRequest } from '../src/generator/revise.js';
 import { diffDrafts, revisionReport } from '../src/generator/revision-report.js';
 import { executeDraft, type StepCall } from '../src/execution/run.js';
@@ -31,6 +30,12 @@ function reply(marks: Record<string, string | null> = {}, request: GeneratorRequ
   const d = sampleDraft(request);
   if (request.draft_revision) d.intent = { ...structuredClone(request.draft_revision.previous_draft.intent), requirements: [...request.confirmed_requirements] };
   for (const n of d.workflow!.nodes) if (n.task) Object.assign(n.task, n.id in marks ? { hitl_policy: 'before_run', hitl_reason: marks[n.id] } : { hitl_policy: 'none', hitl_reason: null });
+  return d;
+}
+/** A plan written before the marks existed: neither field on any task. */
+function unmarked(): DraftResponse {
+  const d = sampleDraft();
+  for (const n of d.workflow!.nodes) if (n.task) { delete n.task.hitl_policy; delete n.task.hitl_reason; }
   return d;
 }
 const marksOf = (d: DraftResponse) => Object.fromEntries(d.workflow!.nodes.filter(n => hitlPolicy(n.task) === 'before_run').map(n => [n.id, n.task!.hitl_reason ?? null]));
@@ -58,7 +63,7 @@ test('계획 스키마는 작업 단계의 hitl_policy·hitl_reason을 받는다
 });
 
 test('표시가 없는 옛 계획은 바뀌지 않고 그대로 읽히며 확인하지 않는 단계("none")다', () => {
-  const old = sampleDraft();
+  const old = unmarked();
   assert.ok(!JSON.stringify(old).includes('hitl_'));
   const r = checked(old);
   assert.equal(r.validation.passed, true);
@@ -113,7 +118,7 @@ test(`실행 전 확인은 한 계획에 ${MAX_APPROVAL_POINTS}개까지이고 �
 
 test('확인 이유는 실행 전 확인 단계에만 둔다(더 좁은 쪽)', () => {
   for (const policy of [undefined, 'none']) {
-    const d = sampleDraft();
+    const d = unmarked();
     Object.assign(task(d, 'write'), policy ? { hitl_policy: policy } : {}, { hitl_reason: '확인합니다.' });
     const errors = checked(d).validation.errors;
     assert.deepEqual(errors.map(e => [e.code, e.node_id, e.path]), [['APPROVAL_REASON_WITHOUT_POINT', 'write', 'workflow.nodes.4.task.hitl_reason']]);
@@ -135,20 +140,20 @@ test('보내는 생성 스키마는 두 필드를 모두 요구하고, 이유 �
   assert.deepEqual(sent.properties.hitl_policy, { type: 'string', enum: ['none', 'before_run'] });
   // The line-break rule is a local check: no new regular expression goes to the providers.
   assert.deepEqual(sent.properties.hitl_reason, { anyOf: [{ type: 'string', minLength: 1, maxLength: 400 }, { type: 'null' }] });
-  // Both request formats of the adapter send this schema in strict mode.
-  for (const gatewayBaseUrl of [undefined, DEFAULT_FACTCHAT_URL]) {
+  // Both strict request formats send this schema.
+  for (const env of [{ AI_BACKEND: 'direct', OPENAI_API_KEY: 'test-key' }, { AI_BACKEND: 'factchat', FACTCHAT_API_KEY: 'test-key' }]) {
     let body: any;
-    const provider = createOpenAIProvider({ key: 'test-key', model: 'test-model', ...(gatewayBaseUrl && { gatewayBaseUrl }) }, async (_url, init) => {
+    const provider = createGenerationProvider({ ...env, WORKFLOW_PROVIDER: 'openai', WORKFLOW_MODEL: 'test-model' }, async (_url, init) => {
       body = JSON.parse(String(init!.body)); return new Response('{}', { status: 400 });
     });
     await assert.rejects(provider.generate({ system: SYSTEM_PROMPT, context: buildContext(input()), maxOutputTokens: 1000, signal: new AbortController().signal }));
-    const format = gatewayBaseUrl ? body.response_format.json_schema : body.text.format;
+    const format = env.AI_BACKEND === 'factchat' ? body.response_format.json_schema : body.text.format;
     assert.equal(format.strict, true);
     assert.deepEqual(format.schema, schema);
   }
 });
 
-test('저장하는 계획에는 null 이유가 없고, 표시가 없던 응답은 옛 계획처럼 읽힌다', async () => {
+test('저장하는 계획에는 null 이유가 없다', async () => {
   const raw = reply({ write: '비교 결과를 확인하기로 했습니다.', compare: null });
   const r = await generateWorkflow(input(), sequence([raw]));
   assert.equal(r.outcome, 'draft', JSON.stringify(r.validation?.errors));
@@ -160,8 +165,45 @@ test('저장하는 계획에는 null 이유가 없고, 표시가 없던 응답�
   assert.deepEqual(codes(raw), Array(4).fill('SCHEMA_INVALID'));
   // The candidate kept for diagnosis is the reply as received.
   assert.deepEqual(r.attempts[0]!.candidate, raw);
-  const old = await generateWorkflow(input(), sequence([sampleDraft()]));
-  assert.deepEqual(old.response, sampleDraft());
+});
+
+test('hitl_policy가 빠진 응답은 none으로 읽지 않고 거부해 보정한다. 저장된 옛 계획은 그대로 읽는다', async () => {
+  const reason = '비교 결과를 확인하기로 했습니다.', path = 'workflow.nodes.4.task.hitl_policy';
+  const missing = reply({ write: reason }); delete task(missing, 'write').hitl_policy; delete task(missing, 'write').hitl_reason;
+  const provider = sequence([missing, reply({ write: reason })]);
+  const r = await generateWorkflow(input(), provider);
+  assert.deepEqual(r.attempts[0]!.validation.errors.map(e => [e.code, e.path]), [['SCHEMA_INVALID', path]]);
+  assert.match(r.attempts[0]!.validation.errors[0]!.message, /hitl_policy가 빠졌습니다/);
+  assert.deepEqual(JSON.parse(provider.contexts[1]!).repair.previous_candidate, missing);
+  assert.deepEqual([r.outcome, r.stats.repairs], ['draft', 1]);
+  assert.deepEqual(marksOf(r.response!), { write: reason });
+  // Without a repair left the plan is not saved as runnable. A reply without any mark names every step.
+  const failed = await generateWorkflow(input(), sequence([unmarked()]), { maxRepairs: 0 });
+  assert.deepEqual([failed.outcome, failed.error?.code, failed.response], ['failed', 'VALIDATION_FAILED', null]);
+  assert.deepEqual(failed.validation!.errors.map(e => e.path), [1, 2, 3, 4, 5].map(i => `workflow.nodes.${i}.task.hitl_policy`));
+  // Only the policy is required here: a missing reason loses no confirmation, and the plan keeps the reason optional.
+  const noReason = reply({ write: null }); delete task(noReason, 'write').hitl_reason;
+  assert.deepEqual(marksOf((await generateWorkflow(input(), sequence([noReason]))).response!), { write: null });
+  // The same plan, stored: still read, checked and revised as a plan that does not ask.
+  assert.equal(checked(unmarked()).validation.passed, true);
+  const request = draftRevisionRequest({ outcome: 'draft', request: input(), response: unmarked() }, '보고서 단계 이름을 바꿔줘');
+  assert.deepEqual(request.draft_revision!.previous_draft, unmarked());
+  assert.equal((await generateWorkflow(request, sequence([reply({}, request)]))).stats.repairs, 0);
+});
+
+test('학교 Gateway의 Claude(prompt 방식): 형식을 강제하지 않아 hitl_policy가 빠지면 보정을 거친다', async () => {
+  const reason = '비교 결과를 확인하기로 했습니다.', bodies: any[] = [];
+  const missing = reply({ write: reason }); delete task(missing, 'write').hitl_policy; delete task(missing, 'write').hitl_reason;
+  const replies = [missing, reply({ write: reason })];
+  const provider = createGenerationProvider({ AI_BACKEND: 'factchat', FACTCHAT_API_KEY: 'test-key', WORKFLOW_PROVIDER: 'claude', WORKFLOW_MODEL: 'test-model' }, async (_url, init) => {
+    bodies.push(JSON.parse(String(init!.body)));
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(replies[bodies.length - 1]) } }] });
+  });
+  assert.equal(provider.structuredMode, 'prompt');
+  const r = await generateWorkflow(input(), provider);
+  assert.equal(bodies[0].response_format, undefined);
+  assert.deepEqual([r.outcome, r.stats.repairs, bodies.length], ['draft', 1, 2], JSON.stringify(r.validation?.errors));
+  assert.deepEqual(marksOf(r.response!), { write: reason });
 });
 
 const section = (from: string, to: string) => SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf(`\n${from}\n`), SYSTEM_PROMPT.indexOf(`\n${to}\n`));
@@ -181,6 +223,7 @@ test('생성 프롬프트는 승인 근거를 새 계획과 수정으로 나누�
   assert.match(revision, /confirmed_requirements에 확인하겠다는 문장이 있어도 그것을 이유로 표시를 다시 붙이거나 빼지 않는다/);
   const repair = SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf('\n보정:\n'));
   assert.match(lineOf(repair, '- APPROVAL_POINT_LIMIT'), /previous_draft에서 유지할 표시도 아닌/);
+  assert.match(lineOf(repair, '- hitl_policy가 빠졌거나'), /none으로만 채우지 말고.*before_run과 한 줄 이유, 아니면 none과 null/);
   assert.match(lineOf(repair, '- hitl_reason이 잘못된 작업'), /APPROVAL_REASON_WITHOUT_POINT.*SCHEMA_INVALID/);
   assert.match(lineOf(repair, '- before_run이면'), /hitl_policy는 유지하고 .*한 줄/);
   assert.match(lineOf(repair, '- none이거나 없으면'), /hitl_reason은 null/);
@@ -213,7 +256,7 @@ test('계획 수정: 이전 모델만 쓴 확인 문장은 확정 조건에 섞�
 function repairByRule(context: string, keep: string[]): DraftResponse {
   const { previous_candidate, validation_errors } = JSON.parse(context).repair;
   const nodes = previous_candidate.workflow.nodes;
-  const oneLine = (s: unknown) => String(s).replace(/\s+/g, ' ').trim().slice(0, 400) || '확인하기로 했습니다.';
+  const oneLine = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 400) || '확인하기로 했습니다.';
   const fix = (n: any) => {
     if (n.task.hitl_policy === 'before_run' || keep.includes(n.id)) Object.assign(n.task, { hitl_policy: 'before_run', hitl_reason: oneLine(n.task.hitl_reason) });
     else Object.assign(n.task, { hitl_policy: 'none', hitl_reason: null });
@@ -221,7 +264,7 @@ function repairByRule(context: string, keep: string[]): DraftResponse {
   const limit = () => { for (const n of nodes) if (n.task?.hitl_policy === 'before_run' && !keep.includes(n.id)) Object.assign(n.task, { hitl_policy: 'none', hitl_reason: null }); };
   for (const e of validation_errors) {
     if (e.code === 'APPROVAL_POINT_LIMIT') limit();
-    if (e.path.endsWith('.hitl_reason')) fix(nodes[Number(e.path.split('.')[2])]);
+    if (/\.hitl_(policy|reason)$/.test(e.path)) fix(nodes[Number(e.path.split('.')[2])]);
   }
   // A schema error hides the later checks: look at every mark in the same repair.
   if (validation_errors.some((e: any) => e.code === 'SCHEMA_INVALID')) {
@@ -240,7 +283,9 @@ test('보정 지시대로 고친 후보는 한 번에 통과한다', async () =>
   const all = Object.fromEntries(WORK_STEPS.map(id => [id, reason]));
   const cases: [name: string, first: DraftResponse, keep: string[], codes: string[], marks: Record<string, string>][] = [
     ['none의 여러 줄 이유', edited({}, { write: { hitl_reason: broken } }), [], ['SCHEMA_INVALID'], {}],
-    ['hitl_policy가 없는 여러 줄 이유', absent, [], ['SCHEMA_INVALID'], {}],
+    ['hitl_policy가 없는 여러 줄 이유', absent, [], ['SCHEMA_INVALID', 'SCHEMA_INVALID'], {}],
+    ['hitl_policy가 모두 없고 사용자가 확인을 요청한 단계가 있음', unmarked(), ['write'], Array(5).fill('SCHEMA_INVALID'), { write: '확인하기로 했습니다.' }],
+    ['hitl_policy 값이 틀림', edited({}, { write: { hitl_policy: 'always' } }), [], ['SCHEMA_INVALID'], {}],
     ['before_run의 여러 줄 이유', reply({ write: broken }), ['write'], ['SCHEMA_INVALID'], { write: '첫 줄 둘째 줄' }],
     ['none의 401자 이유', edited({}, { write: { hitl_reason: '가'.repeat(401) } }), [], ['SCHEMA_INVALID'], {}],
     ['none의 한 줄 이유', edited({ write: reason }, { compare: { hitl_reason: '확인' } }), ['write'], ['APPROVAL_REASON_WITHOUT_POINT'], { write: reason }],
@@ -355,7 +400,7 @@ test('계획 수정: 이전 계획의 표시를 문맥에 그대로 싣고, 유�
 });
 
 test('수정 비교: 표시가 없는 것과 none은 같다', () => {
-  const absent = sampleDraft(), none = sampleDraft();
+  const absent = unmarked(), none = unmarked();
   for (const id of WORK_STEPS) task(none, id).hitl_policy = 'none';
   const before = JSON.stringify(none);
   assert.deepEqual(diffDrafts(absent, none), []);
@@ -381,7 +426,7 @@ async function runPlan(response: DraftResponse, inputs: Record<string, string>) 
 const shortInputs = { proposals: '원본 A: 짧은 개발 기간. B: 높은 사용자 가치. C: 차별 기능.', requirements: '첨부 자료만 사용' };
 
 test('승인한 표시는 실행을 바꾸지 않는다: 손으로 before_run을 넣고 모두 승인한 계획은 끝까지 돌고 단계 프롬프트가 같다', async () => {
-  const plain = await runPlan(sampleDraft(), shortInputs);
+  const plain = await runPlan(unmarked(), shortInputs);
   const asked = await runPlan(marked(['compare', 'write', 'review'], '사용자가 확인하기로 했습니다.'), shortInputs);
   assert.equal(asked.record.status, 'completed');
   assert.equal(asked.record.status, plain.record.status);

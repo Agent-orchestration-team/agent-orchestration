@@ -103,7 +103,7 @@ Schema 원본은 `src/generator/schema.ts`, 자동 생성 JSON은 `schemas/workf
 | 모델에 보내는 응답 Schema | 필수. `none` 또는 `before_run` | 필수. 이유가 없으면 `null` |
 | 저장하는 계획(`response`) | 선택. 없으면 `none`과 같다 | 선택. `null`은 저장하지 않고 필드를 뺀다 |
 
-두 필드가 없는 옛 계획은 그대로 읽히며 묻지 않는 계획이다. 응답에 두 필드가 빠져도 로컬 검사는 옛 계획처럼 받는다.
+두 필드가 없는 옛 계획은 그대로 읽히며 묻지 않는 계획이다. 모델 응답은 다르다. `hitl_policy`가 빠지면 `none`으로 읽지 않고 `SCHEMA_INVALID`로 거부해 보정한다. 형식을 강제하지 않는 연결(학교 Gateway의 Claude)에서 사용자가 요청한 확인이 조용히 사라지지 않게 하려는 것이다. `hitl_reason`만 빠진 응답은 이유가 없는 것으로 읽는다.
 
 ## 호출과 보정 한도
 

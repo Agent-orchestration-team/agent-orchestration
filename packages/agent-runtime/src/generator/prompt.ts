@@ -87,6 +87,7 @@ export const SYSTEM_PROMPT = `너는 캡디 Workflow 초안 설계자다. 사용
 - NOT_REVIEWED이면 해당 작업의 결과가 다른 작업이나 final_review로 이어지도록 연결하고, 필요 없는 작업이면 제거한다. REVIEW_RESULT_MISSING이면 메시지의 끝 작업 결과를 final_review의 별도 필수 입력 포트로 연결한다. PARTIAL_INPUT_NOT_FAN_IN이면 해당 작업의 partial_input을 false로 둔다.
 - 실행 전 확인 규칙에 맞는 작업의 hitl_policy와 hitl_reason은 그대로 유지한다. 다른 오류를 고치면서 표시를 새로 붙이거나 빼지 않는다.
 - APPROVAL_POINT_LIMIT이면 승인 근거가 요구하지 않고 previous_draft에서 유지할 표시도 아닌 before_run을 none으로, 그 작업의 hitl_reason은 null로 바꾼다. 그래도 3개를 넘으면 임의로 빼지 말고 질문 상태를 반환한다.
+- hitl_policy가 빠졌거나 값이 잘못된 작업(path가 hitl_policy로 끝나는 SCHEMA_INVALID)은 none으로만 채우지 말고 실행 전 확인 규칙으로 다시 정한다. 승인 근거가 그 작업의 확인을 요구하거나 previous_draft에서 유지할 표시면 before_run과 한 줄 이유, 아니면 none과 null이다.
 - hitl_reason이 잘못된 작업(APPROVAL_REASON_WITHOUT_POINT, 또는 path가 hitl_reason으로 끝나는 SCHEMA_INVALID)은 그 작업의 hitl_policy를 보고 고친다.
   - before_run이면 hitl_policy는 유지하고 hitl_reason을 줄바꿈 없는 한 줄, 1~400자로 고친다.
   - none이거나 없으면 hitl_policy는 none, hitl_reason은 null로 둔다. 승인 근거가 그 작업의 확인을 요구하거나 previous_draft에서 유지할 표시일 때만 before_run과 한 줄 이유로 고친다. 이유가 적혀 있다는 것만으로 before_run으로 바꾸지 않는다.
