@@ -1300,8 +1300,81 @@ code {
   flex: 1;
   min-height: 0;
 }
-.workspace-grid.inspector-hidden {
+/* The panel edge is movable (InspectorSplit). These win over the fixed widths by window size below. */
+.workspace-grid.resizable {
+  display: grid;
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) var(--inspector-width);
+}
+.workspace-grid.inspector-hidden,
+.workspace-grid.inspector-over {
   grid-template-columns: minmax(0, 1fr);
+}
+.resizable > .inspector {
+  position: relative;
+  width: auto;
+  z-index: auto;
+  box-shadow: none;
+}
+.inspector-over > .inspector {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: var(--inspector-width);
+  z-index: 5;
+  box-shadow: -10px 0 30px #4a3d2112;
+}
+/* Cards, list rows and buttons (one of them folds the panel) stay out from under it. */
+.inspector-over .canvas-side {
+  padding-right: var(--inspector-width);
+}
+.inspector-over .canvas-toolbar {
+  flex-wrap: wrap;
+}
+.inspector-edge {
+  position: absolute;
+  inset: 0 auto 0 -5px;
+  width: 9px;
+  z-index: 6;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+}
+.inspector-edge::before {
+  content: '';
+  position: absolute;
+  inset: 0 3px;
+}
+.inspector-edge::after {
+  content: '';
+  position: absolute;
+  top: calc(50% - 18px);
+  left: 2px;
+  width: 5px;
+  height: 36px;
+  border: 1px solid var(--shell);
+  border-radius: 4px;
+  background: #bdb9ae;
+}
+.inspector-edge:is(:hover, :focus-visible, .dragging)::before,
+.inspector-edge:is(:hover, :focus-visible, .dragging)::after {
+  background: var(--focus);
+}
+.inspector-edge > span {
+  display: none;
+  position: absolute;
+  top: calc(50% - 13px);
+  right: 14px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: #302b23;
+  color: #eee4d1;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.inspector-edge:is(:focus-visible, .dragging) > span {
+  display: block;
 }
 .canvas-side {
   display: flex;
@@ -1581,6 +1654,16 @@ code {
 .inspector-tabs button.active {
   border-bottom-color: #8f8069;
   color: #62543d;
+}
+.inspector-tabs .panel-toggle {
+  margin: -7px -7px 0 auto;
+  border: 0;
+  border-radius: 8px;
+  padding: 0;
+  color: var(--focus);
+}
+.canvas-toolbar .panel-toggle {
+  margin-block: -3px;
 }
 .inspector-tabs button > span {
   font-size: 8px;
