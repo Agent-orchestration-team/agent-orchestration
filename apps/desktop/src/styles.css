@@ -2274,6 +2274,21 @@ code {
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
+.artifacts-page :is(.query-warnings, .loading, code, .markdown-image) {
+  font-size: 13px;
+}
+.artifacts-page .button {
+  height: 32px;
+  padding: 0 13px;
+  border: 1px solid #bdb9ae;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+.artifacts-page .button:hover:not(:disabled) {
+  background: var(--hover);
+}
 .artifact-list,
 .artifact-reader {
   display: flex;
@@ -2320,6 +2335,9 @@ code {
   padding: 0;
   font-size: 13px;
 }
+.artifact-list .empty-symbol {
+  display: none;
+}
 .artifact-list .empty h2 {
   font-size: 16px;
   font-weight: 600;
@@ -2361,6 +2379,8 @@ code {
 }
 .artifact-back {
   display: none;
+  width: 28px;
+  height: 28px;
 }
 .artifact-scroll {
   flex: 1;
