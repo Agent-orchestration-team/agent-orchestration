@@ -351,6 +351,8 @@ test('앱 경로(KAN-39 뒤): 갈래 3개 병렬 계획이 계획 검사를 통�
   // The app runs plans in request mode: the input node carries the request as user_request.
   parallel.response.workflow.nodes[0].output_ports[0].name = 'user_request';
   for (const e of parallel.response.workflow.edges) if (e.source_node === 'input') e.source_port = 'user_request';
+  // Here the plan is a model reply, which must carry the approval mark (KAN-75).
+  for (const n of parallel.response.workflow.nodes) if (n.task) n.task.hitl_policy = 'none';
   const root = await mkdtemp(join(tmpdir(), 'parallel-run-'));
   try {
     // A provider that answers plan generation with the parallel plan: the app's own plan check (validateDraft) decides.

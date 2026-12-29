@@ -233,7 +233,7 @@
 | Inspector `Preview`의 실행 방식(`features/Workflow.tsx:389-393`, `.mini-metrics`) | 「승인 지점 n」 하나 추가. 0이면 보이지 않음 |
 
 - 「실행 전 승인」이라는 말은 쓰지 않는다. 계획 전체를 시작하기 전의 「실행 전 확인」 창과 `실행 승인` 버튼(`features/Workflow.tsx:435,490`)과 헷갈린다.
-- 계획을 만드는 쪽은 아직 승인 지점을 붙이지 않는다. 실제 계획에 이 표시가 나오는 것은 생성 규칙(승인 설계 5장 A2) 뒤다.
+- 계획 생성기는 사용자가 요청이나 계획 수정에 확인하겠다고 적었을 때만 승인 지점을 붙인다(KAN-75, 승인 설계 5장 A2). 적지 않은 계획에는 이 표시가 없다.
 
 ### 4.2 맨 아래 줄
 
@@ -860,7 +860,7 @@
 | C8 | 화면 표시가 이어하기 기록 필드를 쓰지 않는다. 조회 쪽은 KAN-60(#115)으로 해결됐다: Rust `workspace_query`의 `Run`이 `resumed_from`·`resume`·`partial`·`node_runs`를 읽어 `get_run`에 기록의 이름 그대로 넘기고(형식이 어긋난 값은 그 값만 뺌), 화면 `Run` 형식과 검사도 이 값(`node_runs[]`의 `status`·`blocked_by`·`skip_reason`·`reused_from`·`attempts[].cause` 포함)을 받는다. 남은 것은 화면 표시(KAN-53, #102)다: 실행 기록 화면의 작업 단계 상태는 아직 `steps`의 저장 항목만으로 정한다(`nodeStatuses`. Input은 언제나 「완료」, Output은 실행 전체가 `completed`일 때만 「완료」이고 그 밖에는 「미실행」). 저장 항목이 없는 작업 단계는 실패·막힘·뺀 단계 모두 「미실행」으로 보이고, 앞선 시도의 항목이 남은 단계는 마지막 항목의 판정·이슈에 따라 「수정 필요」·「검토 필요」·「완료」로 보인다(예: 자동 수정 뒤 두 번째 검토가 실패해도 첫 검토가 수정을 요청했으면 「수정 필요」, `packages/agent-runtime/tests/resume-keyed.test.ts:183-188`). 5.5의 기록 쪽 표시 전에 필요하다. 목록 줄(`list_runs`)과 `get_run`이 받는 값이 다르다: 목록 줄은 `resumed`·`hasPartial`만, 나머지는 `get_run`만(5.5 머리) | `apps/desktop/src-tauri/src/workspace/mod.rs:169-192,614-647`, `domain/workspace.ts:40-45,84-101`, `features/Run.tsx:26-38`, `components/ui.tsx:10-17` |
 | C9 | 일부 입력으로 실행한 단계를 가리키는 기록 필드가 없다. Runtime은 이 사실을 단계 프롬프트(`missing_inputs`)에만 넣는다. 화면은 계획 연결과 `node_runs`로 다시 판단해야 해서(5.5.3) Runtime 규칙과 어긋날 수 있다 | `packages/agent-runtime/src/execution/step.ts:86-87`, `packages/agent-runtime/src/execution/partial.ts:37-40` |
 | C10 | 기록 상태 `running`이 「실행 중으로 기록됨」 + 회전 아이콘이라, 앱이 꺼져 끝나지 못한 기록도 도는 것처럼 보인다(5.5.5) | `components/ui.tsx:9,26,41,49` |
-| C11 | 승인 대기를 보이는 화면이 없다. KAN-64와 KAN-72는 값을 읽는 데까지다(승인 설계 4.5). 지금 화면에서 실행 배지는 값 이름 `waiting_approval`이 빈 원과 함께 글자 그대로 보이고, 기다리는 단계는 「미실행」이며, Runs 통계 「확인 필요」에 들지 않는다. 다른 화면에 있을 때의 토스트는 「실행이 끝났습니다 · 승인을 기다립니다. …」가 된다. 승인 지점을 만드는 생성 규칙(A2)이 아직 없어 실제 계획에서는 나오지 않는다 | `components/ui.tsx:4-34`, `features/Run.tsx:26-38`, `features/Library.tsx:169`, `app/store.ts:152`, `domain/run.ts:97-98` |
+| C11 | 해결됨(KAN-76 #156, KAN-77 #166, KAN-75 #153). 승인 대기가 화면에 보인다: 실행 배지와 기다리는 단계의 배지는 「승인 대기」이고(결정한 기록은 「승인 대기 · 결정함」), Runs 통계 「확인 필요」에는 결정하지 않은 승인 대기가 들어간다. 다른 화면에 있을 때의 토스트는 「실행이 끝났습니다」 없이 「승인을 기다리며 멈췄습니다 · …」다. 결과 화면에 기다리는 단계와 승인 요청, 승인·거절 선택이 있다. 계획 생성기는 사용자가 확인하겠다고 적은 단계에 승인 지점을 붙인다(A2). 실제 모델이 이 규칙을 따르는지는 Live 평가에서 확인할 예정이다 | `components/ui.tsx:45-46,69-70,79-80`, `domain/stepStatus.ts:8,82-83`, `features/Library.tsx:170`, `app/store.ts:157,199`, `domain/run.ts:101-102`, `features/Run.tsx:33,67,128` |
 | C12 | `APPROVAL_REJECTED`의 문구가 없다. 지금 규칙으로는 「저장된 계획과 실행 환경을 확인하세요.」가 오류 상자에 보여, 사용자가 거절해서 끝난 것을 알 수 없다(5.6.5) | `domain/run.ts:42-52`, `features/Run.tsx:93-97,177,316-324` |
 | C13 | 이미 결정한 승인 대기 기록이 목록과 결과 화면에서 계속 「승인 대기」로 보인다(C11을 고친 뒤의 이야기다). 조회 쪽은 KAN-72로 해결됐다: `workspace_query`의 실행 줄(목록, 계획 조회, `get_run`)에 `approvalDecided: true`가 붙는다. 남은 것은 화면 표시다(5.6.1의 D22). 값이 없으면 결정한 기록을 찾지 못했다는 뜻일 뿐, 결정하지 않았다는 뜻이 아니다(계약 3.10 「거절」). 무엇을 결정했는지, 어느 실행으로 이어졌는지는 이 값에 없다 | `apps/desktop/src-tauri/src/workspace/mod.rs:506-533`, `domain/workspace.ts:42-43` |
 | C14 | 해결됨(KAN-72). 거절의 영향이 `approval_request.reject_impact`로 온다(5.6.2). 화면은 막히는 단계를 계산하거나 단계별 값을 합치지 않는다. 최종 검토까지 막힐 때 함께 실행하지 않는 단계는 같은 기록의 `node_runs[].status`(`pending`·`queued`)로 읽는다 | `packages/agent-runtime/src/execution/partial.ts:48-69`, `domain/workspace.ts:35-37` |
