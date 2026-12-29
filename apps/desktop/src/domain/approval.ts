@@ -17,14 +17,18 @@ export const rejectedToEnd = (run: Pick<Run, "error">) => run.error === "APPROVA
 export const primaryFile = (run: Pick<Run, "files">): FileName | undefined => (run.files.includes("answer.md") ? "answer.md" : run.files[0]);
 export const shortRun = (id: string) => `Run ${id.slice(0, 8)}`;
 
-/** The result heading. `message` is the reply of a run that just ended: a waiting run never uses it, so both views read the same. */
+/**
+ * The sentence under the status line, only when it says more than the badge and the error box do (spec 2.6).
+ * `message` is the reply of a run that just ended: a waiting run never uses it, so both views read the same.
+ */
 export function runHeading(run: Run, message?: string) {
   if (run.status === "waiting_approval") {
     const waiting = waitingRuns(run);
-    if (!waiting.length) return "저장된 실행 기록";
+    if (!waiting.length) return undefined;
     return `${waiting.length > 1 ? `단계 ${waiting.length}개` : `‘${stepName(run.graph, waiting[0].node_id)}’ 단계`} 앞에서 승인을 기다리며 멈췄습니다.`;
   }
-  return message ?? (run.status === "completed" ? "Workflow 실행 완료" : run.error ? runErrorMessage(run.error) : "저장된 실행 기록");
+  if (rejectedToEnd(run)) return runErrorMessage(run.error!);
+  return run.status === "completed" || (run.error && message === runErrorMessage(run.error)) ? undefined : message;
 }
 
 /** The steps this run went on without. Left-out (excluded) steps alone, with no approval involved, are KAN-53's display. */

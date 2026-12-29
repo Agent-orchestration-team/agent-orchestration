@@ -47,7 +47,7 @@ const main = () => within(document.querySelector("main")!);
 const all = (selector: string, root: ParentNode = document) => Array.from(root.querySelectorAll<HTMLElement>(selector));
 const last = <T,>(items: T[]) => items[items.length - 1];
 const overview = () => document.querySelector<HTMLElement>(".result-overview")!;
-const heading = () => within(overview()).getByRole("heading", { level: 2 }).textContent;
+const heading = () => within(overview()).queryByRole("heading", { level: 2 })?.textContent ?? "";
 const badge = () => overview().querySelector(".status")!;
 const metrics = () => all(".result-metrics > span", overview()).map(span => span.textContent!.replace(/\s+/g, " ").trim());
 const inspector = () => document.querySelector<HTMLElement>(".inspector-content")!;
@@ -72,12 +72,12 @@ describe("a run that waits for approval (spec 5.6.1, 5.6.2)", () => {
     expect(badge().className).toBe("status waiting_approval");
     expect(badge().querySelector("svg")!.getAttribute("class")).toContain("user-check");
     expect(heading()).toBe("‘review’ 단계 앞에서 승인을 기다리며 멈췄습니다.");
-    expect(metrics()).toEqual(["1/2 완료 단계", "1 승인 대기", "0 Artifacts", "1 Attempts"]);
+    expect(metrics()).toEqual(["1/2 완료 단계", "1 승인 대기", "0 결과물", "1 시도"]);
     const [box] = boxes(overview());
     expect(box).toHaveTextContent("승인을 기다리는 단계 1개");
     expect(within(box).getByText("review").tagName).toBe("STRONG");
     expect(within(box).getByText("보내기 전에 확인")).toBeVisible();
-    expect(screen.getByText("저장된 결과 본문이 없습니다.")).toBeVisible();
+    expect(screen.getByText("아직 결과 문서가 없습니다. 끝난 단계의 결과는 실행 흐름에서 볼 수 있습니다.")).toBeVisible();
     expect(main().queryByText("부분 결과")).toBeNull();
     expect(document.body.textContent).not.toMatch(/아직 결정하지|waiting_approval/);
   });
@@ -457,10 +457,11 @@ describe("a record that cannot take a decision", () => {
 describe("the runs a rejection made (spec 5.6.4~5.6.6)", () => {
   it("shows a result made without the rejected step as a partial result (D18, D19)", async () => {
     await open(partial());
-    expect(overview().querySelector(".row")).toHaveTextContent(/^완료부분 결과/);
-    expect(heading()).toBe("Workflow 실행 완료");
+    expect(overview().querySelector(".step-marks")).toHaveTextContent(/^완료부분 결과/);
+    // The badge already says it is completed.
+    expect(heading()).toBe("");
     expect(within(overview()).getByText("거절한 단계 1개를 빼고 만든 결과입니다: ‘a’. 빠진 갈래의 내용은 결과에 들어 있지 않습니다.")).toBeVisible();
-    expect(metrics()).toEqual(["3/5 완료 단계", "1 거절한 단계", "1 Artifacts", "3 Attempts"]);
+    expect(metrics()).toEqual(["3/5 완료 단계", "1 거절한 단계", "1 결과물", "3 시도"]);
     expect(within(overview()).getByText("Run 00000000에서 ‘a’을(를) 거절하고 이어 실행했습니다 · 결과를 다시 쓴 단계 1개").className).toBe("subtle");
     expect(main().getByText("RESULT · DEMO · 승인 결정 후 이어한 실행")).toBeVisible();
     expect(main().getByText("answer.md · 최종 답변 · 부분 결과")).toBeVisible();
@@ -485,9 +486,9 @@ describe("the runs a rejection made (spec 5.6.4~5.6.6)", () => {
     const notice = main().getByText(/^거절한 단계: ‘b’ · 실행하지 않은 단계 1개/);
     expect(notice).toHaveTextContent("APPROVAL_REJECTED");
     // The draft is shown as before, and the rejection does not make it a partial result.
-    expect(document.querySelector(".document > .eyebrow")).toHaveTextContent(/^draft\.md · 미완료 초안$/);
+    expect(document.querySelector(".result-document > .eyebrow")).toHaveTextContent(/^draft\.md · 미완료 초안$/);
     expect(main().queryByText("부분 결과")).toBeNull();
-    expect(metrics()).toEqual(["1/3 완료 단계", "1 Artifacts", "1 Attempts"]);
+    expect(metrics()).toEqual(["1/3 완료 단계", "1 결과물", "1 시도"]);
     fireEvent.click(screen.getByRole("button", { name: "실행 흐름 보기" }));
     const [box] = boxes(inspector());
     expect(box.className).toBe("intervention");
@@ -501,7 +502,7 @@ describe("the runs a rejection made (spec 5.6.4~5.6.6)", () => {
     expect(within(overview()).getByText("단계 1개를 빼고 만든 결과입니다: ‘a’. 빠진 갈래의 내용은 결과에 들어 있지 않습니다.")).toBeVisible();
     expect(main().getByText("draft.md · 미완료 초안 · 부분 결과")).toBeVisible();
     expect(main().getByText(/^거절한 단계: ‘b’ · 실행하지 않은 단계 1개/)).toBeVisible();
-    expect(metrics()).toEqual(["0/3 완료 단계", "1 뺀 단계", "1 Artifacts", "1 Attempts"]);
+    expect(metrics()).toEqual(["0/3 완료 단계", "1 뺀 단계", "1 결과물", "1 시도"]);
   });
   it("shows approved steps whether or not they ran, and both decisions in the summary", async () => {
     const run = ended();
@@ -529,7 +530,7 @@ describe("the runs a rejection made (spec 5.6.4~5.6.6)", () => {
     await open(run);
     expect(badge()).toHaveTextContent("승인 대기 · 결정함");
     expect(notices()).toEqual([...left, expect.stringContaining("이미 결정했습니다")]);
-    expect(metrics()).toEqual(["0/5 완료 단계", "1 승인 대기", "1 거절한 단계", "1 뺀 단계", "0 Artifacts", "1 Attempts"]);
+    expect(metrics()).toEqual(["0/5 완료 단계", "1 승인 대기", "1 거절한 단계", "1 뺀 단계", "0 결과물", "1 시도"]);
     expect(main().queryByText("부분 결과")).toBeNull();
     delete run.approvalDecided;
     await open(run);
