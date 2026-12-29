@@ -6,7 +6,6 @@ import {
   FileText,
   Download as DownloadIcon,
   ArrowUpRight,
-  CircleCheck,
 } from "lucide-react";
 import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
@@ -28,7 +27,7 @@ import {
 import { nodeRun, nodeStatuses, stepName, stepNotes } from "../domain/stepStatus";
 import { formatTime, queryErrorMessage, useQuery, type FileName, type Step, type Run } from "../domain/workspace";
 import { QueryWarnings } from "./Library";
-import { PlanLink, StepDetail } from "./Workflow";
+import { CanvasCaption, PlanLink, StepDetail } from "./Workflow";
 
 export const fileLabels: Record<FileName, string> = { "answer.md": "최종 답변", "draft.md": "미완료 초안", "review.md": "검토 의견" };
 
@@ -311,6 +310,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
   const [view, setView] = useState<"result" | "flow">("result");
   const panel = useInspectorPanel();
   const [list, setList] = useState(false);
+  const [tools, setTools] = useState<HTMLElement | null>(null);
   const [tab, setTab] = useState<"activity" | "artifacts">("activity");
   const [artifact, setArtifact] = useState<FileName>();
   const steps = useMemo(() => run?.steps ?? [], [run]);
@@ -500,7 +500,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
           </button>
           <div>
             <div className="eyebrow">WORKFLOW RUN · {kicker} · 읽기 전용 기록</div>
-            <h1>{run.title}</h1>
+            <h1 title={run.title}>{run.title}</h1>
           </div>
           <Status value={status} />
         </div>
@@ -528,25 +528,23 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
               </button>
             </div>
             <div className="actions">
-              <span className="subtle">
-                {done}/{workSteps.length} 완료 · 실행 당시 계획 Snapshot
-              </span>
+              <span className="subtle">{done}/{workSteps.length} 완료</span>
               {!panel.open && <PanelToggle panel={panel} />}
             </div>
           </div>
           <div className="graph-container">
             {graph ? (
-              <Graph graph={graph} positions={layout.positions} statuses={statuses} notes={notes} steps={recorded} list={list} selected={s.selected} onSelect={s.select} />
+              <Graph graph={graph} positions={layout.positions} statuses={statuses} notes={notes} steps={recorded} list={list} tools={tools} selected={s.selected} onSelect={s.select} />
             ) : (
               <Empty title="실행 당시 그래프가 저장되지 않았습니다">
                 <p>오른쪽 Activity에서 단계 결과를 확인하세요.</p>
               </Empty>
             )}
           </div>
-          <div className="run-footer-note">
-            <CircleCheck size={14} />
-            <span>실행이 끝난 뒤 저장된 단계 결과를 표시합니다.</span>
-          </div>
+          <CanvasCaption setTools={setTools} parts={[
+            ...(graph ? [`${graph.nodes.length}단계 · ${graph.edges.length}개 연결`, "실행 당시 계획"] : []),
+            "실행이 끝난 뒤 저장된 단계 결과를 표시합니다",
+          ]} />
         </section>
         {panel.open && (
           <>
