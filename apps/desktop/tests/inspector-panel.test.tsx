@@ -54,12 +54,12 @@ describe("panelLayout", () => {
     [885, 640, 445, 445, false],
     [1080, 640, 640, 640, false],
     [1079, 640, 639, 639, false],
-    [998, undefined, 340, 558, false],
-    [997, undefined, 300, 557, false],
-    [720, 640, 300, 300, false],
-    [719, 640, 420, 420, true],
+    [1000, undefined, 340, 560, false],
+    [999, undefined, 300, 559, false],
+    [740, 640, 300, 300, false],
+    [739, 640, 420, 420, true],
     [616, undefined, 300, 420, true],
-    [400, 640, 322, 322, true],
+    [400, 640, 320, 320, true],
     [200, 640, 300, 300, true],
     [Infinity, undefined, 340, 640, false],
   ])("fits a workspace of %s with %s chosen", (size, chosen, width, max, overlay) => {
@@ -254,6 +254,16 @@ describe("InspectorSplit", () => {
     expect(screen.getByRole("button", { name: "패널 접기" })).toHaveFocus();
     resize(885);
     expect(grid).not.toHaveClass("inspector-over");
+  });
+
+  it("changes between side by side and floating at 740px", () => {
+    render(<Page />);
+    const grid = edge().closest(".workspace-grid")!;
+    resize(740);
+    expect(grid).not.toHaveClass("inspector-over");
+    expect(now()).toBe(300);
+    resize(739);
+    expect(grid).toHaveClass("inspector-over");
   });
 
   it("still moves and folds when the choice cannot be saved", () => {

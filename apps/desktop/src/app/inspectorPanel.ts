@@ -4,20 +4,17 @@ const key = "agent-workspace:inspector-width";
 const minWidth = 300;
 const maxWidth = 640;
 const canvasWidth = 440;
-/** The spec counts the app body with its 1px borders; the workspace is what is inside them. */
-const bodyBorders = 2;
 
 /**
  * The widths that fit a workspace of this size. The chosen width is only limited here,
  * never rewritten, so it comes back when the window grows again (docs/design/ui-spec.md 2.3).
  */
 export function panelLayout(workspace: number, chosen?: number) {
-  const body = workspace + bodyBorders;
   // No room for both side by side: the panel floats over the canvas and leaves part of it visible.
-  const overlay = body < 722;
-  const room = overlay ? Math.min(420, body - 80) : Math.min(maxWidth, workspace - canvasWidth);
+  const overlay = workspace < minWidth + canvasWidth;
+  const room = overlay ? Math.min(420, workspace - 80) : Math.min(maxWidth, workspace - canvasWidth);
   const max = Math.max(minWidth, Math.floor(room));
-  const width = Math.min(max, Math.max(minWidth, chosen ?? (body < 1000 ? 300 : 340)));
+  const width = Math.min(max, Math.max(minWidth, chosen ?? (workspace < 1000 ? 300 : 340)));
   return { overlay, min: minWidth, max, width };
 }
 
