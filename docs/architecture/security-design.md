@@ -138,7 +138,7 @@
 ### 3.2 계산 도구
 
 - **명시적으로 등록된 `effect: "none"` 도구만 Runtime이 직접 실행합니다.** `effect: "none"`은 파일·네트워크·프로세스·Secret에 닿지 않는다는 뜻입니다. 지금은 `text_stats`뿐입니다(`src/tools/registry.ts:18-23`).
-- 그 밖의 모든 호출은 Gateway로 보냅니다. **등록되지 않은 이름도 Runtime이 조용히 끝내지 않고 Gateway로 보내, 정책 DENY와 감사 기록 대상이 되게 합니다.** 지금 예전 경로에서는 `TOOL_NOT_ALLOWED`가 `toolTrace`에만 남고 보안 감사 기록은 없습니다(1.1).
+- 그 밖의 모든 호출은 Gateway로 보냅니다(같은 차례에 계산 도구의 인수 오류가 있을 때만 예외, 4.3). **등록되지 않은 이름도 Runtime이 조용히 끝내지 않고 Gateway로 보내, 정책 DENY와 감사 기록 대상이 되게 합니다.** 지금 예전 경로에서는 `TOOL_NOT_ALLOWED`가 `toolTrace`에만 남고 보안 감사 기록은 없습니다(1.1).
 - `effect: "none"` 도구 파일이 `node:fs`·`node:net`·`node:child_process`·`fetch`를 쓰지 않는다는 것을 테스트로 고정합니다. [제안]
 - **D8은 바뀌지 않습니다.** 앱 경로의 도구 루프는 Gateway 뒤에 넣습니다. 계산 도구만 먼저 여는 안은 D8에서 이미 고르지 않았습니다.
 
@@ -292,7 +292,7 @@ Runtime → 호스트 (응답)
 - 모델은 한 차례에 도구 호출을 여럿 낼 수 있고, 공급자는 그 호출마다 같은 ID의 결과를 받아야 다음으로 넘어갑니다(1.1). 그래서 **한 차례의 호출 전체를 "묶음" 하나로 판정·승인·실행합니다.** [제안]
 - 순서:
   0. 순서의 앞 조건: 실행 등록(5.3, 첫 `step.status`·응답의 `runId`) → 시도 등록(`step.attempt`) → 그 시도의 첫 호스트 요청. Rust는 이 순서가 아닌 요청을 `CONTEXT_MISMATCH`로 거부합니다.
-  1. Runtime이 `effect: "none"`이 아닌 호출을 모두 `tool.check { permission_context, parent_batch_id?, items: [ToolRequest…] }`로 보냅니다. `batch_id`는 Rust가 만들어 응답 `{ batch_id, items: [{ item_id, decision, reason_code }] }`로 돌려주고, `tool.wait`·`tool.execute`는 그 값을 씁니다. 계산 도구 호출은 묶음에 넣지 않고, 묶음 실행이 끝난 뒤 Runtime이 실행합니다.
+  1. Runtime이 `effect: "none"`이 아닌 호출을 모두 `tool.check { permission_context, parent_batch_id?, items: [ToolRequest…] }`로 보냅니다. `batch_id`는 Rust가 만들어 응답 `{ batch_id, items: [{ item_id, decision, reason_code }] }`로 돌려주고, `tool.wait`·`tool.execute`는 그 값을 씁니다. 계산 도구 호출은 묶음에 넣지 않고, 묶음을 보내기 전에 Runtime이 계산합니다. 계산은 바깥에 영향을 주지 않아 먼저 해도 되고, 인수 오류를 판정 전에 찾을 수 있습니다. 계산 결과는 들고 있다가 6번에서 함께 돌려주며, 묶음이 실패해 단계가 끝나면 버립니다.
   2. Rust가 항목마다 판정합니다. 이 단계에서는 아무것도 실행하지 않습니다.
   3. 묶음의 결과:
      - 하나라도 DENY → 묶음 전체를 실행하지 않습니다. 단계를 실패로 끝냅니다.
@@ -317,7 +317,7 @@ Runtime → 호스트 (응답)
 | --- | --- | --- |
 | 한 번 끝난 항목은 다시 실행하지 않는다 | 같은 묶음에 두 번째 `tool.execute`가 오면 실행하지 않고 거부합니다(아래 상태 규칙). 끝난 항목의 결과는 Rust가 묶음 기록에 두고, 다시 판정할 때 그 결과를 씁니다 | S5: 같은 묶음에 `tool.execute`를 두 번 보냄 → 두 번째는 거부, 파일 효과는 한 번 |
 | 바뀐 항목과 그 뒤 항목만 다시 판정한다 | 항목 k에서 `STATE_CHANGED`가 나면, k와 그 뒤의 실행하지 않은 항목을 **같은 호출 ID 그대로** 새 묶음으로 판정합니다. Runtime은 `tool.check`에 `parent_batch_id`(원래 묶음)를 넣고, Rust는 그 묶음이 같은 문맥이고 `STATE_CHANGED`로 멈춘 묶음인지 확인합니다(아니면 `CONTEXT_MISMATCH`). k 앞의 `done` 항목은 새 묶음에 넣지 않고 원래 결과를 씁니다 | S5: 3개 중 2번째에서 상태가 바뀜 → 1번째는 한 번만 실행, 2·3번째만 다시 판정 |
-| 모델에는 호출 ID마다 최종 결과를 한 번만 돌려준다 | 새 묶음이 모두 ALLOW면 실행하고, ASK면 기다리고(6장), DENY·거부면 단계를 실패로 끝냅니다(이때 모델에 돌려주지 않음). `NOT_EXECUTED`는 중간 상태이고 모델에 보내지 않습니다. 원래 묶음의 `done` 결과와 새 묶음의 결과가 모두 모여야 4.3의 6번대로(원래 호출 순서·ID·이름) `next(results)`를 부릅니다 | S5·S6: 2번째 항목이 다시 ASK가 된 경우, 승인 뒤 모델이 받는 결과가 3개 ID 각각 하나 |
+| 모델에는 호출 ID마다 최종 결과를 한 번만 돌려준다 | 새 묶음이 모두 ALLOW면 실행하고, ASK면 기다리고(6장), DENY·거부면 단계를 실패로 끝냅니다(이때 모델에 돌려주지 않음). 상태가 바뀌어 실행하지 않은 항목의 `NOT_EXECUTED`는 중간 상태이고 모델에 보내지 않습니다(인수 오류 때의 `NOT_EXECUTED`와 다름). 원래 묶음의 `done` 결과와 새 묶음의 결과가 모두 모여야 4.3의 6번대로(원래 호출 순서·ID·이름) `next(results)`를 부릅니다 | S5·S6: 2번째 항목이 다시 ASK가 된 경우, 승인 뒤 모델이 받는 결과가 3개 ID 각각 하나 |
 | 다시 판정은 끝이 있다 | 한 차례에서 다시 판정은 2번까지입니다. 세 번째 `STATE_CHANGED`면 단계를 실패(`TOOL_FAILED`, phase `tool_execute`)로 끝냅니다 | S5: 대상을 계속 바꾸는 가짜 파일 시스템 |
 
 - 같은 차례의 호출 ID는 Runtime이 차례마다 하나씩만 씁니다. 공급자가 같은 ID를 두 번 내면 그 차례를 `INVALID_TOOL_INPUT`로 보고 실행하지 않습니다. [제안]
@@ -326,7 +326,9 @@ Runtime → 호스트 (응답)
 - **효과가 난 시도는 단계 전체를 자동 재시도하지 않습니다.** 지금 API 재시도는 `runStep` 전체를 새 시도로 다시 시작합니다(`src/execution/run.ts:275-292`, `src/execution/step.ts:39-46`). 그래서 한 시도에서 `effect: "none"`이 아닌 항목이 하나라도 실행된 뒤 모델 호출이 429·5xx로 실패하면, 그 시도는 재시도하지 않고 단계가 실패합니다(오류 코드는 그대로). 사용자가 이어하기로 다시 돌리면 도구는 정책대로 다시 판정합니다. [제안]
   - 더 나은 안(고르지 않음): 같은 도구 대화 안에서 실패한 모델 호출 하나만 다시 보내기. 효과를 반복하지 않고 단계를 살리지만, 재시도 자리를 `run.ts`에서 도구 세션으로 옮겨야 해서 S5 범위를 넘습니다. S5 뒤 개선으로 둡니다.
   - 확인(S5): 도구 효과 뒤 가짜 transport가 429를 냄 → 재시도 없음, 파일 효과 한 번. 효과 없는 시도의 429 → 지금처럼 재시도.
-- `INVALID_TOOL_INPUT`(인수 형식 오류)은 판정 전이라 그 항목만 모델에 돌려줍니다. 같은 차례의 다른 항목은 판정하지 않고 `NOT_EXECUTED`로 돌려줍니다. 감사 기록에는 남기지 않습니다.
+- `INVALID_TOOL_INPUT`(인수 형식 오류)은 판정 전 오류라 단계를 끝내지 않고 모델에 돌려줍니다. 같은 차례의 다른 호출은 계산 도구까지 모두 판정·실행하지 않은 것으로 보고 `NOT_EXECUTED`로 돌려줍니다. 순서와 개수는 6번과 같습니다. 감사 기록에는 남기지 않습니다.
+  - 계산 도구의 인수 오류도 같습니다. Runtime이 먼저 찾으므로 그 차례는 Gateway에 넘기지 않습니다. 미등록 이름이 섞여 있어도 그 차례에는 판정과 감사 기록이 없습니다.
+  - 계산 도구만 부른 차례는 묶음이 없으므로 호출마다 따로 결과를 돌려줍니다.
 - 이유 코드: `UNREGISTERED_ACTION` · `SYSTEM_POLICY` · `OUT_OF_SCOPE` · `USER_POLICY` · `STEP_POLICY` · `APPROVAL_REQUIRED` · `GRANT_ONCE` · `GRANT_RUN` · `GRANT_WORKFLOW` · `MEDIUM_AUTO` · `LOW_RISK` · `DENIED_BY_USER` · `CONTEXT_MISMATCH` · `STATE_CHANGED` · `SECRET_OUTBOUND` · `OUTBOUND_BLOCKED`
 - 기획의 `SECURITY_BLOCKED`는 단계 시도의 오류 코드로 쓰고, 왜 막혔는지는 이유 코드로 나눕니다. [기획]
 
