@@ -16,13 +16,18 @@
   --canvas: #f5f3ef;
   --text: #24231f;
   --muted: #787268;
+  /* Text on a tinted background: --muted is too light there. Badges and pills always use it. */
+  --on-tint: #68583c;
+  /* Secondary text follows its background: tinted containers switch it to --on-tint (below). */
+  --secondary-text: var(--muted);
+  --error-text: #95573a;
   --line: #e2ded6;
   --hover: #e8e5de;
   --selected: #d8d3cb;
   /* Aliases used by the shared Markdown renderer. */
   --border: var(--line);
   --accent: #a59780;
-  --focus: #9e9482;
+  --focus: #81796e;
   --tint: var(--panel);
   --titlebar-height: 32px;
   --shell-inset: 12px;
@@ -31,6 +36,21 @@
 }
 * {
   box-sizing: border-box;
+}
+.detail-sidebar,
+.canvas-side,
+.notice,
+.intervention,
+.attempt-card,
+.recommend-card:hover,
+.model-picker-option.active,
+.model-picker-option:hover {
+  --secondary-text: var(--on-tint);
+}
+/* White cards on the tinted canvas. */
+.graph-step,
+.list-step {
+  --secondary-text: var(--muted);
 }
 html,
 body,
@@ -72,8 +92,10 @@ button {
 }
 button:focus-visible,
 a:focus-visible,
-summary:focus-visible {
-  outline: 2px solid #9e9482;
+summary:focus-visible,
+.react-flow__node.selectable:focus-visible,
+.react-flow__edge.selectable:focus-visible {
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
 input,
@@ -88,8 +110,10 @@ textarea {
 }
 input:focus,
 select:focus,
-textarea:focus {
-  border-color: #b6aa94;
+textarea:focus,
+.connection-form select:focus,
+.search-field:focus-within {
+  border-color: var(--focus);
   box-shadow: 0 0 0 3px #a99a7d14;
 }
 textarea {
@@ -118,7 +142,7 @@ h3 {
 }
 p {
   font-size: 12px;
-  color: var(--muted);
+  color: var(--secondary-text);
   line-height: 1.9;
   overflow-wrap: anywhere;
 }
@@ -128,7 +152,7 @@ svg {
 small {
   display: block;
   font-size: 10px;
-  color: var(--muted);
+  color: var(--secondary-text);
   line-height: 1.6;
 }
 pre {
@@ -271,7 +295,7 @@ code {
 }
 .app-name {
   font-size: 10px;
-  color: #8c857a;
+  color: var(--secondary-text);
   letter-spacing: 0.01em;
   white-space: nowrap;
   overflow: hidden;
@@ -354,7 +378,7 @@ code {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: #6d685e;
+  color: #464137;
   font-size: 10px;
 }
 .detail-sidebar {
@@ -398,6 +422,7 @@ code {
 }
 .sidebar-item:hover {
   background: var(--hover);
+  color: var(--on-tint);
 }
 .sidebar-item span {
   white-space: nowrap;
@@ -474,7 +499,7 @@ code {
 }
 .home-kicker {
   font-size: 13px;
-  color: #918675;
+  color: var(--secondary-text);
   margin-bottom: 6px;
   line-height: 1.5;
 }
@@ -487,7 +512,7 @@ code {
 }
 .home-hero > p:last-child {
   margin: 8px 0 0;
-  color: #8b8274;
+  color: var(--secondary-text);
   font-size: 14px;
   line-height: 1.6;
 }
@@ -511,7 +536,7 @@ code {
   background: var(--surface);
 }
 .task-composer:focus-within {
-  border-color: #b5a991;
+  border-color: var(--focus);
   box-shadow: 0 0 0 3px #998b7110;
 }
 .composer-input-row {
@@ -539,7 +564,7 @@ code {
   box-shadow: none;
 }
 .task-composer textarea::placeholder {
-  color: #777872;
+  color: var(--secondary-text);
 }
 .submit {
   height: 28px;
@@ -693,7 +718,7 @@ code {
   line-height: 18px;
 }
 .model-picker-option-text small {
-  color: var(--muted);
+  color: var(--secondary-text);
   font-size: 11px;
   line-height: 14px;
 }
@@ -897,7 +922,7 @@ code {
   padding: 5px 8px;
   border-radius: 8px;
   font-size: 10px;
-  color: #7b6f5d;
+  color: var(--on-tint);
 }
 .chip > span {
   max-width: 230px;
@@ -931,7 +956,7 @@ code {
 .section-heading > span {
   font-size: 10px;
   letter-spacing: 0.1em;
-  color: #a1988a;
+  color: var(--secondary-text);
 }
 .recommend-grid {
   display: grid;
@@ -986,18 +1011,18 @@ code {
   line-height: 1.6;
   margin: 0 0 10px;
   word-break: keep-all;
-  color: #948978;
+  color: var(--secondary-text);
 }
 .card-label {
   font-size: 10px;
-  color: #a39683;
+  color: var(--secondary-text);
   letter-spacing: 0.02em;
 }
 .concept-note {
   font-size: 11px;
   text-align: center;
   margin: 19px 0 0;
-  color: #a19889;
+  color: var(--secondary-text);
   line-height: 1.8;
 }
 .concept-note > span {
@@ -1010,7 +1035,7 @@ code {
   gap: 12px;
   padding: 8px 24px 12px;
   background: var(--shell);
-  color: #b2a99b;
+  color: var(--secondary-text);
   font-size: 10px;
   letter-spacing: 0.04em;
 }
@@ -1067,26 +1092,32 @@ code {
 .text-button.danger {
   background: none;
 }
+:is(.canvas-toolbar, .notice) .text-button:not(.danger, :hover) {
+  color: var(--on-tint);
+}
+.notice .text-button.danger:not(:hover) {
+  color: var(--error-text);
+}
 .wide {
   width: 100%;
 }
 .eyebrow {
   font-size: 9px;
   letter-spacing: 0.1em;
-  color: #a09584;
+  color: var(--secondary-text);
   font-weight: 500;
   margin-bottom: 7px;
 }
 .subtle {
   font-size: 10px;
-  color: #928675;
+  color: var(--secondary-text);
 }
 .pill {
   display: inline-flex;
   padding: 4px 8px;
   border-radius: 20px;
   background: #ede9e1;
-  color: #887c68;
+  color: var(--on-tint);
   font-size: 9px;
   white-space: nowrap;
   align-items: center;
@@ -1143,12 +1174,12 @@ code {
   flex-direction: column;
   gap: 8px;
   font-size: 10px;
-  color: #827462;
+  color: var(--secondary-text);
   margin: 15px 0;
 }
 .field-label > span {
   font-size: 9px;
-  color: #b48a6c;
+  color: var(--secondary-text);
 }
 .field-label input,
 .field-label select,
@@ -1162,7 +1193,7 @@ code {
   margin: 17px 0 12px;
   padding-top: 14px;
   font-size: 11px;
-  color: #857560;
+  color: var(--secondary-text);
 }
 .advanced summary {
   cursor: pointer;
@@ -1213,7 +1244,7 @@ code {
   border-radius: 9px;
   padding: 12px 13px;
   font-size: 11px;
-  color: #8a7551;
+  color: var(--on-tint);
   line-height: 1.9;
   margin: 15px 0;
 }
@@ -1298,7 +1329,7 @@ code {
   align-items: center;
   gap: 5px;
   font-size: 10px;
-  color: #948673;
+  color: var(--on-tint);
   padding: 6px 8px;
 }
 .view-tabs button.active {
@@ -1376,11 +1407,6 @@ code {
   flex-wrap: wrap;
   gap: 4px;
 }
-.graph-step[data-status="Skipped"] .step-head,
-.graph-step[data-status="Skipped"] .step-body > :is(strong, p),
-.graph-step[data-status="Skipped"] .react-flow__handle {
-  opacity: 0.45;
-}
 .graph-step[data-status="Running"],
 .graph-step.selected {
   border-color: var(--node-accent);
@@ -1409,6 +1435,10 @@ code {
   color: var(--node-accent);
   border-radius: 10px 10px 0 0;
 }
+/* The focus ring sits on this wrapper; give it the corners of the card. */
+.react-flow__node-step {
+  border-radius: 11px;
+}
 .react-flow__node.draggable .step-head {
   cursor: grab;
 }
@@ -1435,7 +1465,7 @@ code {
 .step-body p {
   font-size: 10px;
   margin: 7px 0 0;
-  color: #9b8e7c;
+  color: var(--secondary-text);
   line-height: 1.65;
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -1457,8 +1487,8 @@ code {
   gap: 0 5px;
 }
 /* A step that did not run: its head and title are faded. The reason, badge and pill stay readable. */
-.graph-step.skipped > .step-head,
-.graph-step.skipped .step-body > strong {
+.graph-step:is(.skipped, [data-status="Skipped"]) > .step-head,
+.graph-step:is(.skipped, [data-status="Skipped"]) .step-body > strong {
   opacity: 0.45;
 }
 .react-flow__handle {
@@ -1492,7 +1522,7 @@ code {
 .canvas-caption {
   padding: 8px 17px;
   font-size: 9px;
-  color: #a29786;
+  color: var(--secondary-text);
 }
 .edit-composer {
   padding: 17px 20px 18px;
@@ -1545,7 +1575,7 @@ code {
   border-radius: 0;
   background: transparent;
   font-size: 11px;
-  color: #a09481;
+  color: var(--secondary-text);
   padding: 0 0 12px;
 }
 .inspector-tabs button.active {
@@ -1591,7 +1621,7 @@ code {
 }
 .inspector-section h3 {
   font-size: 11px;
-  color: #897b65;
+  color: var(--secondary-text);
   margin-bottom: 12px;
 }
 .output-item {
@@ -1619,7 +1649,7 @@ code {
   background: #eee9df;
   border-radius: 7px;
   padding: 5px 7px;
-  color: #95836a;
+  color: var(--on-tint);
 }
 .inspector-footer {
   padding: 16px 18px;
@@ -1708,7 +1738,7 @@ code {
 }
 .step-index {
   font-size: 10px;
-  color: #a7997f;
+  color: var(--secondary-text);
 }
 .list-step > div {
   flex: 1;
@@ -1762,7 +1792,7 @@ code {
   display: flex;
   gap: 12px;
   align-items: center;
-  color: #849070;
+  color: #5f7350;
   margin: 25px 0;
 }
 .validation-title strong {
@@ -1789,7 +1819,7 @@ code {
   font-size: 9px;
   border-radius: 6px;
   background: #eee9de;
-  color: #9a8662;
+  color: var(--on-tint);
   padding: 3px 6px;
   white-space: nowrap;
 }
@@ -1800,7 +1830,6 @@ code {
 }
 .issue.error > span {
   background: #f1ded4;
-  color: #a2654c;
 }
 .status {
   display: inline-flex;
@@ -1810,31 +1839,26 @@ code {
   padding: 4px 7px;
   border-radius: 20px;
   background: #eee9e1;
-  color: #92846d;
+  color: var(--on-tint);
   white-space: nowrap;
 }
 .status.completed {
   background: #e5eadd;
-  color: #6c8058;
 }
 .status.running {
   background: #e4e9ed;
-  color: #6a8091;
 }
 .status.failed,
 .status.cancelled {
   background: #f0e0d7;
-  color: #a16b53;
 }
 .status.waiting_approval,
 .status.blocked,
 .status.paused {
   background: #f0e6cf;
-  color: #aa8b43;
 }
 .status.pausing {
   background: #e9e3d7;
-  color: #938062;
 }
 .spin {
   animation: spin 1.5s linear infinite;
@@ -1862,7 +1886,7 @@ code {
   gap: 7px;
   border-top: 1px solid var(--line);
   font-size: 9px;
-  color: #9c8c72;
+  color: var(--secondary-text);
 }
 .intervention {
   padding: 14px;
@@ -1877,7 +1901,7 @@ code {
 .intervention h3,
 .intervention h4 {
   font-size: 12px;
-  color: #8e7551;
+  color: var(--secondary-text);
 }
 .intervention h4 {
   font-size: 11px;
@@ -1922,7 +1946,7 @@ code {
   border-color: #e7cfbf;
 }
 .intervention.error h3 {
-  color: #a46d4f;
+  color: var(--error-text);
 }
 .activity-list {
   margin-top: 20px;
@@ -1976,13 +2000,13 @@ code {
 }
 .activity-item strong {
   font-size: 10px;
-  color: #8c7757;
+  color: var(--secondary-text);
   font-weight: 500;
 }
 .activity-item p {
   font-size: 9px;
   margin: 3px 0 0;
-  color: #aa9675;
+  color: var(--secondary-text);
 }
 .activity-item time {
   font-size: 8px;
@@ -2004,7 +2028,7 @@ code {
   margin: 8px 0 0;
 }
 .error-text {
-  color: #a56749 !important;
+  color: var(--error-text) !important;
 }
 .artifact-row {
   display: flex;
@@ -2036,6 +2060,7 @@ code {
   background: #efebe3;
   border: 1px solid #ded4c4;
   border-radius: 9px;
+  color: var(--on-tint);
   max-height: 50vh;
 }
 .result-overview {
@@ -2061,7 +2086,7 @@ code {
 }
 .result-metrics > span {
   font-size: 10px;
-  color: #a09078;
+  color: var(--secondary-text);
 }
 .result-metrics b {
   font-weight: 500;
@@ -2089,7 +2114,7 @@ code {
   border-radius: 6px;
   padding: 8px 13px;
   font-size: 10px;
-  color: #998972;
+  color: var(--on-tint);
 }
 .tabs button.active {
   background: var(--surface);
@@ -2127,7 +2152,6 @@ code {
   padding-left: 14px;
   font-size: 10px;
   line-height: 1.9;
-  color: #a08a68;
 }
 .result-columns > .card p,
 .result-columns aside p {
@@ -2245,7 +2269,7 @@ code {
   padding: 1px 9px;
   border: 1px solid var(--line);
   border-radius: 9px;
-  color: #a2947b;
+  color: var(--secondary-text);
 }
 .search-field input {
   border: 0;
@@ -2256,7 +2280,7 @@ code {
 .empty {
   padding: 50px 20px;
   text-align: center;
-  color: #a18a6a;
+  color: var(--secondary-text);
   margin: auto;
   grid-column: 1/-1;
 }
@@ -2288,7 +2312,7 @@ code {
   padding: 21px;
 }
 .stats span {
-  color: #a18e71;
+  color: var(--secondary-text);
   font-size: 10px;
 }
 .stats strong {
@@ -2309,7 +2333,7 @@ table {
 th {
   padding: 13px;
   font-size: 9px;
-  color: #a08b69;
+  color: var(--secondary-text);
   font-weight: 500;
   border-bottom: 1px solid var(--line);
 }
@@ -2317,7 +2341,7 @@ td {
   padding: 18px 13px;
   border-bottom: 1px solid var(--line);
   font-size: 10px;
-  color: #8a7759;
+  color: var(--secondary-text);
 }
 td strong {
   font-size: 12px;
@@ -2326,7 +2350,7 @@ td strong {
 }
 td small {
   font-size: 9px;
-  color: #ac987a;
+  color: var(--secondary-text);
   max-width: 300px;
   margin-top: 5px;
 }
@@ -2411,7 +2435,7 @@ summary {
 .loading {
   margin: auto;
   font-size: 12px;
-  color: #9b886a;
+  color: var(--secondary-text);
 }
 @media (min-width: 1550px) {
   .home-hero h1 {
@@ -2746,7 +2770,7 @@ summary {
 }
 .titlebar-job {
   font-size: 10px;
-  color: #8a7551;
+  color: var(--secondary-text);
   white-space: nowrap;
 }
 .titlebar-job::before {
@@ -2757,7 +2781,7 @@ summary {
 .field-problem {
   margin: 8px 2px 0;
   font-size: 11px;
-  color: #a46d4f;
+  color: var(--error-text);
 }
 .progress-notice {
   display: flex;
@@ -2768,14 +2792,10 @@ summary {
   margin-top: 4px;
   flex-shrink: 0;
 }
-.progress-notice small {
-  display: block;
-  color: #a08a68;
-}
 .notice.error-notice {
   background: #f6e9e1;
   border-color: #ead2c4;
-  color: #95573a;
+  color: var(--error-text);
 }
 .notice.error-notice p {
   margin: 2px 0 0;
@@ -2875,7 +2895,7 @@ summary {
 }
 .port-field small {
   font-size: 10px;
-  color: var(--muted);
+  color: var(--secondary-text);
 }
 .attempt-card + .attempt-card {
   margin-top: 8px;
@@ -2886,7 +2906,7 @@ summary {
 }
 .attempt-card summary {
   cursor: pointer;
-  color: var(--muted);
+  color: var(--secondary-text);
 }
 .attempt-card .markdown-content {
   font-size: 11px;
@@ -2962,7 +2982,7 @@ button.activity-item:hover strong {
   color: #5f7350;
 }
 .connection-result.error {
-  color: #a46d4f;
+  color: var(--error-text);
 }
 .segmented {
   display: inline-flex;
@@ -2977,7 +2997,7 @@ button.activity-item:hover strong {
   background: transparent;
   border-radius: 7px;
   padding: 6px 14px;
-  color: var(--muted);
+  color: var(--on-tint);
 }
 .segmented button[aria-pressed='true'] {
   background: var(--surface);
@@ -2992,11 +3012,7 @@ button.activity-item:hover strong {
   font-size: 10px;
 }
 .status.ready {
-  color: #68583c;
   background: #efe9dc;
-}
-.status.pending {
-  color: #a0968a;
 }
 
 h1[tabindex='-1']:focus {
