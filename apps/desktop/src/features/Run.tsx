@@ -27,7 +27,7 @@ import { formatTime, queryErrorMessage, useQuery, type FileName, type Run } from
 import { QueryWarnings } from "./Library";
 import { PlanLink, StepDetail } from "./Workflow";
 
-const fileLabels: Record<FileName, string> = { "answer.md": "최종 답변", "draft.md": "미완료 초안", "review.md": "검토 의견" };
+export const fileLabels: Record<FileName, string> = { "answer.md": "최종 답변", "draft.md": "미완료 초안", "review.md": "검토 의견" };
 
 /** The steps that wait for approval, or one line when their decision is made or the record does not say. */
 function ApprovalSummary({ run, choices, inspect }: { run: Run; choices: Choices; inspect(id: string): void }) {
@@ -184,6 +184,34 @@ function ApprovalRequest({ run, nodeId, focusRef }: RequestProps) {
   );
 }
 
+/** Reads one saved document. The preview dialog and the Artifacts page share it. */
+export function useArtifact(taskId: string, runId: string, name: FileName, retry = 0) {
+  const revision = useWorkspace(s => s.revision);
+  const { page, error } = useQuery({ action: "get_artifact", taskId, runId, name }, revision + retry);
+  const artifact = page?.items[0];
+  return { error, title: artifact?.title, markdown: artifact?.kind === "artifact" ? artifact.markdown : undefined };
+}
+
+export function ArtifactContent({ error, markdown, className }: { error?: string; markdown?: string; className: string }) {
+  if (error) return <p role="alert">{queryErrorMessage(error)} ({error})</p>;
+  if (markdown === undefined) return <p role="status">결과물을 불러오고 있습니다…</p>;
+  return (
+    <article className={className}>
+      <MarkdownContent content={markdown} />
+    </article>
+  );
+}
+
+/** An empty file is a valid result; only a document still loading (or failed) has nothing to save. */
+export function ArtifactDownload({ name, markdown, children }: { name: FileName; markdown?: string; children: string }) {
+  return (
+    <Download name={name} content={markdown ?? ""} mime="text/markdown" disabled={markdown === undefined}>
+      <DownloadIcon size={14} />
+      {children}
+    </Download>
+  );
+}
+
 export function ArtifactPreview({
   taskId,
   runId,
@@ -195,30 +223,17 @@ export function ArtifactPreview({
   name: FileName;
   onClose(): void;
 }) {
-  const revision = useWorkspace(s => s.revision);
-  const { page, error } = useQuery({ action: "get_artifact", taskId, runId, name }, revision);
-  const artifact = page?.items[0];
-  const markdown = artifact?.kind === "artifact" ? artifact.markdown : undefined;
+  const { error, title, markdown } = useArtifact(taskId, runId, name);
   return (
     <Dialog title={name} onClose={onClose}>
       <p className="subtle">
-        {fileLabels[name]} · Markdown{artifact ? ` · ${artifact.title}` : ""}
+        {fileLabels[name]} · Markdown{title === undefined ? "" : ` · ${title}`}
       </p>
-      {error ? (
-        <p role="alert">{queryErrorMessage(error)} ({error})</p>
-      ) : markdown === undefined ? (
-        <p role="status">결과물을 불러오고 있습니다…</p>
-      ) : (
-        <article className="document compact">
-          <MarkdownContent content={markdown} />
-        </article>
-      )}
+      <ArtifactContent error={error} markdown={markdown} className="document compact" />
       <div className="actions end">
-        {/* An empty file is a valid result; only a document still loading (or failed) has nothing to save. */}
-        <Download name={name} content={markdown ?? ""} mime="text/markdown" disabled={markdown === undefined}>
-          <DownloadIcon size={14} />
+        <ArtifactDownload name={name} markdown={markdown}>
           파일 다운로드
-        </Download>
+        </ArtifactDownload>
       </div>
     </Dialog>
   );

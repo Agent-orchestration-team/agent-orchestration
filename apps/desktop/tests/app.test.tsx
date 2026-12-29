@@ -771,8 +771,9 @@ it("lists saved records, opens them, and restores deep links and history", async
   act(() => history.back());
   await waitFor(() => expect(location.pathname).toBe("/runs"));
   fireEvent.click(within(screen.getByRole("navigation", { name: "주요 메뉴" })).getByRole("button", { name: "Artifacts" }));
-  fireEvent.click(await screen.findByRole("button", { name: /미리보기/ }));
-  expect(await within(await screen.findByRole("dialog")).findByText("최종 답변 본문")).toBeVisible();
+  // The first result is read next to the list, without a dialog.
+  expect(await within(await screen.findByRole("region", { name: "결과물 미리보기" })).findByText("최종 답변 본문")).toBeVisible();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
 it("shows the pressed menu's own panel while the sidebar stays expanded", async () => {
