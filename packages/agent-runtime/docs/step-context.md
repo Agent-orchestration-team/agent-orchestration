@@ -1,6 +1,6 @@
 # 실행 단계 Context Builder
 
-실행 단계(일반 작업·최종 검토)에서 모델에 보낼 문맥은 `src/execution/context.ts`의 `buildStepContext`가 만든다(KAN-15). 단계 하나를 실행하는 `src/execution/step.ts`의 `runStep`이 이 함수를 부르고, 실행 순서·병렬 실행·재시도·검토 수정·기록 저장은 `src/execution/run.ts`에 그대로 있다. 계획 생성의 문맥은 따로 `src/generator/prompt.ts`의 `buildContext`가 만든다.
+실행 단계(일반 작업·최종 검토)에서 모델에 보낼 문맥은 `src/execution/context.ts`의 `buildStepContext`가 만든다(KAN-15). `src/execution/step.ts`의 `stepPrompt`가 이 함수를 부른다. 단계 하나를 실행하는 `runStep`과, 승인 지점이 기다리기 전에 하는 한도 검사(KAN-64)가 모두 `stepPrompt`를 쓴다. 실행 순서·병렬 실행·재시도·검토 수정·기록 저장은 `src/execution/run.ts`에 그대로 있다. 계획 생성의 문맥은 따로 `src/generator/prompt.ts`의 `buildContext`가 만든다.
 
 설계 기준은 [에이전트 내부 설계](../../../docs/architecture/agent-internals.md) 2장이다. 한도를 넘으면 `CONTEXT_LIMIT`로 실패하고(D3), 프롬프트 키 이름과 순서를 바꾸지 않는다(D4).
 
@@ -8,12 +8,13 @@
 
 | 입력 | 설명 |
 | --- | --- |
-| `node` | 작업 노드(id·이름·작업·출력 포트). Input·Output 노드는 받지 않는다 |
+| `node` | 작업 노드(id·이름·작업·출력 포트). Input·Output 노드는 받지 않는다. 승인 표시(`hitl_policy`·`hitl_reason`)는 사용자용이라 프롬프트에서 뺀다(KAN-63) |
 | `intent` | 계획의 목적·조건·가정·산출물 |
 | `inputs` | 이 노드의 입력 포트로 연결된 값 |
 | `revision` | 최종 검토가 이 노드에 수정을 요청했을 때만 전달. 원본 입력·이전 산출물·검토 의견을 담고, 이때 `inputs`는 비워 보낸다(낡은 중간 결과를 다시 보내지 않음). 병렬 계획에서는 검토가 받는 끝 작업마다 하나씩 만든다(`run.ts`) |
 | `reviewRound` | 지금까지의 검토 수정 횟수 |
-| `missing` | 일부 입력 없이 실행할 때만 전달(KAN-49). 앞 단계가 빠지거나(`excluded`) 그 때문에 실행되지 않아(`blocked`) 비어 있는 입력 포트 목록이다. 일부 입력을 허용한(`partial_input`) 합류 단계에만 생긴다 |
+| `missing` | 일부 입력 없이 실행할 때만 전달(KAN-49). 앞 단계가 빠지거나(`excluded`) 그 때문에 실행되지 않아(`blocked`), 또는 사용자가 앞 단계를 거절해(`rejected`, KAN-72) 비어 있는 입력 포트 목록이다. 일부 입력을 허용한(`partial_input`) 합류 단계에만 생긴다 |
+| `rejection` | 빠진 입력 가운데 거절 때문인 것이 있을 때만 `true`(KAN-72). `missing_rules`에 거절 문구를 더한다 |
 | `outputChars` | 포트별 출력 목표 글자 수. `run.ts`가 `outputLengthTargets`로 구해 `limits.outputChars`로 넘긴다 |
 | `sources` | 입력값마다 그 값을 만든 노드 출력(`노드.포트`)과 Input 노드 id. `run.ts`가 연결을 따라 값을 모을 때 함께 넘긴다(`StepRequest.sources`). 한도 초과 진단에만 쓰고 프롬프트에는 넣지 않는다 |
 

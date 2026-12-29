@@ -1,4 +1,4 @@
-import type { GeneratorRequest } from './schema.js';
+import { GeneratedDraftSchema, type GeneratorRequest } from './schema.js';
 import { validateDraft, type Issue } from './validate.js';
 
 export interface OutputPortRepair {
@@ -7,11 +7,13 @@ export interface OutputPortRepair {
   original_errors: Issue[];
 }
 
+// A model reply is checked against the schema it was sent (no approval mark, KAN-63): a reply carrying
+// task.hitl_policy or task.hitl_reason fails as SCHEMA_INVALID like any other unknown field, and goes to repair.
 // Only an explicit final-review edge can supply a missing terminal port declaration.
 // Never create an edge, choose between sources, or change an existing port.
 export function validateGeneratedCandidate(value: unknown, request: GeneratorRequest):
   ReturnType<typeof validateDraft> & { normalization?: OutputPortRepair } {
-  const original = validateDraft(value, request);
+  const original = validateDraft(value, request, GeneratedDraftSchema);
   const draft = original.response;
   if (original.validation.passed || !draft?.workflow || draft.status !== 'draft') return original;
   const { nodes, edges } = draft.workflow;
@@ -28,7 +30,7 @@ export function validateGeneratedCandidate(value: unknown, request: GeneratorReq
 
   const candidate = { ...draft, workflow: { ...draft.workflow, nodes: nodes.map(node => node === output
     ? { ...output, input_ports: [{ ...sources[0]!, name: edge.target_port }] } : node) } };
-  const checked = validateDraft(candidate, request);
+  const checked = validateDraft(candidate, request, GeneratedDraftSchema);
   if (!checked.validation.passed) return original;
   return { ...checked, normalization: { node_id: output.id, input_port: edge.target_port,
     original_errors: original.validation.errors } };

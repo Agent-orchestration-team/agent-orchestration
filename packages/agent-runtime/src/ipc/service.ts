@@ -6,8 +6,8 @@ import type { WorkflowStore } from '../workflow/records.js';
 import type { RunDependencies } from '../agent-runner.js';
 import { AgentError } from '../types.js';
 import type { WorkflowEvent } from '../workflow/schema.js';
-import { desktopTask, desktopResumePlan, RunNotFoundError, ResumeStateError } from '../task/desktop.js';
-import { ResumeError, ResumeFromError, ResumeExcludeError } from '../execution/resume.js';
+import { desktopTask, desktopResumePlan, RunNotFoundError, ResumeStateError, ApprovalDecidedError } from '../task/desktop.js';
+import { ResumeError, ResumeFromError, ResumeExcludeError, ApprovalError } from '../execution/resume.js';
 import { ExecutionSaveError } from '../execution/store.js';
 
 // task.run-only error codes (KAN-28). Other failures keep the existing codes.
@@ -17,7 +17,8 @@ function taskFailure(e: unknown): unknown {
   if (e instanceof AgentError) return e;
   if (e instanceof RunNotFoundError) return new TaskRunError('RUN_NOT_FOUND', e.message);
   // A run that cannot be resumed (KAN-46): its state, or a record that does not read back.
-  if (e instanceof ResumeStateError || e instanceof ResumeError || e instanceof ResumeFromError || e instanceof ResumeExcludeError) return new AgentError(e.message);
+  if (e instanceof ResumeStateError || e instanceof ResumeError || e instanceof ResumeFromError || e instanceof ResumeExcludeError
+    || e instanceof ApprovalError || e instanceof ApprovalDecidedError) return new AgentError(e.message);
   if (e instanceof ExecutionSaveError) return new TaskRunError('SAVE_ERROR', e.message);
   if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') return new TaskRunError('TASK_NOT_FOUND', '계획 ID를 찾을 수 없습니다.');
   if (e instanceof z.ZodError || (e instanceof Error && ['TASK_RECORD_REQUIRED', 'REQUEST_INPUT_OVERRIDE', 'RECORD_LIMIT'].includes(e.message)))
@@ -39,7 +40,7 @@ export function createService(store: WorkflowStore, send: (message: Message) => 
     if (seen.has(request.requestId)) { send(errorResponse(id, 'DUPLICATE_REQUEST', '같은 프로세스에서 사용한 requestId입니다.')); return; }
     if (seen.size >= 1000) { send(errorResponse(id, 'SESSION_LIMIT', '처리한 요청이 1,000개입니다. 프로세스를 새로 시작하세요.')); return; }
     seen.add(request.requestId);
-    const executes = ['run.start', 'run.resume', 'run.rerun', 'run.approve', 'task.run', 'task.resume'].includes(request.method);
+    const executes = ['run.start', 'run.resume', 'run.rerun', 'run.approve', 'task.run', 'task.resume', 'task.approve'].includes(request.method);
     if (executes && active) { send(errorResponse(id, 'BUSY', '이미 실행 중입니다. 종료 응답을 받은 뒤 새 실행을 요청하세요.')); return; }
     const controller = new AbortController();
     if (executes) active = { requestId: request.requestId, controller };
@@ -63,6 +64,12 @@ export function createService(store: WorkflowStore, send: (message: Message) => 
         // The same function as the one-shot agent_task path (desktopTask action resume); new record, same response fields.
         try {
           data = await desktopTask({ action: 'resume', ...request.params }, { ...(tasks.root ? { root: tasks.root } : {}),
+            env: deps.env ?? process.env, signal, onStep: onEvent });
+        } catch (e) { throw taskFailure(e); }
+      } else if (request.method === 'task.approve') {
+        // The same function as the one-shot agent_task path (desktopTask action approve).
+        try {
+          data = await desktopTask({ action: 'approve', ...request.params }, { ...(tasks.root ? { root: tasks.root } : {}),
             env: deps.env ?? process.env, signal, onStep: onEvent });
         } catch (e) { throw taskFailure(e); }
       } else if (request.method === 'task.resumePlan') {

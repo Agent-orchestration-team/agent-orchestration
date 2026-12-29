@@ -9,7 +9,8 @@ export type PartialGraph = {
   nodes: { id: string; type: string; task?: { kind?: string; partial_input?: boolean } | null }[];
   edges: { source_node: string; source_port: string; target_node: string; target_port: string }[];
 };
-export interface MissingInput { port: string; source_node: string; reason: 'excluded' | 'blocked' }
+/** rejected (KAN-72): exclusionPlan itself says excluded for every left-out step; the run names a rejected one so. */
+export interface MissingInput { port: string; source_node: string; reason: 'excluded' | 'blocked' | 'rejected' }
 export interface ExclusionPlan {
   /** Blocked work steps → the excluded steps behind them. Both in plan order (the nodes array), whatever the request order. */
   blocked: Map<string, string[]>;
@@ -43,4 +44,26 @@ export function exclusionPlan(workflow: PartialGraph, exclude: readonly string[]
   }
   const review = work.find(n => n.task?.kind === 'final_review');
   return { blocked, partial, reviewBlocked: !review || excluded.has(review.id) || blocked.has(review.id) };
+}
+/**
+ * What rejecting one waiting step would do (KAN-72, FR-HITL-01), on top of the steps already left out or rejected: both
+ * sides come from exclusionPlan, so the preview and the run cannot disagree. Node lists are in plan order.
+ */
+export interface RejectImpact {
+  /** Work steps that would no longer run because of this rejection (the final review included). */
+  blocked: string[];
+  /** Work steps that would still run, with an input missing because of this rejection. */
+  partial: string[];
+  /** The final review could not run (or is the rejected step): the run would end with no result (APPROVAL_REJECTED). */
+  final_review_blocked: boolean;
+}
+export function rejectImpact(workflow: PartialGraph, gone: readonly string[], id: string): RejectImpact {
+  const before = exclusionPlan(workflow, gone), after = exclusionPlan(workflow, [...gone, id]);
+  const inPlan = (keep: (node: string) => boolean) => workflow.nodes.map(n => n.id).filter(keep);
+  return {
+    blocked: inPlan(n => after.blocked.has(n) && !before.blocked.has(n)),
+    // A step that already ran with inputs missing counts only when this rejection takes another one.
+    partial: inPlan(n => (after.partial.get(n)?.length ?? 0) > (before.partial.get(n)?.length ?? 0)),
+    final_review_blocked: after.reviewBlocked,
+  };
 }

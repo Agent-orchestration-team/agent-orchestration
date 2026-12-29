@@ -17,7 +17,8 @@ export function redactSecrets(text: string, env: NodeJS.ProcessEnv): string {
 }
 
 export function pendingArtifacts(result: ExecutionRecord): { draft: string | null; review: string | null } {
-  if (result.status === 'completed' || result.status === 'running') return { draft: null, review: null };
+  // A run waiting for approval (KAN-64) has no unfinished draft to hand over: approving continues it.
+  if (result.status === 'completed' || result.status === 'running' || result.status === 'waiting_approval') return { draft: null, review: null };
   // The draft is the last result of the review's writers (KAN-29); without a readable plan or writer result, the last work step.
   const latest = [...result.steps].reverse().find(s => s.verdict === null);
   const work = writerSteps(result.steps, snapshotWriters(result.snapshot)) ?? (latest ? [latest] : []);

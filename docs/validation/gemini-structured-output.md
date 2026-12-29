@@ -20,6 +20,8 @@
 
 명령: `npm --prefix packages/agent-runtime run check` 통과, `npm --prefix packages/agent-runtime test` 418개 중 417개 통과·1개 건너뜀(Windows에서 제외되는 CLI Ctrl+C 테스트).
 
+2026-12-29, KAN-16(#146)이 들어간 develop(`3c09edb`)을 병합한 작업 트리에서 다시 확인했다. 스키마 변환(`geminiSchema`)은 `src/providers/structured.ts`로 옮겼고 요청 본문은 같다. 타입 검사 통과, Runtime 496개 중 494개 통과·2개 건너뜀(Windows에서 제외되는 테스트).
+
 ## 실제 키로 확인할 것
 
 - 고른 모델이 `responseFormat`을 지원하는지.

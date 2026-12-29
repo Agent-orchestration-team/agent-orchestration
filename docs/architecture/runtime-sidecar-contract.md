@@ -7,6 +7,8 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 - 규격을 바꿔야 하는 점은 코드를 고치지 않고 [열린 문제](#열린-문제)에 모았습니다.
 - 개발 중에 쓰던 상세 메모는 [Runtime IPC 계약 초안](../../packages/agent-runtime/docs/ipc-contract.md)에 있습니다. 두 문서가 다르면 코드가 기준이고, 이 문서를 고칩니다.
 - 앱의 현재 실행 경로(`desktop-cli`)와 이 경로의 차이, 그리고 두 경로를 합치는 방안은 [Runtime 실행 경로 비교와 통합 방안](runtime-execution-paths.md)에 있습니다.
+- **승인 거절(KAN-72, 2026-12-22):** `task.approve`의 `reject`가 동작합니다([3.12](#312-taskapprove-kan-64)). 거절한 단계를 빼고 확보된 결과로 새 실행을 잇고, 최종 검토까지 막히면 모델 호출 없이 `cancelled` + `APPROVAL_REJECTED`로 끝냅니다. 기록 `skip_reason: "rejected"`·`approvals[].decision: "rejected"`·`resume.rejected`·`partial.rejected`·`approval_request.reject_impact`, 이벤트 `Skipped` + `reason: "rejected"`, 조회 값 `approvalDecided`를 더합니다([3.10](#310-taskrun의-실행-기록-executionjson-kan-29)).
+- **실행 중 승인(KAN-64, 2026-12-18):** 계획의 `task.hitl_policy: "before_run"` 단계 앞에서 실행이 `waiting_approval`로 끝나고, 새 메서드 `task.approve`가 새 실행으로 잇습니다([3.12](#312-taskapprove-kan-64)). 실행·단계 상태 값 `waiting_approval`, 기록 `node_runs[].approval_request`·`approvals[]`·`resume.kind: "approval"`·`resume.approved`, 이벤트 `Attention` + `reason: "approval"`, 저장 구조 `desktop-tasks/<taskId>/approvals/`를 더합니다. 설계는 [실행 중 승인 설계](approval-design.md)(R1)입니다.
 - **확보된 결과로 계속(KAN-49, 2026-12-17):** `task.resume`·`task.resumePlan`에 선택 params `exclude`, 미리보기 `canExclude`, 기록 `partial`·`resume.kind: "partial"`·`resume.excluded`·`node_runs[].skip_reason`, 이벤트 `reason: "excluded"`를 더합니다([3.10](#310-taskrun의-실행-기록-executionjson-kan-29), [3.11](#311-taskresume--taskresumeplan-kan-46)).
 - **이 단계부터 다시(KAN-47, 2026-12-17):** `task.resume`·`task.resumePlan`에 선택 params `from`, 기록 `resume.kind: "from_step"`·`resume.from`을 더합니다([3.11](#311-taskresume--taskresumeplan-kan-46)).
 - **앱 이어하기(KAN-46, 2026-12-17):** 새 메서드 `task.resume`·`task.resumePlan`([3.11](#311-taskresume--taskresumeplan-kan-46)), 이벤트 선택 필드 `reused`(2.4, 4.4), 기록 필드 `resume`(3.10)을 더합니다. 있는 필드의 뜻은 바꾸지 않습니다(protocol v1).
@@ -43,7 +45,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 ### 2.1 ready (Runtime → 호스트, 시작할 때 한 번)
 
 ```json
-{"protocolVersion":1,"type":"ready","methods":["run.start","run.get","run.list","run.resume","run.rerun","run.approve","run.cancel","task.run","task.resume","task.resumePlan"]}
+{"protocolVersion":1,"type":"ready","methods":["run.start","run.get","run.list","run.resume","run.rerun","run.approve","run.cancel","task.run","task.resume","task.resumePlan","task.approve"]}
 ```
 
 - DB를 연 뒤 보냅니다. DB를 열지 못하면 ready 없이 stderr 한 줄을 쓰고 종료 코드 1로 끝납니다(`src/ipc/sidecar.ts:11-23`).
@@ -92,18 +94,18 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 - `runId`는 실행 ID로, 모든 실행 메서드의 이벤트에 붙습니다. 그 요청의 최종 응답에 오는 실행 ID와 같습니다.
   - `task.run`: 응답 `data.runId`(KAN-28부터).
   - `run.start`·`run.resume`·`run.rerun`·`run.approve`: 응답 `data.run.runId`(**KAN-29 ②부터**, `src/workflow/runner.ts`의 이벤트 전송). 그 전에는 `runId`가 없고 최종 응답에서 받습니다.
-- 선택 필드(**KAN-40부터**, `task.run`만):
+- 선택 필드(`task.run`은 **KAN-40부터**, `task.resume`은 **KAN-46부터**, `task.approve`는 **KAN-64부터**):
   - `sequence`: 실행 안에서 1부터 1씩 늘어나는 순번. 저장 순서와 같습니다.
-  - `reason`: `Skipped`의 사유. `upstream_failed`(선행 단계가 실패해 실행하지 못함)나 `cancelled`(취소로 시작하지 못함), KAN-49부터 `excluded`(확보된 결과로 계속에서 사용자가 뺀 단계, `task.resume`만). 다른 상태에는 없습니다.
-- 선택 필드(**KAN-46부터**, `task.resume`만):
+  - `reason`: `Skipped`의 사유. `upstream_failed`(선행 단계가 실패했거나, 뺀 단계·거절한 단계 때문에 막혀 실행하지 못함)나 `cancelled`(취소되거나 거절로 실행이 끝나 시작하지 못함), KAN-49부터 `excluded`(확보된 결과로 계속에서 사용자가 뺀 단계, `task.resume`와 그 뺀 단계를 이어받은 `task.approve`), KAN-72부터 `rejected`(사용자가 승인을 거절한 단계, `task.approve`와 그 거절을 이어받은 실행). KAN-64부터 `Attention`에도 `approval`(승인을 기다리는 단계)이 붙습니다. 검토 한도 초과의 `Attention`에는 지금처럼 `reason`이 없습니다. 그 밖의 상태에는 없습니다.
+- 선택 필드(`task.resume`은 **KAN-46부터**, `task.approve`는 **KAN-64부터**):
   - `reused: true`: 원래 실행의 결과를 모델 호출 없이 재사용한 단계의 `Completed`에만 붙습니다([4.4](#44-taskrun의-이벤트-kan-28)). 다른 이벤트에는 없습니다.
-  - `task.resume` 이벤트에도 `runId`(새 실행 ID)·`sequence`·`reason`이 `task.run`과 같은 뜻으로 붙습니다.
+  - `task.resume`·`task.approve` 이벤트에도 `runId`(새 실행 ID)·`sequence`·`reason`이 `task.run`과 같은 뜻으로 붙습니다.
 - 받는 쪽은 모르는 필드를 버리지 말고 그대로 넘깁니다(KAN-19). 필드는 더해지기만 하고, 있는 필드의 이름과 뜻은 바뀌지 않습니다(protocol v1).
 - 상태 값과 순서는 [4장](#4-단계-상태-이벤트-stepstatus)에 적었습니다.
 
 ## 3. 메서드
 
-동시 실행 규칙(`src/ipc/service.ts:38-41`): 실행 메서드는 `run.start`·`run.resume`·`run.rerun`·`run.approve`·`task.run`, 그리고 KAN-46부터 `task.resume`입니다. 한 프로세스에서 한 번에 하나만 돌고, 실행 중에 다른 실행 메서드가 오면 `BUSY`입니다. `run.get`·`run.list`·`run.cancel`과 `task.resumePlan`(KAN-46)은 실행 중에도 처리합니다.
+동시 실행 규칙(`src/ipc/service.ts:38-41`): 실행 메서드는 `run.start`·`run.resume`·`run.rerun`·`run.approve`·`task.run`, 그리고 KAN-46부터 `task.resume`, KAN-64부터 `task.approve`입니다. 한 프로세스에서 한 번에 하나만 돌고, 실행 중에 다른 실행 메서드가 오면 `BUSY`입니다. `run.get`·`run.list`·`run.cancel`과 `task.resumePlan`(KAN-46)은 실행 중에도 처리합니다.
 
 공통 제약:
 
@@ -243,7 +245,8 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 ```
 
 - `data` 필드: `artifacts`·`taskId`·`runId`·`mode`·`status`·`markdown`·`draft`·`review`·`error`·`issues`·`recordPath`(`src/task/desktop.ts:87`). 화면의 `validateRun`(`apps/desktop/src/domain/run.ts`)을 고치지 않고 통과합니다(`tests/sidecar-task.test.ts`).
-- `data.status`: `completed` · `needs_review` · `failed` · `cancelled`(`src/execution/run.ts` `ExecutionRecord`). `ok: true`여도 실행 결과는 `data.status`와 `data.error`로 판단합니다.
+- `data.status`: `completed` · `needs_review` · `failed` · `cancelled`(`src/execution/run.ts` `ExecutionRecord`), KAN-64부터 `waiting_approval`(승인 지점 앞에서 멈춤, 3.12). `waiting_approval`이면 `markdown: ""`, `draft`·`review`·`error`가 `null`, `artifacts`가 빈 배열입니다. `ok: true`여도 실행 결과는 `data.status`와 `data.error`로 판단합니다.
+- 저장 구조: `desktop-tasks/<taskId>/`에 `record.json`·`session.json`·`plan.md`와 `runs/<runId>/`(`execution.json`과 결과 파일)가 있습니다. KAN-64부터 `approvals/`가 더해질 수 있습니다: 승인 결정 표식 `<대기 실행 ID>.json`, 첫 저장의 커밋 `<대기 실행 ID>.commit.json`, 버려진 표식을 옮겨 둔 `<대기 실행 ID>.<밀리초>.<임의 8자>.abandoned.json`(3.12). Rust `workspace_query`는 계획 폴더에서 `record.json`·`session.json`·`plan.md`와 `runs/`만 읽으므로 이 폴더는 목록·파일 목록에 나오지 않습니다(`workspace/tests.rs` `waiting_approval_runs_read_without_error_and_carry_the_approval_fields`).
 - 저장 위치: sidecar 프로세스 환경의 `AGENT_DESKTOP_TASKS_DIR`, 없으면 cwd 기준 `.local/desktop-tasks`(`src/ipc/sidecar.ts:14-16`, `src/task/desktop.ts:42`). Rust는 `desktop-cli`와 같은 값을 넘깁니다. `workspace_query`가 같은 파일을 읽습니다.
 - 실행 메서드입니다. 실행 중 다른 실행 메서드는 `BUSY`, 취소는 `run.cancel`의 `targetRequestId`에 이 요청 ID를 넣습니다.
 - 제한 시간: 전체 300초(`src/task/desktop.ts:44`). 사용자 취소와 시간 초과는 둘 다 `status: cancelled`이고, `data.error`로 구분합니다(KAN-42, `src/execution/errors.ts` `stopFailure`).
@@ -277,12 +280,15 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `started_at` · `completed_at` | 실행 시작·끝 시각(ISO). 실행 중에는 `completed_at: null` |
 | `concurrency` | 이 실행에서 동시에 돌린 작업 단계 수. KAN-29 ②는 `1`, KAN-40부터 기본 4 |
 | `node_runs[]` | 작업 단계마다 하나(Input·Output 노드는 없음). 계획의 노드 순서 |
-| `node_runs[].node_id` · `status` | 노드 ID와 상태: `pending` · `queued` · `running` · `completed` · `attention` · `failed` · `blocked` · `cancelled` · `skipped` |
-| `node_runs[].blocked_by` | `blocked`일 때 원인이 된 실패 노드 ID들(직접 선행이 아니라 실제로 실패한 조상, 실패한 순서). KAN-40부터. 확보된 결과로 계속에서 뺀 노드 때문에 막힌 단계는 그 뺀 노드 ID들(계획 순서, KAN-49부터) |
-| `node_runs[].skip_reason` | `excluded`: 확보된 결과로 계속에서 사용자가 뺀 단계(`status: skipped`, 시도 없음). 그 밖에는 없음. KAN-49부터 |
+| `node_runs[].node_id` · `status` | 노드 ID와 상태: `pending` · `queued` · `running` · `completed` · `attention` · `failed` · `blocked` · `cancelled` · `skipped`, KAN-64부터 `waiting_approval`(승인 지점에서 기다림, 시도 없음) |
+| `status: "waiting_approval"` | KAN-64부터. 실패 없이 돌 단계가 다 끝났고 승인을 기다리는 단계가 남은 실행. `completed_at`이 있고 `current_node`는 `null`입니다(중단된 `running`과 구분). 기다리는 단계 때문에 아직 시작하지 않은 뒤 단계는 `pending`으로 남습니다. KAN-74(#150) 전에 만든 기록에서는, 뺀 단계나 거절한 단계가 있는 병렬 계획이면 그 단계가 `queued`로 남은 것도 있습니다. 읽는 쪽은 둘 다 시작하지 않은 단계로 봅니다. 뺀 단계나 거절한 단계 때문에 막힌 단계는 기다리는 단계 뒤에 있어도 `blocked`입니다(아래 "확보된 결과로 계속"·「거절」). 실패가 함께 있으면 실행은 `failed`이고 기다리던 단계는 `waiting_approval`로 남습니다 |
+| `node_runs[].approval_request` | KAN-64부터, 기다리는 단계에만. `{requested_at, reason, input_refs, missing?, reject_impact?}`: 물은 시각, 계획의 `hitl_reason`(없으면 `null`), 승인 뒤 그 단계가 받을 포트마다 값의 자리 `input_refs: {포트: {node_id, port, step_index?}}`, 일부 입력으로 도는 단계의 빈 포트 `{port, source_node, reason}`(KAN-49 `missing_inputs`와 같은 모양), 그 단계만 거절했을 때의 영향 `reject_impact`(KAN-72부터, 아래 「거절」). `step_index`가 없으면 Input 노드의 포트이고 값은 이 기록의 `snapshot.inputs[port]`, 있으면 작업 단계의 출력이고 값은 `steps[step_index].outputs[port]`입니다. 실행 엔진의 포트 조합 그대로입니다. **값은 복사하지 않습니다**: 승인 지점 3개가 같은 15,000자 원본과 앞 단계 출력을 읽는 계획에서 복사한 대기 기록이 읽는 쪽 한도 2,000,000바이트를 넘었기 때문입니다(PR #128 리뷰). 승인 표시로 늘어나는 크기는 단계마다 수백 바이트입니다(승인 지점 3개에 1,935바이트, `reject_impact` 포함. KAN-72 전에는 1,458바이트). 승인 표시가 없는 같은 계획의 기록에 이 정도 여유가 있으면 대기 기록도 읽힙니다(`tests/approval-wait.test.ts` 경계값 테스트: 표시 없는 계획 1,971,271바이트, 대기 기록 1,971,443바이트) |
+| `approvals[]` | KAN-64부터. 이 실행 사슬의 승인 결정 `{node_id, decision: "approved" \| "rejected", decided_at, asked_in}`(`rejected`는 KAN-72부터). `asked_in`은 그 단계가 기다리던 실행 ID. 이어받은 것과 이번 결정을 함께 적고, 결정이 있는 실행에만 있습니다. 승인자는 남기지 않습니다 |
+| `node_runs[].blocked_by` | `blocked`일 때 원인이 된 실패 노드 ID들(직접 선행이 아니라 실제로 실패한 조상, 실패한 순서). KAN-40부터. 확보된 결과로 계속에서 뺀 노드 때문에 막힌 단계는 그 뺀 노드 ID들(계획 순서, KAN-49부터). 거절한 단계 때문에 막힌 단계도 같습니다(KAN-72부터) |
+| `node_runs[].skip_reason` | `excluded`: 확보된 결과로 계속에서 사용자가 뺀 단계(`status: skipped`, 시도 없음). KAN-49부터. `rejected`: 사용자가 승인을 거절한 단계(같은 모양). KAN-72부터. 그 밖에는 없음 |
 | `node_runs[].started_at` · `completed_at` | 첫 시도 시작, 마지막 끝 시각 |
-| `resume` | 이어한 실행을 무엇으로 만들었는지: `{kind: "resume"}`(그냥 이어하기). 원래 기록이 `running`이었으면(중단된 실행 복구) `recovered_interrupted: true`가 더 붙습니다. "이 단계부터 다시"로 만든 실행은 `{kind: "from_step", from: [고른 노드 ID]}`입니다(KAN-47부터). 이어한 실행에만 있습니다. KAN-46부터. 확보된 결과로 계속으로 만든 실행은 `{kind: "partial", excluded: [이번 요청에서 뺀 노드 ID]}`입니다(KAN-49부터, 계획 순서). 부분 기록을 그냥 이어하거나 `from`으로 다시 돌린 실행은 `resume`·`from_step`이고, 이어받아 계속 뺀 단계는 `partial`에만 남습니다 |
-| `partial` | `{excluded: [뺀 노드 ID]}`(계획 순서). 그 실행에서 빠진 모든 단계입니다. 이번 요청에서 뺀 것과 부분 기록에서 이어받은 것을 함께 적습니다. 빠진 단계가 있는 실행에만 있습니다. 결과가 일부 갈래 없이 만들어졌다는 근거로, 결과 화면·보고서가 부분 결과로 표시할 때 씁니다(표시는 프런트 몫). KAN-49부터 |
+| `resume` | 이어한 실행을 무엇으로 만들었는지: `{kind: "resume"}`(그냥 이어하기). 원래 기록이 `running`이었으면(중단된 실행 복구) `recovered_interrupted: true`가 더 붙습니다. "이 단계부터 다시"로 만든 실행은 `{kind: "from_step", from: [고른 노드 ID]}`입니다(KAN-47부터). 이어한 실행에만 있습니다. KAN-46부터. 확보된 결과로 계속으로 만든 실행은 `{kind: "partial", excluded: [이번 요청에서 뺀 노드 ID]}`입니다(KAN-49부터, 계획 순서). 부분 기록을 그냥 이어하거나 `from`으로 다시 돌린 실행은 `resume`·`from_step`이고, 이어받아 계속 뺀 단계는 `partial`에만 남습니다. 승인으로 만든 실행은 `{kind: "approval", approved?: [이번에 승인한 노드 ID], rejected?: [이번에 거절한 노드 ID]}`입니다(KAN-64부터, `rejected`는 KAN-72부터). 이번에 고른 것이 없는 쪽은 필드가 없습니다. 이어받은 결정은 `approvals[]`에만 있습니다 |
+| `partial` | `{excluded: [뺀 노드 ID], rejected?: [거절한 노드 ID]}`(계획 순서. `rejected`는 KAN-72부터, 아래 「거절」). 그 실행에서 빠진 모든 단계입니다. 이번 요청에서 뺀 것과 부분 기록에서 이어받은 것을 함께 적습니다. 빠진 단계가 있는 실행에만 있습니다. 결과가 일부 갈래 없이 만들어졌다는 근거로, 결과 화면·보고서가 부분 결과로 표시할 때 씁니다(표시는 프런트 몫). KAN-49부터 |
 | `node_runs[].reused_from` | 이어한 실행에서 그 노드가 원래 기록의 결과를 재사용했을 때 출처 `{run_id, step_index}`: 원래 실행 ID와, 그 노드의 **가장 최근에 완료된** 재사용 시도가 쓴 원래 기록 `steps`의 위치. 완료된 재사용 시도가 하나도 없는 노드에는 없음(재사용하지 않은 노드, 재사용 시도가 재생 중(`running`)이거나 재생 중 취소로 닫힌(`cancelled`) 것뿐인 노드). 같은 노드를 여러 번 재사용하다(자동 수정으로 두 번 완료된 작성 단계 등) 뒤 시도가 재생 중이거나 취소로 닫혀도, 앞서 완료된 재사용의 출처를 유지합니다. 재생 중 취소로 닫힌 시도는 `cause: reused`와 원래 `sequence`를 그대로 가집니다(KAN-55). 체크포인트와 최종 기록이 같은 규칙입니다. KAN-45부터 |
 | `node_runs[].attempts[]` | 시도마다 하나: `sequence`(1부터, 실패한 시도까지 셈), `cause`(`initial` · `revision`(자동 수정으로 다시) · `retry`(429·5xx 뒤 다시, KAN-40부터) · `reused`(이어한 실행이 원래 기록의 완료 결과를 모델 호출 없이 씀, KAN-45부터)), `status`(`running` · `completed` · `failed` · `cancelled`), `started_at` · `completed_at`, 실패 시 `error: {code, phase}`, 완료 시 `step_index`(`steps`에서의 위치) |
 
@@ -290,13 +296,13 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
   - `steps`는 **완료된 시도만** 완료 순서대로 담고, 단계 출력은 여기에만 있습니다. 실패한 시도는 `steps`에 없고 `attempts`에만 남습니다.
   - `steps[].attempt`는 그 노드의 완료된 시도 수입니다. API 재시도가 있으면 `attempts[].sequence`와 다를 수 있으므로 둘은 `step_index`로 잇습니다.
   - `current_node`는 가장 최근에 시작한 노드입니다. 동시 실행에서는 `node_runs[].status === "running"`으로 읽습니다.
-- 상태와 이벤트: `running`↔`Running`, `completed`↔`Completed`, `attention`↔`Attention`(needs_review로 끝난 검토), `failed`↔`Failed`, `cancelled`↔`Cancelled`, `skipped`↔`Skipped`, `blocked`↔`Skipped` + `upstream_failed`(KAN-40부터). `queued`(준비됐지만 자리를 기다림)는 KAN-40부터 쓰고 이벤트가 없습니다.
+- 상태와 이벤트: `running`↔`Running`, `completed`↔`Completed`, `attention`↔`Attention`(needs_review로 끝난 검토), `waiting_approval`↔`Attention` + `reason: "approval"`(KAN-64부터), `failed`↔`Failed`, `cancelled`↔`Cancelled`, `skipped`↔`Skipped`, `blocked`↔`Skipped` + `upstream_failed`(KAN-40부터). `queued`(준비됐지만 자리를 기다림)는 KAN-40부터 쓰고 이벤트가 없습니다.
 - KAN-29 ②에서 다른 점:
   - 실행이 실패·취소에서 멈추므로, 시작하지 않은 단계는 `skipped`로 남습니다(`blocked`·`queued`는 KAN-40부터).
   - 취소가 단계 사이에서 일어나면, 이벤트는 다음 단계에 `Cancelled`를 보내지만 기록은 그 단계를 `skipped`로 둡니다. 시작하지 않았기 때문이며, 이벤트 규칙을 바꾸지 않으려고 그대로 뒀습니다(KAN-40에서도 같음).
 - 준비 검사에서 막혔거나 `checkOnly`로 검사만 한 기록에는 새 필드가 없습니다.
 - 옛 기록(새 필드 없음)은 Runtime이 읽을 때 `steps`·`status`·`diagnostic`에서 `node_runs`를 만들어 냅니다(`nodeRunsOf`). 파일은 다시 쓰지 않습니다.
-- Rust `workspace_query`는 모르는 필드를 무시하므로 지금처럼 읽습니다(`apps/desktop/src-tauri/src/workspace/mod.rs`의 `Run`·`Step` 구조체). KAN-60부터 실행 하나 조회(`get_run`)가 `resumed_from`·`resume`·`partial`·`node_runs[]`(`node_id`·`status`·`blocked_by`·`skip_reason`·`reused_from`·`attempts[]`의 `sequence`·`cause`·`status`·`step_index`)를 이 이름 그대로 넘깁니다. 실행 줄(목록 포함)에는 참일 때만 `resumed: true`(`resumed_from` 있음)와 `hasPartial: true`(`partial` 있음)가 붙고, 원래 실행 ID는 `get_run`에만 있습니다. 없거나 이 표의 형식에 어긋난 필드(`attempts` 없음, `sequence` 0, 파서 깊이 한도를 넘는 중첩 등)는 그 필드만 없는 것으로 읽고, `node_runs`는 한 항목이라도 어긋나면 통째로 뺍니다.
+- Rust `workspace_query`는 모르는 필드를 무시하므로 지금처럼 읽습니다(`apps/desktop/src-tauri/src/workspace/mod.rs`의 `Run`·`Step` 구조체). KAN-60부터 실행 하나 조회(`get_run`)가 `resumed_from`·`resume`·`partial`·`node_runs[]`(`node_id`·`status`·`blocked_by`·`skip_reason`·`reused_from`·`attempts[]`의 `sequence`·`cause`·`status`·`step_index`)를 이 이름 그대로 넘깁니다. KAN-72부터 `resume.rejected`, `partial.rejected`, `approval_request.reject_impact`와, 이미 결정한 대기 실행의 `approvalDecided`(아래 「거절」)를 넘깁니다. KAN-64부터 `approvals[]`, `resume.approved`, `node_runs[].approval_request`(`input_refs` 포함), 계획 그래프 `task`의 `hitl_policy`·`hitl_reason`(있을 때만)도 넘기고, 실행 상태 `waiting_approval`을 받습니다. 참조가 가리키는 값을 같은 응답에서 찾도록 그 실행의 Input 값 `inputs`(기록의 `snapshot.inputs`, 있을 때만)도 넘깁니다. 단계 출력은 지금처럼 `steps`에 있습니다. Runtime이 쓴 대기 기록 → 등록된 `workspace_query` → 화면 `decode`와 참조 풀기를 고정 파일로 이어 확인합니다(`apps/desktop/tests/fixtures/approval-waiting-record.json`·`approval-waiting-reply.json`). 이 객체들의 모르는 필드는 거부하지 않고 버립니다(화면 `decode`는 그대로 둡니다). 실행 줄(목록 포함)에는 참일 때만 `resumed: true`(`resumed_from` 있음)와 `hasPartial: true`(`partial` 있음)가 붙고, 원래 실행 ID는 `get_run`에만 있습니다. 없거나 이 표의 형식에 어긋난 필드(`attempts` 없음, `sequence` 0, 파서 깊이 한도를 넘는 중첩 등)는 그 필드만 없는 것으로 읽고, `node_runs`는 한 항목이라도 어긋나면 통째로 뺍니다.
 - 이어한 실행(KAN-45부터. 앱에서는 KAN-46부터 `task.resume`, [3.11](#311-taskresume--taskresumeplan-kan-46)):
   - 원래 기록을 고치지 않고 새 실행 기록을 만듭니다. `resumed_from`은 원래 실행 ID, `reused_steps`는 재사용한 완료 시도 수입니다(뜻 그대로).
   - 저장된 결과는 노드 ID로 찾아 재사용합니다(그 노드의 n번째 호출에 n번째 완료 결과). 그래서 완료 순서가 계획 순서와 다른 병렬 기록도 이어집니다. 재사용한 결과도 새 기록의 `steps`에 들어가고, 재사용 시도(`cause: reused`)의 `step_index`와 이어집니다.
@@ -327,6 +333,15 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
   - 실패한 부분 기록에 `exclude`를 더 주면 이어받은 것과 합쳐 뺍니다. `canExclude`와 최종 검토 막힘 검사도 합친 것으로 판단합니다.
   - 순서 검사(단계는 읽는 작업 단계의 완료 뒤에 옴)는 뺀 단계와 그 때문에 막힌 단계의 완료를 요구하지 않습니다.
   - `node_runs`가 없는 옛 형식 기록에서는 실패 단계를 `diagnostic.node_id`로 찾습니다(`exclude` 검사와 `canExclude`).
+- **거절(KAN-72부터, `task.approve`의 `reject`, 설계 3.3):**
+  - 거절한 단계는 돌지 않고 `skipped` + `skip_reason: "rejected"`가 됩니다. 후손은 확보된 결과로 계속(위)과 **같은 함수**(`exclusionPlan`)로 정합니다. 일부 입력을 허용하고 작업 단계 입력이 하나라도 남은 단계는 돌고, 나머지는 `blocked`(`blocked_by`는 거절한 노드)입니다. 이미 뺀 단계(`excluded`)가 있으면 합쳐서 계산합니다.
+  - 거절한 단계를 직접 읽는 일부 입력 단계의 `missing[].reason`과 프롬프트 `missing_inputs[].reason`은 `rejected`입니다. 거절 때문에 막힌 단계(`blocked_by`에 거절한 노드가 있음)를 읽으면 이유는 `blocked` 그대로입니다. 두 경우 모두 프롬프트 규칙 문장(`missing_rules`)에 사용자가 거절했다는 구절이 들어갑니다. 빠진 입력이 거절과 관계없는 단계와 거절이 없는 실행의 프롬프트는 그대로입니다.
+  - 최종 검토까지 막히면(거절한 단계가 최종 검토인 경우 포함) 모델을 부르지 않고 `status: "cancelled"`, `error: "APPROVAL_REJECTED"`로 끝냅니다. 끝난 단계의 저장 결과는 새 기록의 `steps`에 재사용으로 남으므로 `cancelled` 기록처럼 `draft.md`가 있을 수 있습니다. 함께 승인한 단계, 결정하지 않은 단계, 아직 돌지 않은 다른 단계는 `skipped`(`skip_reason` 없음)입니다. 다시 묻지 않습니다. 함께 승인한 결정은 `approvals[]`에 남습니다.
+  - 이어받기: 거절은 `approvals[]`에서 읽어 그 뒤의 `task.approve`·그냥 이어하기·사용자 수정·자동 수정에서도 계속 빠집니다. `APPROVAL_REJECTED` 기록을 그냥 이어하면 모델 호출 없이 다시 `APPROVAL_REJECTED`입니다. `from`이 거절한 단계를 다시 돌리면(그 단계를 고르거나 그 단계가 고른 단계의 후손) 거절을 지우고 다시 묻습니다. 다시 도는 단계에 들지 않은 거절은 남으므로, 그 때문에 최종 검토가 막혀 있으면 `from`으로도 `APPROVAL_REJECTED`입니다. `exclude`는 뺀 단계 후손의 거절을 승인과 똑같이 지웁니다.
+  - **`partial`을 남깁니다.** 거절한 단계를 빼고 이어 간 실행의 결과에는 그 갈래의 내용이 없습니다. 조회 목록이 부분 결과인지 아는 값은 `hasPartial` 하나이므로, 남기지 않으면 목록에서는 온전한 결과로 보이고 결과 화면에서만 부분 결과로 보입니다. 실패한 단계를 뺀 것과 거절한 것은 이유가 다르므로 `excluded`에 섞지 않고 `rejected`에 따로 적습니다(거절만 있으면 `excluded`는 빈 배열). `APPROVAL_REJECTED`로 끝난 실행은 결과를 만들지 않았으므로 거절로는 `partial`을 남기지 않습니다(이미 뺀 단계가 있으면 `excluded`만 남습니다).
+  - **거절의 영향 `approval_request.reject_impact`** `{blocked: [노드 ID], partial: [노드 ID], final_review_blocked: boolean}`: 기다리는 단계마다 **그 단계만** 거절했을 때 새로 막히는 단계(최종 검토 포함), 그 거절로 입력이 더 빠진 채 도는 단계, 최종 검토가 막히는지(그 단계가 최종 검토이면 `true`)입니다. 목록은 계획 순서이고, 거절하는 단계 자신은 넣지 않습니다. Runtime이 단계를 대기로 둘 때 `exclusionPlan`으로 계산해 기록에 남기고, Rust와 화면은 계산하지 않고 넘깁니다. 이미 빼거나 거절한 단계 때문에 막힌 것은 세지 않습니다. KAN-72 전에 만든 기록에는 없습니다.
+  - **여러 단계를 함께 거절한 영향은 넘기지 않습니다.** 단계별 값의 합으로 구할 수도 없습니다(보기: a→c→m, b→m, m은 일부 입력 허용. a만 거절하면 c, b만 거절하면 없음, 둘 다면 c·m·최종 검토). 넘기지 않는 이유는 셋입니다. ① 확정된 화면 명세(KAN-70 D21)가 "이 단계만 거절했을 때"의 영향과 안내 문구를 보이기로 해 쓰는 곳이 없습니다. ② 단계는 하나씩 기다리기 시작하므로 조합은 실행이 끝나야 정해지고, 단계별 `approval_request`에 담을 자리가 없습니다. ③ 틀린 결정이 되지 않습니다. 실제 막힘은 결정을 받을 때 Runtime이 함께 계산합니다. 필요해지면 실행 단위의 새 선택 필드로 더할 수 있습니다(계획당 승인 지점이 3개 이하라 조합은 많아야 4개).
+  - **이미 결정했는지 `approvalDecided`**: `workspace_query`의 실행 줄(목록, 계획 하나 조회, `get_run`)에 `waiting_approval` 실행이 이미 결정됐을 때만 `approvalDecided: true`가 붙습니다. 원래 기록은 고치지 않습니다. Rust가 조회할 때 같은 계획의 `runs/*/execution.json`에서 `resumed_from`이 그 실행이고 `resume.kind`가 `approval`인 기록을 찾습니다(3.12 「두 번째 결정 막기」 1번과 같은 규칙). 목록과 계획 조회는 이미 읽은 기록으로 판단하고, `get_run`은 그 실행이 기다리는 중일 때만 같은 계획의 다른 기록을 결정을 찾을 때까지 읽습니다. 이 읽기도 조회 하나의 읽기 한도(4,096)에 들어가고, 넘으면 다른 조회처럼 `ENTRY_LIMIT` 오류입니다. 값이 없으면 "결정한 기록을 찾지 못함"입니다. `approvals/`의 표식과 커밋은 읽지 않으므로 처리 중이거나 커밋만 남은 결정, 그리고 이어진 기록을 읽을 수 없는 경우(2,000,000바이트 초과 등)는 알리지 않습니다. 이때도 두 번째 결정은 Runtime이 거부합니다.
 
 ### 3.11 `task.resume` · `task.resumePlan` (KAN-46)
 
@@ -359,6 +374,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `failed` | 이어함 | 다시 돌림 | 계속함 |
 | `cancelled` | 이어함 | 다시 돌림 | `OPERATION_FAILED` |
 | `running` | `recoverInterrupted: true`일 때만. 없으면 `OPERATION_FAILED` | 같음(`recoverInterrupted: true`일 때만) | `OPERATION_FAILED` |
+| `waiting_approval`(KAN-64부터) | `OPERATION_FAILED`(승인을 건너뛰는 길이 되므로. 결정은 `task.approve`) | 다시 돌림. 다시 도는 단계의 승인 지점에서 다시 묻습니다 | `OPERATION_FAILED` |
 | `completed` · `needs_review` | `OPERATION_FAILED` | 다시 돌림 | `OPERATION_FAILED` |
 
 - `running` 규칙(Q4): Runtime은 다른 프로세스가 아직 그 기록을 쓰는 중인지 알 수 없습니다. 호스트가 원래 실행 프로세스가 끝났음을 확인하고, 사용자가 이어하기를 고른 뒤에 `recoverInterrupted: true`를 보냅니다. 새 기록에는 `resume.recovered_interrupted: true`가 남습니다.
@@ -374,8 +390,9 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 
 - `reuse`: 저장된 결과를 재사용해 끝나는 작업 단계. `rerun`: 모델을 다시 부르는 작업 단계(시작 안 함·실패·취소, 자동 수정 중에 멈춘 단계 포함). 둘 다 계획의 노드 순서입니다.
 - `from`이 있으면 `rerun`은 고른 단계와 후손, 그리고 끝나지 않은 단계입니다. `reuse`는 그 밖의 끝난 단계입니다.
-- `exclude`가 있으면 뺀 노드는 세 목록 어디에도 없고, 뺀 노드 때문에 못 도는 단계가 `blocked`에 옵니다(계획 순서). 그냥 이어하기와 `from`에서는 `blocked`가 늘 빈 배열입니다.
-- `canExclude`(KAN-49부터, 늘 있음): 원래 실행이 `failed`이고 `from`이 없을 때, 원래 실행에서 실패한 작업 단계마다(이미 `exclude`에 든 것은 빼고) `{node, ok, reason?}`입니다. 지금 `exclude`(부분 기록이면 이어받은 뺀 단계도 함께)에 그 노드를 더해도 최종 검토가 돌 수 있으면 `ok: true`, 아니면 `ok: false`와 `reason: "final_review_blocked"`입니다. 그 밖의 경우는 빈 배열입니다.
+- 빠진 단계(이번 `exclude`, 이어받은 뺀 단계 `partial.excluded`, KAN-72부터 이어받은 거절)는 세 목록 어디에도 없고, 그 때문에 못 도는 단계가 `blocked`에 옵니다(계획 순서). 이어받은 것이 있으면 그냥 이어하기와 `from`에서도 같습니다. 다만 `from`이 다시 돌리는 단계는 더는 빠진 단계가 아니므로 `rerun`에 옵니다. 빠진 단계가 없으면 `blocked`는 빈 배열입니다.
+- 거절 때문에 최종 검토가 막혀 `APPROVAL_REJECTED`로 끝날 실행이면 `rerun`은 빈 배열입니다(KAN-72부터).
+- `canExclude`(KAN-49부터, 늘 있음): 원래 실행이 `failed`이고 `from`이 없을 때, 원래 실행에서 실패한 작업 단계마다(이미 `exclude`에 든 것은 빼고) `{node, ok, reason?}`입니다. 지금 `exclude`(이어받은 뺀 단계와 이어받은 거절도 함께)에 그 노드를 더해도 최종 검토가 돌 수 있으면 `ok: true`, 아니면 `ok: false`와 `reason: "final_review_blocked"`입니다. 그 밖의 경우는 빈 배열입니다.
 - `task.resume`과 같은 검사를 하므로, 이어할 수 없는 실행이면 같은 오류가 옵니다.
 
 예시(취소된 실행 이어하기, 첫 단계는 재사용):
@@ -398,6 +415,84 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `SAVE_ERROR` | `task.resume`. 새 실행 기록 저장 실패 |
 | `BUSY` | `task.resume`. 다른 실행 중 |
 | `INTERNAL_ERROR` | 그 밖의 예외 |
+
+### 3.12 `task.approve` (KAN-64)
+
+승인을 기다리며 끝난 실행(`status: waiting_approval`)에 결정을 내려 **새 실행으로** 잇습니다([실행 중 승인 설계](approval-design.md) 3.1~3.4, 4.4). 원래 기록과 그 실행 폴더는 고치지 않습니다. 끝난 단계는 모델 호출 없이 재사용하고(3.10 "이어한 실행"), 승인한 단계와 그 뒤 단계를 돕니다. 거절한 단계는 빼고 확보된 결과로 계속합니다(KAN-72부터, 3.10 「거절」).
+
+- 엔진·저장·응답은 `task.resume`과 같습니다. 상주 sidecar의 `task.approve`와 한 번 실행 경로(`agent_task` → `desktop-cli`, 요청 `{"action":"approve", ...}`)가 같은 함수(`src/task/desktop.ts` `desktopTask`)를 씁니다. Rust `agent_task`는 `approve` 요청의 응답을 `run`과 같은 규칙으로 검사합니다.
+- 실행 메서드입니다. 실행 중이면 `BUSY`, 취소는 `run.cancel`, 제한 시간은 새 300초입니다. `waiting_approval` 기록은 실행 중이 아니므로 그 기록을 만든 요청에 `run.cancel`을 보내면 `NOT_RUNNING`입니다.
+- 응답 `data`: `task.run`과 같은 필드이고 `runId`는 새 실행 ID입니다. 새 실행도 다른 승인 지점에서 다시 `waiting_approval`로 끝날 수 있습니다.
+
+요청 params(`src/ipc/protocol.ts`, `src/task/desktop.ts` `ApproveFields`):
+
+| 필드 | 규격 |
+| --- | --- |
+| `taskId` | UUID. 계획 ID |
+| `runId` | UUID. 승인을 기다리는 실행 ID |
+| `approve` | 선택. 승인할 노드 ID 배열(1~200개, 각 `^[a-z][a-z0-9_-]{0,63}$`) |
+| `reject` | 선택. 거절할 노드 ID 배열. 형식은 `approve`와 같음. `approve`와 함께 줄 수 있음. KAN-72부터 동작(그 전에는 `OPERATION_FAILED`) |
+
+결정의 유효성(설계 4.4 표):
+
+| 요청 | 처리 |
+| --- | --- |
+| `approve`·`reject`가 둘 다 없음, 빈 배열, 노드 ID 형식 오류, 추가 필드 | `INVALID_REQUEST` |
+| 한 노드가 `approve`와 `reject` 양쪽에 있음 | `INVALID_REQUEST` |
+| 같은 배열에 같은 노드가 두 번 | 한 번으로 셉니다 |
+| 계획 폴더 없음 / 그 계획에 `runId` 기록 없음 | `TASK_NOT_FOUND` / `RUN_NOT_FOUND` |
+| 원래 기록이 `waiting_approval`이 아님, 다시 읽을 수 없는 기록 | `OPERATION_FAILED`("승인을 기다리는 실행이 아닙니다." 등) |
+| 그 기록에서 기다리지 않는 노드를 하나라도 줌(계획에 없음, 다른 상태) | `OPERATION_FAILED`("승인하거나 거절할 수 있는 단계는 그 실행에서 승인을 기다리는 단계뿐입니다."). 결정은 하나도 적용하지 않습니다 |
+| 이미 결정한 기록 | `OPERATION_FAILED`("이미 결정한 승인입니다.") |
+| 결정을 처리하는 중이거나, 결정 표식만 남은 지 360초가 안 됨(아래) | `OPERATION_FAILED`("결정을 처리하는 중입니다. 잠시 뒤 실행 기록을 다시 확인하세요.") |
+| 기다리는 단계 중 일부만 결정(승인·거절을 섞어도 됨) | 받습니다. 결정하지 않은 단계는 새 실행에서 모델 호출 없이 다시 `waiting_approval`이 되고, 그 새 기록이 따로 결정을 받습니다. 거절 때문에 최종 검토가 막히면 다시 기다리지 않고 `APPROVAL_REJECTED`로 끝납니다 |
+
+- 한 번 실행 경로(`desktop-cli`)에서는 위 거부가 모두 `{"status":"failed","error":"RUNTIME_ERROR",…}`와 종료 코드 1입니다(`src/task/desktop-cli.ts`). 오류 코드를 나눠 보내는 것은 sidecar 응답(`ok: false`)뿐입니다. 저장 실패는 두 경로 모두 `SAVE_ERROR`입니다.
+- 승인 이어받기(설계 3.2): 새 실행의 `approvals[]`는 원래 기록의 것에 이번 결정을 더한 것입니다. 그냥 이어하기(`task.resume`)와 자동 수정은 승인을 이어받아 다시 묻지 않습니다. `from`은 다시 도는 단계(고른 단계와 후손)의 승인을, `exclude`는 뺀 단계 후손의 승인을 지웁니다. 저장된 결과를 재사용하는 단계도 다시 묻지 않습니다.
+- 승인한 단계의 시도는 `cause: initial`이고 번호는 원래 기록에 이어서 셉니다.
+
+**두 번째 결정 막기(설계 3.4).** 같은 대기 기록에서 승인으로 이어지는 실행은 최대 하나입니다. 프로세스가 달라도(앱 두 개, 한 번 실행 경로와 상주 sidecar) 지켜집니다.
+
+1. 기록 조회: 그 계획의 `runs/*/execution.json` 중 `resumed_from`이 그 대기 실행이고 `resume.kind`가 `approval`인 기록이 있으면 이미 결정한 것입니다.
+2. 결정 표식: 유효성 검사와 재사용 검사(모델 호출 없음)를 마친 뒤, 새 실행 기록을 처음 저장하기 **전에** `approvals/<대기 실행 ID>.json`을 배타 생성합니다(`open(…, 'wx')`). 이미 있으면 그 요청은 멈춥니다. 내용은 `{run_id, decided_at, approved, rejected?}`입니다(`run_id`는 이 결정으로 만들 새 실행 ID, `approved`는 승인한 노드 ID, `rejected`는 거절한 노드 ID로 거절이 있을 때만. KAN-72부터). 승인과 거절은 같은 표식을 씁니다. 설계의 `{run_id, decided_at}`에 `approved`를 더했습니다.
+3. 첫 저장 커밋(PR #128 리뷰 3): 새 실행은 첫 저장 직전에 표식이 아직 자기 `run_id`를 가리키는지 확인하고, `approvals/<대기 실행 ID>.commit.json`(`{run_id}`)을 배타 생성한 뒤에야 저장합니다. 표식이 다르면(아래 복구로 다른 요청이 이어받음) 또는 커밋이 이미 있으면 아무것도 저장하지 않고 멈춥니다. 표식은 복구로 바뀔 수 있지만 커밋은 대기 기록마다 하나만 생기므로, 복구가 겹치거나 복구와 첫 저장이 겹쳐도 이어지는 기록은 하나입니다. 커밋이 있으면 기록이 아직 없어도 결정한 것으로 봅니다(1번과 같음).
+
+**결정 표식만 남은 경우의 복구(PR #119 3차 리뷰, 이 작업에서 정함).** 표식이 있고 그 `run_id`의 기록이 없는 상태는 두 가지입니다: 결정한 요청이 아직 첫 저장 전이거나, 그 전에 끝났습니다.
+
+| 상태 | 판단 | 처리 |
+| --- | --- | --- |
+| 첫 저장이 실패함(디스크·권한) | 같은 요청이 압니다 | 그 요청은 `SAVE_ERROR`로 끝나면서 **자기 커밋과 표식을 이 순서로 지웁니다.** 결정하지 않은 상태로 돌아가므로 다시 승인할 수 있습니다 |
+| 표식·커밋 파일을 배타 생성한 뒤 그 파일의 쓰기·`sync`·`close`가 실패함(`ENOSPC` 등) | 같은 요청이 압니다 | 그 요청은 **자기가 만든 파일만** 지우고 실패로 끝납니다. 지우기 전에 그 경로의 파일이 자기가 연 파일인지(장치·inode) 확인하므로, 그 사이 다른 요청이 그 자리에 둔 예약은 지우지 않습니다. 커밋 쓰기가 실패하면 표식도 거둡니다. 다시 승인할 수 있습니다(PR #128 3차 리뷰) |
+| 표식만 있고 기록 없음, 표식이 360초 안 | 처리 중인지 끝났는지 파일로는 가를 수 없음 | 새 결정은 `OPERATION_FAILED`("결정을 처리하는 중입니다…"). 처리 중이라면 곧 기록이 생깁니다 |
+| 표식만 있고 기록·커밋 없음, 360초 지남 | 버려진 결정. 어떤 요청도 이보다 오래 살지 않습니다: Runtime은 300초에 실행을 멈추고 그때도 기록을 저장하며, Rust는 345초에 프로세스를 끝냅니다 | 다음 승인 요청이 표식을 `approvals/<대기 실행 ID>.<밀리초>.<임의 8자>.abandoned.json`으로 옮기고 새 표식을 만듭니다. **옮기는 것은 만료로 판단한 그 표식 파일뿐입니다**: 옮긴 뒤 파일 식별자(장치·inode)를 판단할 때의 것과 비교하고, 다르면(그 사이 다른 복구가 새 표식을 만듦) 덮어쓰지 않는 `link`로 되돌리고 "결정을 처리하는 중입니다…"로 멈춥니다. 앞선 결정은 이어받지 않고 **새 요청의 결정**을 씁니다. 사용자는 화면에서 원래 대기 기록만 보고 다시 결정한 것이기 때문입니다. 옮긴 파일은 남겨 둡니다 |
+| 커밋만 있고 기록 없음(커밋과 첫 저장 사이에 끝남) | 이미 결정함 | 결정은 `OPERATION_FAILED`("이미 결정한 승인입니다."). 커밋과 첫 저장은 연달아 일어나 이 틈은 짧습니다. 그 대기 기록에 `from`으로 다시 시작합니다 |
+| 이어지는 기록이 `running`으로 남음(첫 저장 뒤 끝남) | 이미 결정함 | 결정은 `OPERATION_FAILED`("이미 결정한 승인입니다."). 그 기록을 `task.resume` + `recoverInterrupted: true`로 잇습니다(3.11) |
+
+- 판단 시각은 표식의 `decided_at`이고, 읽을 수 없는 표식은 파일 수정 시각으로 봅니다.
+- 어느 경우든 그 대기 기록에 `from`(`task.resume`)으로 다시 시작할 수 있습니다. `from`은 다시 도는 단계의 승인 지점에서 다시 묻고, 그 새 대기 기록이 따로 결정을 받습니다.
+- 화면 조회(`workspace_query`)는 표식을 읽지 않습니다. 이어지는 기록으로 알 수 있는 결정만 `approvalDecided`로 알립니다(KAN-72부터, 3.10 「거절」). 표식 상태(처리 중, 360초 만료)를 화면에 알릴지는 추후 결정 사항입니다(F1 화면 설계 때 총괄·프런트·매니저). 화면 조작 흐름은 정하지 않았습니다.
+- 남는 틈 [추정]: 360초 기준은 호스트가 345초에 프로세스를 끝낸다는 전제입니다. 이 전제를 지키지 않는 호스트(예: 제한 시간 없이 Runtime을 붙잡는 sidecar)에서는 처리 중인 결정이 버려진 것으로 보일 수 있습니다. 그때도 3번 커밋으로 두 번째 기록은 생기지 않지만, 늦은 쪽 요청이 실패합니다. 배타 생성·rename·link의 원자성과 inode 비교는 로컬 파일시스템에서만 확인했습니다: 테스트 실행은 macOS APFS(로컬)와 CI Ubuntu입니다. Windows는 CI에서 Rust 컴파일(`cargo check`)만 하고 Runtime 테스트를 돌리지 않으므로, Windows의 파일 연산 동작은 확인하지 않았습니다. 네트워크 폴더도 확인하지 않았습니다.
+- 순서를 제어한 경합(복구 둘이 겹침, 복구가 첫 저장 직전 요청을 이어받음, 복구가 판단한 뒤 원래 요청이 먼저 커밋, 늦은 첫 저장)은 `tests/approval-wait.test.ts`의 "경합(순서 제어)" 테스트들이, 결정 파일 쓰기 실패는 "결정 파일 쓰기 실패" 테스트들이(쓰기·`sync`·`close`에 `ENOSPC` 주입) 확인합니다.
+
+예시(승인 지점 `compare`에서 멈춘 실행을 승인):
+
+```json
+{"protocolVersion":1,"requestId":"approve-1","method":"task.approve","params":{"taskId":"<taskId>","runId":"<기다리는 runId>","approve":["compare"]}}
+{"protocolVersion":1,"type":"event","requestId":"approve-1","event":"step.status","stepId":"summarize","status":"Completed","runId":"<새 runId>","sequence":1,"reused":true}
+{"protocolVersion":1,"type":"event","requestId":"approve-1","event":"step.status","stepId":"compare","status":"Running","runId":"<새 runId>","sequence":2}
+{"protocolVersion":1,"type":"response","requestId":"approve-1","ok":true,"data":{"runId":"<새 runId>","status":"completed","...":"..."}}
+```
+
+예시(순차 계획에서 `compare`를 거절. 최종 검토까지 막혀 모델 호출 없이 끝남, 중간 `Skipped`는 줄임):
+
+```json
+{"protocolVersion":1,"requestId":"reject-1","method":"task.approve","params":{"taskId":"<taskId>","runId":"<기다리는 runId>","reject":["compare"]}}
+{"protocolVersion":1,"type":"event","requestId":"reject-1","event":"step.status","stepId":"compare","status":"Skipped","runId":"<새 runId>","sequence":1,"reason":"rejected"}
+{"protocolVersion":1,"type":"event","requestId":"reject-1","event":"step.status","stepId":"summarize","status":"Completed","runId":"<새 runId>","sequence":5,"reused":true}
+{"protocolVersion":1,"type":"response","requestId":"reject-1","ok":true,"data":{"runId":"<새 runId>","status":"cancelled","error":"APPROVAL_REJECTED","...":"..."}}
+```
+
+오류(`ok: false`): 위 유효성 표의 코드와 `SAVE_ERROR`(새 실행 기록 저장 실패), `BUSY`, `INTERNAL_ERROR`입니다.
 
 ## 4. 단계 상태 이벤트 (`step.status`)
 
@@ -433,7 +528,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 (마지막 줄의 `run`은 줄였습니다. 실제로는 [3.8](#38-workflowrun-응답의-run)의 전체 기록이 옵니다.)
 
 - 이벤트에는 실패 원인이 없습니다. `error`·`errorCode`는 최종 응답이나 `run.get`의 `steps[]`에서 확인합니다.
-- `run.start` 계열 이벤트에는 순번이 없습니다. 한 프로세스의 stdout 순서가 곧 발생 순서입니다. `task.run` 이벤트는 KAN-40부터 `sequence`가 붙습니다([4.4](#44-taskrun의-이벤트-kan-28)).
+- `run.start` 계열 이벤트에는 순번이 없습니다. 한 프로세스의 stdout 순서가 곧 발생 순서입니다. 앱 실행 이벤트에는 `sequence`가 붙습니다(`task.run`은 KAN-40부터, `task.resume`은 KAN-46부터, `task.approve`는 KAN-64부터, [4.4](#44-taskrun의-이벤트-kan-28)).
 
 ### 4.3 화면 상태와의 대응
 
@@ -446,7 +541,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `Completed` | Completed | |
 | `Attention` | Attention | 승인을 기다리는 단계. 화면은 승인 행동(`run.approve`)을 제공합니다 |
 | `Failed` | Failed | 원인은 최종 응답의 `steps[].error`·`errorCode` |
-| `Skipped` | Skipped | 앞 단계의 실패·취소로 실행하지 않은 단계. `task.run`은 KAN-40부터 `reason`으로 둘을 구분합니다. `upstream_failed`는 '선행 실패로 실행 안 됨'으로 표시합니다(FR-ERR-01) |
+| `Skipped` | Skipped | 앞 단계의 실패나 실행의 취소로 실행하지 않은 단계. `task.resume`·`task.approve`에서는 사용자가 뺀 단계(`excluded`)와 거절한 단계(`rejected`), 그 때문에 막힌 단계도 받습니다. 앱 실행은 까닭을 `reason`으로 구분하고, 메서드마다 오는 값은 [2.4](#24-이벤트-runtime--호스트-실행-중)에 있습니다. 앞 단계의 실패로 막힌 `upstream_failed`는 '선행 실패로 실행 안 됨'으로 표시합니다(FR-ERR-01) |
 | `Cancelled` | **대응하는 상태 없음** | [열린 문제 1](#열린-문제) |
 
 ### 4.4 `task.run`의 이벤트 (KAN-28)
@@ -456,11 +551,13 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 - 체크포인트(`runs/<runId>/execution.json`)를 저장한 다음에 이벤트를 보냅니다(`src/execution/run.ts`의 `persist` 다음 `emit`).
 - `task.run` 이벤트에는 실행 ID `runId`가 더 붙습니다. 기존 필드(`requestId`·`event`·`stepId`·`status`)의 이름과 뜻은 그대로입니다(`src/ipc/protocol.ts:31-32`). `run.start` 계열 이벤트에는 KAN-29 ②부터 붙습니다(2.4).
 - `Attention`은 "사람이 봐야 함"이라는 뜻으로만 씁니다.
-- `task.resume`(KAN-46부터)은 같은 규칙을 따르고, 재사용한 단계만 다릅니다.
+- `task.resume`(KAN-46부터)과 `task.approve`(KAN-64부터)에도 위 규칙이 같습니다: `stepId`는 작업 단계의 노드 ID이고, 기존 상태 값만 쓰고, 저장한 다음에 보내고, `runId`와 순번 `sequence`가 붙습니다. 다르거나 더해지는 것은 아래 항목입니다: 재사용, 승인 지점(`task.run`에도 옴), 뺀 단계, 거절.
   - 원래 실행의 결과를 재사용한 단계에는 `Running` 없이 `Completed` + `reused: true` 하나가 옵니다. 재사용 결과를 새 기록에 저장한 뒤 보냅니다.
   - 자동 수정 중에 멈춘 실행을 이어하면, 재사용한 시도마다 `Completed` + `reused: true`가 오고 다시 도는 시도부터 `Running`이 옵니다.
   - `sequence`는 새 실행에서 1부터 셉니다.
+  - 승인 지점(KAN-64부터, `task.run`·`task.resume`·`task.approve`): 승인이 필요한 단계가 실행할 준비가 되면 `Running` 없이, 기록을 저장한 뒤 `Attention` + `reason: "approval"`이 옵니다. 준비는 필수 포트가 찼고(일부 입력으로 도는 단계는 뺀 단계나 거절한 단계 때문에 빈 포트를 빼고 봅니다. 그 포트는 3.10의 `approval_request.missing`에 적힙니다), 그 단계의 프롬프트를 모델 호출 없이 만들어 보아 문맥 한도(40,000자) 안에 든다는 뜻입니다. 한도를 넘으면 묻지 않고 승인 표시가 없을 때와 같이 `Failed`, 실행 오류 `CONTEXT_LIMIT`입니다(PR #128 리뷰 2). 앞 단계가 기다린다는 것만으로는 그 뒤 단계에 이벤트가 오지 않습니다. 뺀 단계나 거절한 단계, 다른 단계의 실패로 막힌 단계에는 그 까닭의 `Skipped`가 옵니다. 실행이 취소돼도 기다리는 단계에는 `Cancelled`·`Skipped`를 다시 보내지 않습니다. 승인으로 만든 실행에서 승인한 단계는 `Running` → `Completed`입니다.
   - 확보된 결과로 계속(KAN-49부터)에서 사용자가 뺀 단계에는 `Skipped` + `reason: "excluded"`(새 값), 그 때문에 막힌 단계에는 `Skipped` + `reason: "upstream_failed"`(실패로 막힌 단계와 같음)가 옵니다. 둘 다 첫 저장 뒤, 다른 단계 이벤트보다 먼저 계획 순서(계획의 `nodes` 배열 순서, 요청 순서가 아님)로 옵니다. 뺀 단계에는 그 뒤 취소돼도 `Skipped` + `cancelled`를 다시 보내지 않습니다.
+  - 거절(KAN-72부터): 거절한 단계에는 `Skipped` + `reason: "rejected"`, 그 때문에 막힌 단계에는 `Skipped` + `reason: "upstream_failed"`가 `excluded`와 같은 자리(첫 저장 뒤, 다른 이벤트보다 먼저 계획 순서)에 옵니다. 거절을 이어받은 실행에도 옵니다. 최종 검토까지 막혀 `APPROVAL_REJECTED`로 끝나는 실행은 그다음 재사용한 단계의 `Completed` + `reused: true`가 오고, 돌지 않은 나머지 단계(함께 승인했거나 결정하지 않은 단계 포함)에는 최종 저장 뒤 `Skipped` + `reason: "cancelled"`가 옵니다. 멈춘 단계가 없으므로 `Cancelled`는 없습니다.
 
 | 경우 | 이벤트 | 실행 기록 `status` |
 | --- | --- | --- |
@@ -470,6 +567,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | 검토가 수정 요청, 수정 한도를 넘었거나 작성 노드를 찾지 못함 | 검토 노드 `Attention`(사람이 봐야 함) | `needs_review` |
 | 실패 | 멈춘 단계 `Failed`, 그 후손 각각 `Skipped`(KAN-40부터 `reason: "upstream_failed"`, 독립 갈래는 계속) | `failed` |
 | 취소·시간 초과 | 멈춘 단계 `Cancelled`(실행 중이 아니었으면 다음 단계), 뒤 단계 각각 `Skipped`(KAN-40부터 `reason: "cancelled"`) | `cancelled`(`error`는 취소 `CANCELLED`, 시간 초과 `RUN_TIMEOUT`, KAN-42부터) |
+| 거절 때문에 최종 검토가 막힘(KAN-72부터) | 거절한 단계 `Skipped` + `rejected`, 뺀 단계가 있으면 `Skipped` + `excluded`, 막힌 단계 `Skipped` + `upstream_failed`, 재사용한 단계 `Completed` + `reused`, 나머지 `Skipped` + `cancelled` | `cancelled`(`error`는 `APPROVAL_REJECTED`) |
 | 준비 검사에서 막힘 | 없음 | `failed`(error는 사유 코드) |
 
 자동 수정 예시(작성 `write`, 검토 `review`, 수정 1회. `sequence`는 KAN-40부터이고, 앞의 네 단계 이벤트 8개 뒤라 9부터):
@@ -547,9 +645,9 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `SESSION_LIMIT` | 이 프로세스에서 받은 요청이 1,000개 | 요청 ID | `src/ipc/service.ts:36` |
 | `BUSY` | 실행 중에 실행 메서드가 또 옴 | 요청 ID | `src/ipc/service.ts:39` |
 | `NOT_RUNNING` | `run.cancel` 대상이 지금 실행 중이 아님 | 요청 ID | `src/ipc/service.ts:47-49` |
-| `RUN_NOT_FOUND` | 없는 `runId`(`run.get`·`run.resume`·`run.rerun`·`run.approve`). KAN-46부터 `task.resume`·`task.resumePlan`에서 그 계획 아래에 실행 기록이 없을 때도 씀 | 요청 ID | `src/ipc/service.ts`, `src/task/desktop.ts` `RunNotFoundError` |
-| `TASK_NOT_FOUND` | `task.run`·`task.resume`·`task.resumePlan` 전용. 계획 ID의 폴더·기록이 없음 | 요청 ID | `src/ipc/service.ts` |
-| `SAVE_ERROR` | `task.run`·`task.resume` 전용. 실행 기록 저장 실패(디스크 공간·쓰기 권한) | 요청 ID | `src/ipc/service.ts` |
+| `RUN_NOT_FOUND` | 없는 `runId`(`run.get`·`run.resume`·`run.rerun`·`run.approve`). KAN-46부터 `task.resume`·`task.resumePlan`, KAN-64부터 `task.approve`에서 그 계획 아래에 실행 기록이 없을 때도 씀 | 요청 ID | `src/ipc/service.ts`, `src/task/desktop.ts` `RunNotFoundError` |
+| `TASK_NOT_FOUND` | `task.run`·`task.resume`·`task.resumePlan`·`task.approve` 전용. 계획 ID의 폴더·기록이 없음 | 요청 ID | `src/ipc/service.ts` |
+| `SAVE_ERROR` | `task.run`·`task.resume`·`task.approve` 전용. 실행 기록 저장 실패(디스크 공간·쓰기 권한) | 요청 ID | `src/ipc/service.ts` |
 | `OPERATION_FAILED` | Runtime이 거부한 명령: Live 설정 누락, mode 불일치, 상태가 맞지 않음, 기록 저장 실패, 저장된 기록 손상 등 | 요청 ID | `src/ipc/service.ts:91`, `src/workflow/runner.ts:11-12,20-25,44-49,67-72,100`, `src/workflow/sqlite-store.ts:42` |
 | `INTERNAL_ERROR` | 그 밖의 예외 | 요청 ID | `src/ipc/service.ts:91-92` |
 
@@ -593,8 +691,9 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 - 실행 요청의 `requestId`를 보관해 두었다가 취소할 때 `targetRequestId`로 씁니다.
 - 실행 결과는 `ok`가 아니라 `data.run.status`로 판단합니다.
 - 응답·이벤트 한 줄의 크기 한도는 호스트가 정합니다.
-- `ready.methods`에 KAN-46부터 `task.resume`·`task.resumePlan`이 더해집니다. 메서드 목록을 고정해 비교하지 말고 들어 있는지로 확인합니다.
+- `ready.methods`에 KAN-46부터 `task.resume`·`task.resumePlan`, KAN-64부터 `task.approve`가 더해집니다. 메서드 목록을 고정해 비교하지 말고 들어 있는지로 확인합니다.
 - `running`으로 남은 `task.run` 기록을 이어할 때는 원래 실행 프로세스가 끝났음을 확인한 뒤에만 `recoverInterrupted: true`를 보냅니다(3.11).
+- 한 저장 폴더를 여러 프로세스가 써도 같은 대기 기록의 결정은 Runtime이 하나로 막습니다(3.12). 다만 360초 복구 기준은 Runtime을 345초 안에 끝내는 호스트를 전제로 합니다.
 - 연결이 끊겼으면 다시 보내기 전에 `run.list`·`run.get`으로 기록부터 확인합니다. 재시작한 뒤의 중복 방지는 없습니다.
 
 ## 9. 기획(GitBook)과 코드의 차이
@@ -607,7 +706,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | 단계 상태 | `PENDING`·`QUEUED`·`RUNNING`·`WAITING_APPROVAL`·`COMPLETED`·`FAILED`·`CANCELLED`·`BLOCKED`·`SKIPPED`. 선행 실패로 못 돈 단계는 `BLOCKED`(FR-ERR-01) | 선행 실패·취소 뒤 단계도 `Skipped` (`compiler.ts:24,56`). `Queued`·`Blocked` 없음. `task.run` 기록은 `node_runs[].status`에 `queued`·`blocked`를 두고(3.10), 선행 실패는 KAN-40부터 `blocked`와 이벤트 `reason: upstream_failed`로 구분합니다 |
 | 병렬 실행 | 의존이 없는 단계는 동시에(FR-RUN-03). 기본 동시 실행 2개, 실행당 Work Step 4개 | `run.start` 계열은 순차 실행만(`compiler.ts:12`). `task.run`은 KAN-40부터 실행당 작업 단계 동시 4개(설정 1~8). 프로세스당 실행 1개(`service.ts:39`). 동시 Run 2개는 호스트 정책(KAN-19) |
 | 시도 기록 | 재시도가 이전 시도를 덮지 않음(Attempt) | `task.run`: `execution.json`의 `node_runs[].attempts[]`(KAN-29 ②부터, 3.10). 실패한 시도도 남음. `run.start` 계열: 시도 기록 없음. resume·rerun은 새 실행 기록을 만듦(`runner.ts:91`) |
-| 이벤트 | 영속 이벤트는 실행 단위 `sequence`로 저장. 토큰 등 일시 이벤트는 Tauri Channel | `step.status` 하나. `runId`는 모든 실행 메서드(`run.start` 계열은 KAN-29 ②부터), `sequence`·`reason`은 `task.run`(KAN-40부터). `run.start` 기록의 `events[]`에는 `{stepId,status}`만 저장 |
+| 이벤트 | 영속 이벤트는 실행 단위 `sequence`로 저장. 토큰 등 일시 이벤트는 Tauri Channel | `step.status` 하나. `runId`는 모든 실행 메서드(`run.start` 계열은 KAN-29 ②부터), `sequence`·`reason`은 `task.run`(KAN-40부터)·`task.resume`(KAN-46부터)·`task.approve`(KAN-64부터). `run.start` 기록의 `events[]`에는 `{stepId,status}`만 저장 |
 | 저장 책임 | Rust Core가 SQLite 소유. Runtime은 IPC로 체크포인트를 보냄 | Runtime이 자기 SQLite에 직접 저장(`sidecar.ts:12`). 코드 주석도 Rust로 옮길 대상이라고 적음(`records.ts:59`) |
 | Workflow 형식 | Canonical Workflow: `nodes[]`·`edges[]`(포트 연결), Work Step의 `execution_mode`·`hitl_policy`·`tools[]` 등 | `WorkflowSchema` v1: 순서 있는 `steps[]`, 포트·연결 없음(`schema.ts:4-16`) |
 | 인터페이스 이름 | 메서드·이벤트·오류 코드 이름은 정하지 않음(Engineering 단계로 미룸) | 이 문서의 8개 메서드, `step.status`, 오류 코드 13개 |

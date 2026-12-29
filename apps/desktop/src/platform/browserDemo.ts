@@ -2,6 +2,7 @@ import type { PlanMode } from "../domain/plan";
 import type { FileName, Graph, Query, Step } from "../domain/workspace";
 import type { UserInputRequest } from "../domain/userInputRequest";
 import fixture from "./browserDemo.fixture.json";
+import { previewProgress } from "./previewProgress";
 
 // Browser preview only. The fixture is copied from the agent-runtime desktop demo output,
 // so the screens show the same plan shape the desktop app receives. Nothing is written to disk.
@@ -58,12 +59,14 @@ export const browserDemo = {
       error: null, recordPath: `${root}/${task.taskId}/record.json`,
     };
   },
-  async run(taskId: string, inputs: Record<string, string>) {
-    await delay(1200);
+  async run(taskId: string, inputs: Record<string, string>, requestId: string, publish: (message: unknown) => void) {
+    if (!load().some(task => task.taskId === taskId)) return { status: "failed", error: "RUNTIME_ERROR" };
+    const runId = crypto.randomUUID();
+    await previewProgress(graph, requestId, runId, publish);
     const tasks = load();
     const task = tasks.find(item => item.taskId === taskId);
     if (!task) return { status: "failed", error: "RUNTIME_ERROR" };
-    const run: RunRecord = { runId: crypto.randomUUID(), time: new Date().toISOString(), inputs };
+    const run: RunRecord = { runId, time: new Date().toISOString(), inputs };
     task.runs.push(run);
     save(tasks);
     const folder = `${root}/${taskId}/runs/${run.runId}/`;

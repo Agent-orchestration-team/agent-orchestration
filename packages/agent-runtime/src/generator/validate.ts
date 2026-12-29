@@ -1,11 +1,14 @@
-import { DraftResponseSchema, type DraftResponse, type GeneratorRequest, type WorkflowNode } from './schema.js';
+import { DraftResponseSchema, GeneratedDraftSchema, hitlPolicy, type DraftResponse, type GeneratorRequest, type WorkflowNode } from './schema.js';
 export interface Issue { code: string; node_id: string | null; path: string; message: string }
 export interface Validation { passed: boolean; scope: 'structural_and_explicit_policies'; errors: Issue[]; warnings: Issue[] }
-export function validateDraft(value: unknown, request: GeneratorRequest): { response: DraftResponse | null; validation: Validation } {
+export const MAX_APPROVAL_POINTS = 3;
+/** `schema` is the plan schema; generation passes GeneratedDraftSchema so a model reply carrying the approval mark is rejected. */
+export function validateDraft(value: unknown, request: GeneratorRequest, schema: typeof DraftResponseSchema | typeof GeneratedDraftSchema = DraftResponseSchema): { response: DraftResponse | null; validation: Validation } {
   const errors: Issue[] = [], warnings: Issue[] = [];
   const issue = (code: string, message: string, node_id: string | null = null, path = '') => errors.push({ code, message, node_id, path });
   const warn = (code: string, message: string, node_id: string | null = null) => warnings.push({ code, message, node_id, path: '' });
-  const result = DraftResponseSchema.safeParse(value);
+  // A generated draft is a plan without the optional mark, so it reads as DraftResponse.
+  const result = (schema as typeof DraftResponseSchema).safeParse(value);
   const done = (response: DraftResponse | null) => ({ response, validation: { passed: errors.length === 0, scope: 'structural_and_explicit_policies' as const, errors, warnings } });
   if (!result.success) {
     for (const e of result.error.issues) issue('SCHEMA_INVALID', e.message, null, e.path.join('.'));
@@ -152,6 +155,12 @@ export function validateDraft(value: unknown, request: GeneratorRequest): { resp
     const branches = new Set(edges.filter(e => e.target_node === n.id && kinds.get(e.source_node) === 'work_step').map(e => e.source_node));
     if (branches.size < 2) issue('PARTIAL_INPUT_NOT_FAN_IN', `일부 입력 허용(partial_input)은 앞 작업 단계가 둘 이상인 단계에만 둘 수 있습니다. 이 단계의 앞 작업 단계: ${branches.size}개. partial_input을 false로 두세요.`, n.id);
   }
+  // Approval points (KAN-63): a mark on work steps only (Input/Output tasks are null, see UNEXPECTED_TASK), at most three.
+  // A reason belongs to a step that asks; on a step that does not ask it is rejected rather than kept unused.
+  const asking = workSteps.filter(n => hitlPolicy(n.task) === 'before_run');
+  if (asking.length > MAX_APPROVAL_POINTS) issue('APPROVAL_POINT_LIMIT', `실행 전 확인(hitl_policy: before_run)은 한 계획에 ${MAX_APPROVAL_POINTS}개까지 둘 수 있습니다. 지금 ${asking.length}개입니다.`, null, 'workflow.nodes');
+  for (const [index, n] of nodes.entries()) if (n.task?.hitl_reason !== undefined && hitlPolicy(n.task) !== 'before_run')
+    issue('APPROVAL_REASON_WITHOUT_POINT', '확인 이유(hitl_reason)는 hitl_policy가 before_run인 단계에만 둘 수 있습니다.', n.id, `workflow.nodes.${index}.task.hitl_reason`);
   for (const req of r.intent.requirements) if (!nodes.some(n => n.task?.kind === 'work' && n.task.requirement_refs.includes(req))) issue('REQUIREMENT_NOT_MAPPED', `작업에 연결되지 않은 조건: ${req}`);
   warn('SEMANTIC_REVIEW_REQUIRED', '구조·명시 정책 검사만 통과한 초안입니다. 자연어 조건의 추출 완전성, 실제 절차 적절성, 출처 적용의 타당성은 사용자 검토가 필요합니다.');
   return done(r);

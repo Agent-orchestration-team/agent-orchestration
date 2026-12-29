@@ -141,7 +141,7 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 
 | 경로 | 스키마 | OpenAI 직접 | 학교 Gateway(FactChat) | Gemini 직접 |
 | --- | --- | --- | --- | --- |
-| 단계 실행 | `stepResponseSchema`(`src/execution/schema.ts:3-15`) | `text.format`, 이름 `workflow_step`, `strict: true`(`src/providers/openai.ts:7`) | `response_format.json_schema`, 이름 `workflow_step`(`src/providers/factchat.ts:21`) | `generationConfig.responseFormat.text`, 이름 없음(`src/providers/gemini.ts`, KAN-18) |
+| 단계 실행 | `stepResponseSchema`(`src/execution/schema.ts:3-15`) | `text.format`, 이름 `workflow_step`, `strict: true`(`src/providers/openai.ts:7`) | `response_format.json_schema`, 이름 `workflow_step`(`src/providers/factchat.ts:21`) | `generationConfig.responseFormat.text`, 이름 없음(`src/providers/structured.ts`, KAN-18) |
 | 계획 생성 | `responseJsonSchema()` | `text.format`, 이름 `workflow_draft`(`src/generator/provider.ts:61`) | `response_format.json_schema`, 이름 `workflow_draft`(`:58`) | 지원 안 함. `CONFIG_UNSUPPORTED`(`:106`) |
 
 **스키마 모양** — `stepResponseSchema`는 `{outputs, verdict, issues}`입니다.
@@ -170,7 +170,7 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 
 **지원하지 않을 때**
 
-- 단계 실행: 스키마를 Claude·Gemini 본사 형식으로 옮길 수 없으면 그 요청만 호출 전에 `STRUCTURED_OUTPUT_UNSUPPORTED`로 실패합니다(`src/providers/anthropic.ts`의 `anthropicSchema`, `src/providers/gemini.ts`의 `geminiSchema`).
+- 단계 실행: 스키마를 Claude·Gemini 본사 형식으로 옮길 수 없으면 그 요청만 호출 전에 `STRUCTURED_OUTPUT_UNSUPPORTED`로 실패합니다(`src/providers/structured.ts`의 `relaxedSchema`, `geminiSchema`).
 - 계획 생성: Gemini·Claude 직접 연결은 설정 단계에서 막힙니다(`src/generator/provider.ts:106`).
 
 ### 3.2 출력 계약 (D5·D7 확정, 나머지 제안)
@@ -192,6 +192,8 @@ OutputContract
 4. 응답 자체가 비정상(거절·미완료·빈 응답) → Provider 계약(4장)의 종료 사유로 분류
 
 **지원하지 않는 공급자** — **[확정 D5]** Gemini 직접 연결도 구조화 출력을 지원합니다. 우리 스키마를 그 공급자 형식으로 옮길 수 없으면, 그 요청만 호출 전에 `STRUCTURED_OUTPUT_UNSUPPORTED`로 실패합니다. 조용히 일반 텍스트 요청으로 바꾸지 않습니다. 텍스트 요청으로 대신 보내면 2·3의 실패가 늘고 원인이 가려지기 때문입니다(추정).
+
+**D5의 승인된 예외**(총괄 승인 2026-12-23) — 학교 Gateway의 Claude로 계획을 만들 때만 스키마를 시스템 지시에 적어 보내고, 같은 로컬 검증과 보정을 거칩니다. 실행 단계와 다른 연결은 D5 그대로입니다.
 
 **재시도** — **[확정 D7]** 3(계약 위반)의 재시도는 두지 않습니다. API 재시도(429·5xx)는 지금 없고, Run·NodeRun·Attempt 기록(KAN-29 ②)과 함께 KAN-40에서 넣어 Attempt로 남깁니다.
 
@@ -475,7 +477,7 @@ AI 쪽 작업은 실제 모델 호출 없이 개발·검증합니다. 목표는 
 | SDK | 공급자 SDK는 Adapter 내부에서만 | SDK 없이 HTTP 직접(`src/providers/http.ts:35-59`). 기획과 어긋나지 않음 |
 | 오류 분류 | Error Category와 공급자별 재시도 정책 분리(08. 위험요소 및 대응) | 문구 부분 문자열로 분류(`src/execution/errors.ts:9-15`). 단계 실행은 재시도 없음, 계획 생성만 재시도(`src/generator/generate.ts:62-74`) |
 | Prompt / Context | Work Step은 Prompt 하나 중심, System Context·Tool 정보·선행 Output은 Runtime이 조합(04. Workflow 설계) | 계획의 `task`(목적·지시·완료 조건 등 여러 필드)를 그대로 JSON에 넣음(`src/execution/run.ts:97`). 조합은 실행 엔진 함수 안에 있음(`:95-108`) |
-| Structured Output | `response_format` 공통 필드 | OpenAI·Gateway는 strict JSON Schema(`src/providers/openai.ts:7`, `factchat.ts:21`), Gemini 직접은 `responseFormat`(`src/providers/gemini.ts`) |
+| Structured Output | `response_format` 공통 필드 | OpenAI·Gateway는 strict JSON Schema(`src/providers/openai.ts:7`, `factchat.ts:21`), Gemini 직접은 `responseFormat`(`src/providers/structured.ts`) |
 | Agent Loop | Work Step `Execution: Auto/Model/Agent`, Tools `Auto/선택` | 앱 경로는 단발 호출만. 도구 루프는 Sidecar 경로에만(`src/workflow/executors.ts:17`) |
 | Tool 계약 | `ToolRequest`/`ToolResult`, Tool Registry → Local(Rust Gateway)·MCP·Remote | Runtime 안의 `text_stats` 하나(`src/tools/registry.ts`). Gateway·MCP 없음 |
 | 실행 기록 단위 | Run·NodeRun·Attempt, 재시도는 Attempt로 남김(05. 도메인 및 실행 모델) | `ExecutionRecord.steps[]`에 시도마다 한 줄(`attempt` 번호, `src/execution/run.ts:31,120`). API 재시도·형식 재시도는 기록 없음 |
@@ -495,7 +497,7 @@ AI 쪽 작업은 실제 모델 호출 없이 개발·검증합니다. 목표는 
 | D2 | 오류를 문구가 아니라 코드로 분류. `src/execution/errors.ts`도 함께 고침. 화면 코드 이름은 유지 | 문구를 맞추는 수정이 반복됨(KAN-3·11·12) | A 문구 부분 문자열(지금) |
 | D3 | 단계 문맥이 한도를 넘으면 지금처럼 `CONTEXT_LIMIT`로 실패 | 자동 축소·요약은 사용자 모르게 결과 품질을 바꿈 | B 자동 축소 / C 모델 요약 |
 | D4 | 지금은 프롬프트 JSON 키를 유지. `runStep` 경계(6.1)는 KAN-29 때 Runtime과 함께 | `executeDraft`를 PR #67도 고치고 있어 지금 크게 바꾸면 충돌 | — (A → B 순서로 둘 다 채택) |
-| D5 | Gemini 직접 연결도 구조화 출력 지원. 옮길 수 없는 스키마면 그 요청만 `STRUCTURED_OUTPUT_UNSUPPORTED`로 실패 | 같은 Zod 검증을 거치면 공급자와 관계없이 결과 형식이 같음 | B 지금처럼 전부 호출 전 실패 |
+| D5 | Gemini 직접 연결도 구조화 출력 지원. 옮길 수 없는 스키마면 그 요청만 `STRUCTURED_OUTPUT_UNSUPPORTED`로 실패. 예외: 학교 Gateway의 Claude로 계획을 만들 때만 스키마를 시스템 지시에 적어 보내고 같은 로컬 검증과 보정을 거침(총괄 승인 2026-12-23). 실행 단계와 다른 연결은 D5 그대로 | 같은 Zod 검증을 거치면 공급자와 관계없이 결과 형식이 같음 | B 지금처럼 전부 호출 전 실패 |
 | D6 | 안전 필터 차단을 `MODEL_REFUSAL`로 합침. 구분은 진단 문구로만 | 화면 안내와 사용자가 할 일이 같고, 계획 화면의 코드 목록을 늘리지 않음 | B 새 코드 |
 | D7 | 단계 실행 재시도는 지금 없음. KAN-29의 Attempt 기록과 함께 API 재시도(429·5xx) 도입 | 기록 없는 재시도는 기획의 "재시도는 Attempt로 남긴다"와 어긋남 | C 계약 위반 재시도까지(비용 두 배 가능) |
 | D8 | Tool Gateway·Tool 계약이 정해질 때까지 앱 경로에서 도구를 지금처럼 막음 | 루프 끝 검증과 승인 대기 처리가 함께 필요하고, 내부 계산 도구만으로는 이득이 작음 | B 내부 계산 도구만 먼저 허용 |

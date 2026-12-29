@@ -3,6 +3,7 @@ import { Home, Workflow, CirclePlay, Files, Settings, ChevronLeft, Plus } from "
 import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import type { Screen } from "../app/routes";
+import { runStatus } from "../domain/approval";
 import { useQuery, type Query } from "../domain/workspace";
 import { statusLabel } from "./ui";
 
@@ -31,11 +32,11 @@ export function Sidebar({ expanded, onCollapse }: { expanded: boolean; onCollaps
   const sidebar = useRef<HTMLElement>(null);
   const pointerInside = useRef(false);
   const overlay = !expanded && hovered !== undefined;
-  const panel = expanded ? "library" : overlay ? hovered : undefined;
   const active = activeSection(s.route.screen);
+  const panel = expanded ? active : overlay ? hovered : undefined;
   const { page, error } = useQuery((panel && panelQuery[panel]) || null, s.revision);
-  // The expanded panel also lists recent runs and artifacts; keep those counts light.
-  const counts = useQuery(expanded ? { action: "list_runs" } : null, s.revision);
+  // The expanded Workflows panel also shows how many runs are saved.
+  const counts = useQuery(expanded && panel === "library" ? { action: "list_runs" } : null, s.revision);
   const items = page?.items ?? [];
   const workflows = items.filter(item => item.kind === "workflow");
   const runs = (panel === "runs" ? items : counts.page?.items ?? []).filter(item => item.kind === "run");
@@ -175,7 +176,7 @@ export function Sidebar({ expanded, onCollapse }: { expanded: boolean; onCollaps
                 >
                   <CirclePlay size={14} />
                   <span>{run.title}</span>
-                  <small>{statusLabel(run.status)}</small>
+                  <small>{statusLabel(runStatus(run))}</small>
                 </button>
               ))}
               {unavailable}

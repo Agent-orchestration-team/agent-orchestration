@@ -73,7 +73,9 @@ it("does not re-render the sidebar while the Home request is typed", async () =>
 it("does not redraw the sidebar or the graph while a workflow input is typed", async () => {
   history.replaceState(null, "", `/workflows/${taskId}`);
   useWorkspace.setState({ plans: { [taskId]: plan } });
+  const { act } = await import("react");
   render(<App />);
+  await act(async () => { await vi.dynamicImportSettled(); });
   const field = await screen.findByRole("textbox", { name: /회의록 원문/ });
   await screen.findByText(graph.nodes[0].name, { selector: ".graph-step strong" });
   const sidebar = renders.sidebar;

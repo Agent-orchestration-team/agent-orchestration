@@ -1,8 +1,10 @@
+import type { RejectImpact } from './partial.js';
 /**
  * Run · NodeRun · Attempt fields added to execution.json (KAN-29, design D7). The existing fields keep their meaning:
  * `steps` still lists completed attempts only, in completion order, and stays the source of step outputs.
  */
-export type NodeRunStatus = 'pending' | 'queued' | 'running' | 'completed' | 'attention' | 'failed' | 'blocked' | 'cancelled' | 'skipped';
+/** waiting_approval (KAN-64): an approval point that was ready and did not run; it has no attempt. */
+export type NodeRunStatus = 'pending' | 'queued' | 'running' | 'completed' | 'attention' | 'failed' | 'blocked' | 'cancelled' | 'skipped' | 'waiting_approval';
 export interface Attempt {
   /**
    * 1-based, counting every attempt of the node including failed ones. `step_index` links completed attempts to `steps`.
@@ -23,15 +25,30 @@ export interface Attempt {
   /** Index in `steps` when completed. Outputs are kept there only. */
   step_index?: number;
 }
+/**
+ * Where a waiting step's input value is in the same record (KAN-64): the Input node's port (snapshot.inputs[port]), or a work
+ * step's output port in steps[step_index]. Values are not copied (PR #128 review).
+ */
+export type InputRef = { node_id: string; port: string; step_index?: number };
 export interface NodeRun {
   node_id: string;
   status: NodeRunStatus;
-  /** For blocked nodes: the failed ancestors that blocked them, in the order they failed (or the excluded steps behind them, KAN-49). */
+  /** For blocked nodes: the failed ancestors that blocked them, in the order they failed (or the excluded or rejected steps behind them, KAN-49·72). */
   blocked_by?: string[];
-  /** excluded (KAN-49): the person left this failed step out to continue with what was obtained. Only with status skipped. */
-  skip_reason?: 'excluded';
+  /**
+   * Only with status skipped. excluded (KAN-49): the person left this failed step out to continue with what was obtained;
+   * rejected (KAN-72): the person rejected this step at its approval point.
+   */
+  skip_reason?: 'excluded' | 'rejected';
   /** In a resumed run: where the node's latest reused result came from (the original run and its `steps` position, KAN-45). */
   reused_from?: { run_id: string; step_index: number };
+  /**
+   * Only on a step waiting for approval (KAN-64, design 4.2): when it was asked, the plan's hitl_reason (or null), where each
+   * input port's value is (input_refs), and the empty ports of a step that runs with partial input (as in KAN-49).
+   * reject_impact (KAN-72): what rejecting this step alone would do. Absent on records made before KAN-72.
+   */
+  approval_request?: { requested_at: string; reason: string | null; input_refs: Record<string, InputRef>;
+    missing?: { port: string; source_node: string; reason: 'excluded' | 'blocked' | 'rejected' }[]; reject_impact?: RejectImpact };
   started_at: string | null;
   completed_at: string | null;
   attempts: Attempt[];
