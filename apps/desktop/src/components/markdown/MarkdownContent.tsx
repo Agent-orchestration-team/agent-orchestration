@@ -1,5 +1,6 @@
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import koreanStrong from "./koreanStrong";
 import "./markdown.css";
 
 type MarkdownContentProps = {
@@ -19,7 +20,7 @@ function safeUrl(value: string): string {
 
 export default function MarkdownContent({ content, className }: MarkdownContentProps) {
   return <div className={["markdown-content", className].filter(Boolean).join(" ")}>
-    <Markdown remarkPlugins={[remarkGfm]} skipHtml urlTransform={safeUrl} components={{
+    <Markdown remarkPlugins={[remarkGfm, koreanStrong]} skipHtml urlTransform={safeUrl} components={{
       a: ({ href, children }) => href
         ? <a href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{children}</a>
         : <span>{children}</span>,

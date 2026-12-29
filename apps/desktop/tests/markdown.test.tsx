@@ -57,3 +57,26 @@ it("MD-T10 repeat updates and artifact page changes", () => {
   rerender(<MarkdownContent content={workflowMarkdown} />);
   expect(screen.getAllByRole("table")).toHaveLength(1);
 });
+it.each([
+  ["**「요약」**입니다", "「요약」", "「요약」입니다"],
+  ['**"요약"**입니다', '"요약"', '"요약"입니다'],
+  ["**요약(안)**은 봅니다", "요약(안)", "요약(안)은 봅니다"],
+  ["결과는**「요약」**입니다", "「요약」", "결과는「요약」입니다"],
+  ["***「요약」***입니다", "「요약」", "「요약」입니다"],
+])("makes %s bold although Hangul follows or precedes the punctuation", (content, bold, whole) => {
+  const { container } = render(<MarkdownContent content={content} />);
+  expect(Array.from(container.querySelectorAll("strong"), item => item.textContent)).toEqual([bold]);
+  expect(container.querySelector("p")?.textContent).toBe(whole);
+});
+it.each([
+  ["수량*(단가+배송비)*할인율", "수량*(단가+배송비)*할인율"],
+  ["2 ** 3 ** (가)", "2 ** 3 ** (가)"],
+  ["면적**(가로)", "면적**(가로)"],
+  ["\\*\\*「요약」\\*\\*입니다", "**「요약」**입니다"],
+  ["`**「요약」**입니다`", "**「요약」**입니다"],
+  ["```\n**「요약」**입니다\n```", "**「요약」**입니다\n"],
+])("keeps the asterisks of %s", (content, shown) => {
+  const { container } = render(<MarkdownContent content={content} />);
+  expect(container.querySelector("strong, em")).toBeNull();
+  expect(container.querySelector("code, p")?.textContent).toBe(shown);
+});
