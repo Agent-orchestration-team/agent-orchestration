@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { isTauri } from "@tauri-apps/api/core";
 import { useWorkspace } from "../src/app/store";
@@ -139,8 +139,29 @@ it("uses summary flags in Runs and never shows the source ID there", async () =>
   ], warnings: [] });
   render(<RunsPage />);
   expect(await screen.findAllByText(/이어한 실행/)).toHaveLength(2);
-  expect(screen.getAllByText("부분 결과")).toHaveLength(1);
+  expect(screen.getAllByText(/부분 결과/)).toHaveLength(1);
   expect(screen.queryByText(/12345678/)).toBeNull();
+});
+
+it("asks for a run that an app closing cut off once its record can be told apart", async () => {
+  const cut: Run = { ...run, taskId: crypto.randomUUID(), status: "running", files: [], hasPartial: false, resumed: false };
+  const show = (...items: Run[]) => vi.spyOn(backend, "query").mockResolvedValue({ items, warnings: [] });
+  // The browser example is the only signal so far. KAN-52 will give one to the app, through runStatus as here.
+  show({ ...cut, title: "구분되는 실행", previewInterrupted: true }, { ...cut, taskId: crypto.randomUUID(), title: "구분할 값이 없는 실행" });
+  const { unmount } = render(<RunsPage />);
+  const waiting = within(await screen.findByRole("region", { name: "확인할 실행 1" }));
+  expect(waiting.getByRole("button")).toHaveTextContent(/중단됨.*구분되는 실행.*중간에 멈췄습니다.*원인 보기/);
+  expect(within(screen.getByRole("region", { name: "지난 실행 1" })).getByRole("button")).toHaveTextContent(/실행 중으로 기록됨.*구분할 값이 없는 실행/);
+  unmount();
+  // Today's limit: in the app both records read the same, and neither asks for anything.
+  vi.mocked(isTauri).mockReturnValue(true);
+  try {
+    render(<RunsPage />);
+    expect(within(await screen.findByRole("region", { name: "지난 실행 2" })).getAllByText("실행 중으로 기록됨")).toHaveLength(2);
+    expect(screen.queryByText("확인할 실행")).toBeNull();
+  } finally {
+    vi.mocked(isTauri).mockReturnValue(false);
+  }
 });
 
 it("distinguishes legacy, recovered and multi-step restarts", () => {
@@ -197,9 +218,10 @@ it("opens the fixed interrupted preview without adding a task or artifact to bro
   sessionStorage.setItem(key, saved);
   try {
     const view = render(<RunsPage />);
-    const open = await screen.findByRole("button", { name: "중단된 실행 예시 실행 열기" });
+    const open = await screen.findByRole("button", { name: /중단된 실행 예시/ });
     expect(screen.getAllByText("중단됨")).toHaveLength(1);
-    expect(screen.getByText("확인 필요").nextElementSibling).toHaveTextContent(/^1$/);
+    expect(within(screen.getByRole("region", { name: "확인할 실행 1" })).getByRole("button")).toBe(open);
+    expect(open).toHaveTextContent("중간에 멈췄습니다");
     expect(screen.getByText("완료", { selector: ".status" })).toHaveClass("completed");
     fireEvent.click(open);
     const route = useWorkspace.getState().route;

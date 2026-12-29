@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowLeft, ArrowUpRight, Plus, Search } from "lucide-react";
+import { ArrowLeft, ChevronRight, Plus } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useWorkspace } from "../app/store";
 import { keepDots } from "../components/keepDots";
 import { DayGroups, ListHead, SearchField } from "../components/RecordList";
-import { Empty, PageHead, Status, statusLabel } from "../components/ui";
+import { Empty, Status, statusLabel } from "../components/ui";
 import { dayTime, groupByDay, shortTime } from "../domain/recordTime";
 import { runStatus } from "../domain/resumeDisplay";
-import { formatTime, queryErrorMessage, useQuery, type Artifact, type Page, type Query, type Run, type Warning, type Workflow } from "../domain/workspace";
-import { isDesktop } from "../platform/desktop";
+import { pastRuns, runTodo, type PastRun } from "../domain/runHistory";
+import { queryErrorMessage, useQuery, type Artifact, type Page, type Query, type Run, type Warning, type Workflow } from "../domain/workspace";
 import { SampleRows } from "./Home";
 import { ArtifactContent, ArtifactDownload, fileLabels, useArtifact } from "./Run";
 
@@ -157,87 +157,86 @@ export function LibraryPage() {
   );
 }
 
-const storage = () => (isDesktop() ? "앱 데이터 폴더 · desktop-tasks" : "브라우저 미리보기 · 이 탭");
+const joined = (...parts: (string | false | undefined)[]) => keepDots(parts.filter(Boolean).join(" · "));
+/** What both parts of the list keep in the second line. */
+const marksOf = (run: Run) => [run.resumed && "이어한 실행", run.hasPartial && run.files.length > 0 && "부분 결과", run.mode !== "live" && modeLabel(run.mode)];
+/** The second line of a past run. After a decision the task goes on in a next run: nobody ran it again. */
+const pastNote = (run: PastRun) =>
+  joined(
+    run.order !== undefined && `${run.order}번째 실행`,
+    run.files.length > 0 && `결과물 ${run.files.length}개`,
+    run.rerun && runStatus(run) !== "waiting_approval_decided" && "그 뒤 다시 실행함",
+    ...marksOf(run),
+  );
 
 export function RunsPage() {
-  const s = useWorkspace(useShallow(state => ({ navigate: state.navigate })));
+  const navigate = useWorkspace(state => state.navigate);
   const [search, setSearch] = useState("");
   const { page, fallback } = useList({ action: "list_runs" });
-  const runs = (page?.items ?? []).filter(item => item.kind === "run");
-  const visible = runs.filter(run => `${run.title} ${run.runId} ${statusLabel(runStatus(run))}`.toLowerCase().includes(search.toLowerCase()));
+  const runs = pastRuns(runsOf(page), !page?.warnings.length);
+  const word = search.trim().toLowerCase();
+  const visible = runs.filter(run => `${run.title} ${run.runId} ${statusLabel(runStatus(run))}`.toLowerCase().includes(word));
+  const waiting = visible.filter(runTodo);
+  const past = visible.filter(run => !runTodo(run));
+  const open = (run: Run) => navigate({ screen: "run", taskId: run.taskId, runId: run.runId });
   return (
-    <div className="page">
-      <PageHead kicker="EXECUTION HISTORY" title="Runs" description="승인한 실행의 결과와 단계별 기록을 확인하세요." />
+    <div className="list-page">
+      <ListHead title="Runs">{!!runs.length && <SearchField label="실행 검색" value={search} onChange={setSearch} />}</ListHead>
       {fallback || (
         <>
           <QueryWarnings warnings={page!.warnings} />
-          <div className="stats">
-            <div>
-              <span>전체 실행</span>
-              <strong>{runs.length}</strong>
-            </div>
-            <div>
-              <span>완료</span>
-              <strong>{runs.filter(run => run.status === "completed").length}</strong>
-            </div>
-            <div>
-              <span>확인 필요</span>
-              <strong>{runs.filter(run => ["needs_review", "failed", "cancelled", "running", "waiting_approval", "paused"].includes(runStatus(run))).length}</strong>
-            </div>
-          </div>
-          <div className="toolbar">
-            <span className="subtle">저장 위치 · {storage()}</span>
-            <label className="search-field">
-              <Search size={15} />
-              <input aria-label="실행 검색" placeholder="실행 검색" value={search} onChange={e => setSearch(e.target.value)} />
-            </label>
-          </div>
           {visible.length ? (
-            <div className="table-scroll">
-              <table className="runs-table">
-                <thead>
-                  <tr>
-                    <th>Workflow</th>
-                    <th>상태</th>
-                    <th>갱신</th>
-                    <th>Artifacts</th>
-                    <th aria-label="열기" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map(run => (
-                    <tr key={run.taskId + run.runId}>
-                      <td>
+            <div className="record-list">
+              {!!waiting.length && (
+                <section className="run-part" aria-labelledby="runs-to-check">
+                  <h2 id="runs-to-check">
+                    확인할 실행 <span>{waiting.length}</span>
+                  </h2>
+                  {waiting.map(run => (
+                    <button className="record-row todo-row" key={run.runId} title={`Run ${run.runId}`} onClick={() => open(run)}>
+                      <span>
+                        <Status value={runStatus(run)} />
+                      </span>
+                      <span>
                         <strong>{keepDots(run.title)}</strong>
-                        <small>
-                          {modeLabel(run.mode)} · Run {run.runId.slice(0, 8)}
-                          {run.resumed && " · 이어한 실행"}
-                        </small>
-                      </td>
-                      <td>
-                        <div className="step-marks">
-                          <Status value={runStatus(run)} />
-                          {run.hasPartial && run.files.length > 0 && <span className="pill">부분 결과</span>}
-                        </div>
-                      </td>
-                      <td>{formatTime(run.time)}</td>
-                      <td>{run.files.length}</td>
-                      <td>
-                        <button
-                          className="text-button"
-                          aria-label={`${run.title} 실행 열기`}
-                          onClick={() => s.navigate({ screen: "run", taskId: run.taskId, runId: run.runId })}
-                        >
-                          열기 <ArrowUpRight size={13} />
-                        </button>
-                      </td>
-                    </tr>
+                        <small>{joined(runTodo(run)?.text, ...marksOf(run))}</small>
+                      </span>
+                      <span className="run-action">
+                        {runTodo(run)?.action}
+                        <ChevronRight size={14} aria-hidden="true" />
+                      </span>
+                      <small>{dayTime(run.time)}</small>
+                    </button>
                   ))}
-                </tbody>
-              </table>
+                </section>
+              )}
+              {!!past.length && (
+                <section className="run-part" aria-labelledby="past-runs">
+                  <h2 id="past-runs">
+                    지난 실행 <span>{past.length}</span>
+                  </h2>
+                  <DayGroups
+                    days={groupByDay(past)}
+                    row={run => (
+                      <button className="record-row run-row" key={run.runId} title={`Run ${run.runId}`} onClick={() => open(run)}>
+                        <span>
+                          <Status value={runStatus(run)} />
+                        </span>
+                        <span>
+                          <strong>{keepDots(run.title)}</strong>
+                          <small>{pastNote(run)}</small>
+                        </span>
+                        <small>{shortTime(run.time)}</small>
+                      </button>
+                    )}
+                  />
+                </section>
+              )}
             </div>
+          ) : runs.length ? (
+            <NoMatch search={word} onClear={() => setSearch("")} />
           ) : (
-            <Empty title={search ? "검색 결과가 없습니다" : "아직 실행 이력이 없습니다"}>
+            <Empty title="아직 실행 이력이 없습니다">
               <p>계획을 확인하고 실행을 승인하면 기록이 남습니다.</p>
             </Empty>
           )}

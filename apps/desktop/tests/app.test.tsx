@@ -786,7 +786,7 @@ it("lists saved records, opens them, and restores deep links and history", async
   expect(await screen.findByRole("heading", { name: graph.name, level: 1 })).toBeVisible();
   expect(screen.getByText("회의록을 정리해줘")).toBeVisible();
   fireEvent.click(within(screen.getByRole("navigation", { name: "주요 메뉴" })).getByRole("button", { name: "Runs" }));
-  const row = await screen.findByRole("button", { name: `${graph.name} 실행 열기` });
+  const row = await screen.findByRole("button", { name: new RegExp(`완료.*${graph.name}`) });
   fireEvent.click(row);
   expect(await screen.findByText("최종 답변 본문")).toBeVisible();
   act(() => history.back());
@@ -981,11 +981,7 @@ it("clears request and attachments on a new task, but not while a job runs", asy
   await act(async () => resolve({ status: "failed", error: "NETWORK_ERROR" }));
 });
 
-it("names the run table's action column and links the Settings problem to its input", async () => {
-  history.replaceState(null, "", "/runs");
-  const { unmount } = render(<App />);
-  expect(await screen.findByRole("columnheader", { name: "열기" })).toBeInTheDocument();
-  unmount();
+it("links the Settings problem to its input", async () => {
   history.replaceState(null, "", "/settings");
   render(<App />);
   const input = screen.getByRole("textbox", { name: "수신 확인 메시지" });
