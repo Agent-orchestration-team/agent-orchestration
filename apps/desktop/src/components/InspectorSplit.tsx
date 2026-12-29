@@ -49,8 +49,14 @@ export function InspectorSplit({ panel, children: [canvas, content] }: { panel: 
     // A click without a move keeps the chosen width, also while the window limits it.
     if (done.width !== done.from) panel.setWidth(done.width);
   }
+  function end(event: PointerEvent<HTMLDivElement>) {
+    // Another finger leaving the edge does not end this drag.
+    if (event.pointerId === drag.current?.pointer) finish();
+  }
   function start(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || !event.isPrimary) return;
+    // A finger and a mouse are both primary, so the first one to press keeps the drag.
+    if (drag.current && drag.current.pointer !== event.pointerId) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     event.currentTarget.focus({ preventScroll: true });
     drag.current = { pointer: event.pointerId, x: event.clientX, from: width, width };
@@ -99,9 +105,9 @@ export function InspectorSplit({ panel, children: [canvas, content] }: { panel: 
             title="끌어서 폭 조절 · 두 번 누르면 처음 폭"
             onPointerDown={start}
             onPointerMove={move}
-            onPointerUp={finish}
-            onPointerCancel={finish}
-            onLostPointerCapture={finish}
+            onPointerUp={end}
+            onPointerCancel={end}
+            onLostPointerCapture={end}
             // Keeps the drag from selecting text; the edge took the focus itself.
             onMouseDown={event => event.preventDefault()}
             onDoubleClick={() => panel.setWidth(undefined)}

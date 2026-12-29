@@ -168,6 +168,37 @@ describe("InspectorSplit", () => {
     expect(now()).toBe(340);
   });
 
+  it.each([
+    ["pointerup", fireEvent.pointerUp],
+    ["pointercancel", fireEvent.pointerCancel],
+    ["lostpointercapture", fireEvent.lostPointerCapture],
+  ])("keeps dragging when another pointer ends with %s", (_, end) => {
+    render(<Page />);
+    fireEvent.pointerDown(edge(), { ...pointer, clientX: 1000 });
+    fireEvent.pointerMove(edge(), { ...pointer, clientX: 930 });
+    end(edge(), { ...pointer, pointerId: 2, isPrimary: false, buttons: 0, clientX: 930 });
+    expect(edge()).toHaveClass("dragging");
+    expect(saved()).toBeNull();
+    fireEvent.pointerMove(edge(), { ...pointer, clientX: 880 });
+    expect(now()).toBe(460);
+    end(edge(), { ...pointer, buttons: 0, clientX: 880 });
+    expect(edge()).not.toHaveClass("dragging");
+    expect(saved()).toBe("460");
+  });
+
+  it("stays with the first pointer when another one is pressed", () => {
+    render(<Page />);
+    fireEvent.pointerDown(edge(), { ...pointer, clientX: 1000 });
+    fireEvent.pointerMove(edge(), { ...pointer, clientX: 930 });
+    // A mouse is primary too while a finger is dragging.
+    fireEvent.pointerDown(edge(), { ...pointer, pointerId: 2, clientX: 930 });
+    fireEvent.pointerMove(edge(), { ...pointer, pointerId: 2, clientX: 700 });
+    expect(now()).toBe(410);
+    fireEvent.pointerMove(edge(), { ...pointer, clientX: 900 });
+    fireEvent.pointerUp(edge(), { ...pointer, buttons: 0, clientX: 900 });
+    expect(saved()).toBe("440");
+  });
+
   it("folds when dragged very narrow and comes back at the width before the drag", () => {
     localStorage.setItem(key, "500");
     render(<Page />);
@@ -273,6 +304,20 @@ describe("InspectorSplit", () => {
     expect(now()).toBe(356);
     press("Enter");
     expect(screen.queryByRole("separator")).toBeNull();
+  });
+
+  it.each([
+    ["a new width", "setItem", () => press("ArrowLeft"), 516],
+    ["going back to the first width", "removeItem", () => fireEvent.doubleClick(edge()), 340],
+  ] as const)("opens at the last saved width after %s could not be saved", (_, method, change, shown) => {
+    localStorage.setItem(key, "500");
+    vi.spyOn(Storage.prototype, method).mockImplementation(() => { throw new DOMException("blocked", "SecurityError"); });
+    const first = render(<Page />);
+    change();
+    expect(now()).toBe(shown);
+    first.unmount();
+    render(<Page />);
+    expect(now()).toBe(500);
   });
 });
 
