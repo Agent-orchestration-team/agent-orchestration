@@ -398,7 +398,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
             </div>
             <span className="subtle">갱신 {time}</span>
           </div>
-          {decision?.summary && <span className="subtle">{decision.summary}</span>}
+          {decision?.summary && <span className="subtle">{keepDots(decision.summary)}</span>}
           <h2>{status === "paused" ? "앱이 종료되어 실행이 끝나지 못했습니다." : runHeading(run, session?.message)}</h2>
           {status === "paused" && <p className="notice small">끝난 단계 {done}개의 결과는 이 기록에 남아 있습니다.</p>}
           {notices.map(notice => (
@@ -631,9 +631,9 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
                       <div>
                         <strong>{stepName(graph, step.node_id)}</strong>
                         <p>
-                          시도 {step.attempt}{reused.has(step) && " · 재사용"}
-                          {step.verdict ? ` · 검토 ${step.verdict === "pass" ? "통과" : "수정 필요"}` : ""}
-                          {step.issues.length ? ` · 확인 항목 ${step.issues.length}` : ""}
+                          {keepDots(`시도 ${step.attempt}${reused.has(step) ? " · 재사용" : ""}${
+                            step.verdict ? ` · 검토 ${step.verdict === "pass" ? "통과" : "수정 필요"}` : ""}${
+                            step.issues.length ? ` · 확인 항목 ${step.issues.length}` : ""}`)}
                         </p>
                       </div>
                     </button>
