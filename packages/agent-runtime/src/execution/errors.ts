@@ -32,9 +32,3 @@ export function stopFailure(signal: AbortSignal): { code: 'CANCELLED' | 'RUN_TIM
     ? { code: 'RUN_TIMEOUT', message: '전체 실행 제한 시간이 지나 중단했습니다.' }
     : { code: 'CANCELLED', message: '사용자가 실행을 취소했습니다.' };
 }
-export function parseModelJson(raw: string): unknown {
-  const trimmed = raw.trim();
-  // Accept exactly one wrapping JSON fence; never extract arbitrary braces from prose.
-  const fenced = /^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```$/i.exec(trimmed);
-  return JSON.parse(fenced ? fenced[1]! : trimmed);
-}

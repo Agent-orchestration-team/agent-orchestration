@@ -58,13 +58,19 @@ for (const provider of PROVIDERS) {
     assert.equal(result.status, 'Completed'); assert.equal(calls, 2);
     assert.equal(result.tools[0]?.ok, true); assert.ok(!JSON.stringify(result).includes('opaque-carried-only'));
   });
-  test(`${provider}: Workflow 생성 모델 선택과 strict Schema·사용량 정규화`, async () => {
+  test(`${provider}: Workflow 생성 모델 선택과 Schema 요청(Claude는 프롬프트 지정)·사용량 정규화`, async () => {
     const p = createGenerationProvider({ ...env, WORKFLOW_PROVIDER: provider }, async (url, init) => {
       assert.equal(String(url), DEFAULT_FACTCHAT_URL + '/chat/completions/');
       const body = JSON.parse(String(init?.body));
       assert.equal(body.model, resolveSettings(provider, env).model);
-      assert.equal(body.response_format.json_schema.strict, true);
-      assert.deepEqual(body.response_format.json_schema.schema, responseJsonSchema());
+      if (provider === 'claude') {
+        // Claude's grammar limit rejected the plan schema: it goes into the system instruction and is checked locally.
+        assert.equal(body.response_format, undefined);
+        assert.ok(body.messages[0].content.endsWith(JSON.stringify(responseJsonSchema())));
+      } else {
+        assert.equal(body.response_format.json_schema.strict, true);
+        assert.deepEqual(body.response_format.json_schema.schema, responseJsonSchema());
+      }
       assert.equal(body.instructions, undefined); assert.equal(body.text, undefined);
       return Response.json(completion(JSON.stringify(sampleDraft())));
     });
