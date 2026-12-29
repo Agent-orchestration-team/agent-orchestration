@@ -85,12 +85,14 @@ describe("loadPanelWidth", () => {
 
 describe("InspectorSplit", () => {
   const drawn = vi.fn();
+  let outside: (open: boolean) => void;
   function Canvas() {
     drawn();
     return <div>흐름도</div>;
   }
   function Page() {
     const panel = useInspectorPanel();
+    outside = panel.setOpen;
     return (
       <InspectorSplit panel={panel}>
         <section>
@@ -197,6 +199,76 @@ describe("InspectorSplit", () => {
     fireEvent.pointerMove(edge(), { ...pointer, clientX: 900 });
     fireEvent.pointerUp(edge(), { ...pointer, buttons: 0, clientX: 900 });
     expect(saved()).toBe("440");
+  });
+
+  describe.each([
+    ["its button", () => fireEvent.click(screen.getByRole("button", { name: "패널 접기" }))],
+    ["Enter", () => press("Enter")],
+    ["the screen", () => act(() => outside(false))],
+    ["dragging very narrow", () => fireEvent.pointerMove(edge(), { ...pointer, clientX: 1400 })],
+  ])("folding with %s during a drag", (_, fold) => {
+    beforeEach(() => {
+      localStorage.setItem(key, "500");
+      render(<Page />);
+      fireEvent.pointerDown(edge(), { ...pointer, clientX: 1000 });
+      fireEvent.pointerMove(edge(), { ...pointer, clientX: 940 });
+      expect(now()).toBe(560);
+      fold();
+      expect(screen.queryByRole("separator")).toBeNull();
+      // The released pointer no longer reaches the edge.
+      fireEvent.pointerUp(document.body, { ...pointer, buttons: 0, clientX: 940 });
+      fireEvent.click(screen.getByRole("button", { name: "패널 펼치기" }));
+    });
+
+    it("drops the drag, and another pointer can start a new one", () => {
+      expect(edge()).not.toHaveClass("dragging");
+      expect(now()).toBe(500);
+      expect(saved()).toBe("500");
+      fireEvent.pointerDown(edge(), { ...pointer, pointerId: 2, clientX: 1000 });
+      fireEvent.pointerMove(edge(), { ...pointer, pointerId: 2, clientX: 980 });
+      expect(now()).toBe(520);
+      fireEvent.pointerUp(edge(), { ...pointer, pointerId: 2, buttons: 0, clientX: 980 });
+      expect(saved()).toBe("520");
+    });
+
+    it("saves nothing when the same pointer only passes over", () => {
+      fireEvent.pointerMove(edge(), { ...pointer, buttons: 0, clientX: 900 });
+      fireEvent.pointerMove(edge(), { ...pointer, clientX: 800 });
+      expect(now()).toBe(500);
+      expect(saved()).toBe("500");
+    });
+  });
+
+  it("keeps the width of a drag whose end was missed when the same pointer presses again", () => {
+    render(<Page />);
+    fireEvent.pointerDown(edge(), { ...pointer, clientX: 1000 });
+    fireEvent.pointerMove(edge(), { ...pointer, clientX: 940 });
+    fireEvent.pointerDown(edge(), { ...pointer, clientX: 940 });
+    expect(saved()).toBe("400");
+    fireEvent.pointerUp(edge(), { ...pointer, buttons: 0, clientX: 940 });
+    expect(now()).toBe(400);
+  });
+
+  it("goes on when the window changes during a drag and saves the width that was dragged", () => {
+    render(<Page />);
+    fireEvent.pointerDown(edge(), { ...pointer, clientX: 1000 });
+    fireEvent.pointerMove(edge(), { ...pointer, clientX: 740 });
+    expect(now()).toBe(600);
+    resize(885);
+    expect(edge()).toHaveClass("dragging");
+    expect(now()).toBe(445);
+    fireEvent.pointerUp(edge(), { ...pointer, buttons: 0, clientX: 740 });
+    expect(saved()).toBe("600");
+    resize(1365);
+    expect(now()).toBe(600);
+  });
+
+  it("saves nothing when the screen is left during a drag", () => {
+    const view = render(<Page />);
+    fireEvent.pointerDown(edge(), { ...pointer, clientX: 1000 });
+    fireEvent.pointerMove(edge(), { ...pointer, clientX: 900 });
+    view.unmount();
+    expect(saved()).toBeNull();
   });
 
   it("folds when dragged very narrow and comes back at the width before the drag", () => {

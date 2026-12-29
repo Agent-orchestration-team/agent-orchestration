@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { PanelRight } from "lucide-react";
 import { panelLayout, type InspectorPanel } from "../app/inspectorPanel";
 
@@ -36,16 +36,22 @@ export function InspectorSplit({ panel, children: [canvas, content] }: { panel: 
   }, [panel.open]);
   const { overlay, min, max, width } = panelLayout(workspace, dragged ?? panel.width);
 
-  function fold() {
+  const drop = useCallback(() => {
     drag.current = undefined;
     setDragged(undefined);
+  }, []);
+  // However the panel folds, its edge goes away without hearing how the pointer ended. This drops
+  // the drag, unsaved, whenever the edge leaves the screen.
+  const edge = useCallback(() => drop, [drop]);
+  function fold() {
+    // Not left to the edge: the pointer may be released before React takes the edge away.
+    drop();
     panel.setOpen(false);
   }
   function finish() {
     const done = drag.current;
     if (!done) return;
-    drag.current = undefined;
-    setDragged(undefined);
+    drop();
     // A click without a move keeps the chosen width, also while the window limits it.
     if (done.width !== done.from) panel.setWidth(done.width);
   }
@@ -57,6 +63,8 @@ export function InspectorSplit({ panel, children: [canvas, content] }: { panel: 
     if (event.button !== 0 || !event.isPrimary) return;
     // A finger and a mouse are both primary, so the first one to press keeps the drag.
     if (drag.current && drag.current.pointer !== event.pointerId) return;
+    // The same pointer pressed again: the end of its last drag was missed.
+    finish();
     event.currentTarget.setPointerCapture?.(event.pointerId);
     event.currentTarget.focus({ preventScroll: true });
     drag.current = { pointer: event.pointerId, x: event.clientX, from: width, width };
@@ -92,6 +100,7 @@ export function InspectorSplit({ panel, children: [canvas, content] }: { panel: 
       {measured !== undefined && panel.open && (
         <aside className="inspector" id={id}>
           <div
+            ref={edge}
             className={`inspector-edge ${dragged === undefined ? "" : "dragging"}`}
             role="separator"
             tabIndex={0}
