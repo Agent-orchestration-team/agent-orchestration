@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRightLeft,
@@ -24,7 +24,9 @@ import { useGraphLayout } from "../app/useGraphLayout";
 import { useInspectorPanel } from "../app/inspectorPanel";
 import { Graph } from "../components/Graph";
 import { InspectorSplit, PanelToggle } from "../components/InspectorSplit";
+import { InspectorTabs, tabPanel } from "../components/InspectorTabs";
 import { keepDots } from "../components/keepDots";
+import { useOverflow } from "../components/useOverflow";
 import { Dialog, Empty, Status, StepBadge, statusLabel } from "../components/ui";
 import type { StepProgress } from "../domain/stepProgress";
 import { canRemoveStep, portNames } from "../domain/graphEdit";
@@ -113,6 +115,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
   const [list, setList] = useState(false);
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const panel = useInspectorPanel();
+  const panelId = useId();
   const [tab, setTab] = useState<"preview" | "plan">("preview");
   const [confirming, setConfirming] = useState(false);
   useLayoutEffect(() => {
@@ -171,6 +174,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
   const selectedNode = graph?.nodes.find(node => node.id === selected);
   const protectedStep = !!selectedNode && !canRemoveStep(selectedNode);
   const selectedEdge = selected?.startsWith("edge:") ? selected.slice(5) : undefined;
+  const activeTab = selectedNode || selectedEdge ? "step" : tab;
   const lastError = s.runErrors;
   return (
     <div className="workflow-page">
@@ -320,34 +324,18 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
         {panel.open && (
           <>
             <div className="inspector-tabs">
-              <button
-                className={tab === "preview" && !selectedNode && !selectedEdge ? "active" : ""}
-                onClick={() => {
-                  setTab("preview");
-                  select(undefined);
+              <InspectorTabs
+                panel={panelId}
+                active={activeTab}
+                tabs={[{ id: "preview", label: "Preview" }, { id: "step", label: "Step", disabled: !graph }, { id: "plan", label: "Plan" }]}
+                onSelect={id => {
+                  if (id !== "step") setTab(id);
+                  select(id === "step" ? selectedNode?.id ?? graph?.nodes.find(node => node.type === "work_step")?.id : undefined);
                 }}
-              >
-                Preview
-              </button>
-              <button
-                className={selectedNode || selectedEdge ? "active" : ""}
-                onClick={() => select(selectedNode?.id ?? graph?.nodes.find(node => node.type === "work_step")?.id)}
-                disabled={!graph}
-              >
-                Step
-              </button>
-              <button
-                className={tab === "plan" && !selectedNode && !selectedEdge ? "active" : ""}
-                onClick={() => {
-                  setTab("plan");
-                  select(undefined);
-                }}
-              >
-                Plan
-              </button>
+              />
               <PanelToggle panel={panel} />
             </div>
-            <div className="inspector-content" key={selected}>
+            <div className="inspector-content" key={selected} {...tabPanel(panelId, activeTab)}>
               {selectedNode && graph ? (
                 <NodeInspector key={draft ? "draft" : "original"} graph={graph} node={selectedNode} editor={draft ? editor : undefined} />
               ) : selectedEdge && graph ? (
@@ -372,16 +360,9 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                       </div>
                     </div>
                   )}
-                  <div className="eyebrow">WORKFLOW PREVIEW</div>
-                  <h2>{keepDots(workflow.title)}</h2>
-                  <div className="summary">
-                    <div className="field-label">요청</div>
-                    <p className="request-text">{workflow.request}</p>
-                  </div>
-                  {workflow.goal && (
-                    <div className="inspector-section">
-                      <h3>목적</h3>
-                      <p>{workflow.goal}</p>
+                  {lastError && !running && (
+                    <div className="notice small error-notice" role="alert">
+                      <strong>실행하지 못했습니다.</strong> {lastError.message}
                     </div>
                   )}
                   {progress ? <ProgressPreview progress={progress} /> : running && (
@@ -389,15 +370,20 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                       <strong>실행 중입니다.</strong> 단계별 진행은 실행이 끝난 뒤 실행 기록에 표시됩니다. 최대 약 5분이 걸릴 수 있습니다.
                     </div>
                   )}
-                  {lastError && !running && (
-                    <div className="notice small error-notice" role="alert">
-                      <strong>실행하지 못했습니다.</strong> {lastError.message}
-                    </div>
-                  )}
                   <InputsSection taskId={taskId} fields={fields} disabled={!runnable || running} />
                   {blockers.length > 0 && (
                     <div className="notice small" role="note">
                       실행 전 확인 필요 · {inputProblem([], blockers, {})}
+                    </div>
+                  )}
+                  <div className="inspector-section">
+                    <h3>요청</h3>
+                    <RequestText text={workflow.request} />
+                  </div>
+                  {workflow.goal && (
+                    <div className="inspector-section">
+                      <h3>목적</h3>
+                      <p>{workflow.goal}</p>
                     </div>
                   )}
                   <div className="inspector-section">
@@ -522,6 +508,22 @@ export function CanvasCaption({ parts: [first, ...rest], setTools }: { parts: st
   );
 }
 
+/** Four lines of the request, and the rest on demand. */
+function RequestText({ text }: { text?: string | null }) {
+  const id = useId();
+  const paragraph = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const long = useOverflow(paragraph, text, open);
+  return (
+    <>
+      <p className={`request-text ${open ? "" : "folded"}`} id={id} ref={paragraph}>{text}</p>
+      {(long || open) && (
+        <button className="text-button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{open ? "접기" : "펼치기"}</button>
+      )}
+    </>
+  );
+}
+
 function InputsSection({ taskId, fields, disabled }: { taskId: string; fields: InputField[]; disabled: boolean }) {
   const values = useWorkspace(s => s.inputs[taskId]) ?? {};
   const setInput = useWorkspace(s => s.setInput);
@@ -593,13 +595,13 @@ function InputsSection({ taskId, fields, disabled }: { taskId: string; fields: I
   );
 }
 
-export function StepDetail({ graph, node, missing }: { graph: Plan; node: GraphNode; missing?: Plan["edges"] }) {
+export function StepDetail({ graph, node, missing, children }: { graph: Plan; node: GraphNode; missing?: Plan["edges"]; children?: ReactNode }) {
   // Decorate only this read-only projection. Two edges may feed the same port.
   const snapshot = missing?.length ? {
     ...graph,
     edges: graph.edges.map(edge => missing.includes(edge) ? { ...edge, source_port: `${edge.source_port} · 빠짐` } : edge),
   } : graph;
-  return <NodeInspector key={node.id} graph={snapshot} node={node} snapshot />;
+  return <NodeInspector key={node.id} graph={snapshot} node={node} snapshot>{children}</NodeInspector>;
 }
 
 function EditDialog({ editor, graph }: { editor: ReturnType<typeof useGraphEditor>; graph: Plan }) {

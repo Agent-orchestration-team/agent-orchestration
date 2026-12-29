@@ -214,7 +214,7 @@ it("keeps draft steps and positions in memory and runs only the saved plan", asy
   expect(calls("agent_task")).toHaveLength(0);
   clickButton("편집본 열기");
   expect(screen.getByText(/9단계 · 8개 연결/)).toBeVisible();
-  clickButton("Preview");
+  fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
   fireEvent.change(screen.getByRole("textbox", { name: /회의록 원문/ }), { target: { value: "회의" } });
   clickButton("실행");
   expect(screen.getByText(/편집본은 반영되지 않습니다/)).toBeVisible();
@@ -277,7 +277,7 @@ it.each(["Win32", "MacIntel"])("uses platform undo/redo outside inputs, IME and 
     clickButton("단계 추가");
     expect(fireEvent.keyDown(window, keys)).toBe(true);
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "닫기" }));
-    clickButton("Preview");
+    fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
     expect(fireEvent.keyDown(screen.getByRole("textbox"), keys)).toBe(true);
     expect(fireEvent.keyDown(window, keys)).toBe(false);
     expect(screen.getByText(/7단계 · 8개 연결/)).toBeVisible();
@@ -654,7 +654,7 @@ it("turns a request into a saved plan, collects inputs, asks for approval and op
   expect(document.querySelector(".result-metrics .status")).toHaveTextContent("완료");
 
   fireEvent.click(screen.getByRole("button", { name: "실행 흐름 보기" }));
-  expect(await screen.findByRole("button", { name: "Activity" })).toBeVisible();
+  expect(await screen.findByRole("tab", { name: "Activity" })).toBeVisible();
   expect(screen.getByText("5 attempts")).toBeVisible();
   clickButton("Steps");
   fireEvent.click(screen.getByRole("button", { name: /02 기획안 정리/ }));
@@ -766,8 +766,6 @@ it("shows loading and failures for the result document and only enables download
   expect(screen.getByText(/RESULT · MODE UNKNOWN/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "실행 흐름 보기" }));
   expect(await screen.findByText(/WORKFLOW RUN · MODE UNKNOWN/)).toBeVisible();
-  expect(screen.getAllByText("MODE UNKNOWN").length).toBeGreaterThan(0);
-  expect(screen.queryByText(/Live · 텍스트 작업만 실행/)).not.toBeInTheDocument();
 });
 
 it("lists a record with an unreadable time instead of failing the whole list", async () => {

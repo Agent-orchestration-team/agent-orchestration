@@ -458,7 +458,7 @@ describe("the Workflow screen", () => {
   it("keeps the canvas, the selected step and the layout while the edge moves", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "편집" }));
-    fireEvent.click(screen.getByRole("button", { name: "Step" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Step" }));
     const canvas = document.querySelector(".canvas-side .react-flow")!;
     const viewport = canvas.querySelector<HTMLElement>(".react-flow__viewport")!;
     const before = [viewport.style.transform, canvas.querySelector(".graph-step.selected")?.textContent,

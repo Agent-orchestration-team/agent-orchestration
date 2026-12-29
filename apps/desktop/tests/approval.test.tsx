@@ -54,6 +54,7 @@ const inspector = () => document.querySelector<HTMLElement>(".inspector-content"
 const boxes = (root: HTMLElement) => all(".intervention", root);
 const card = (name: string) => all(".graph-step").find(step => step.querySelector("strong")!.textContent === name)!;
 const cardText = (name: string) => [card(name).querySelector("p")!.textContent, ...all(".status, .pill", card(name)).map(mark => mark.textContent)];
+const openTab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
 const select = (id: string) => act(() => useWorkspace.getState().select(id));
 const update = (run: Run, id: string, change: Partial<NodeRun>) => Object.assign(run.node_runs!.find(step => step.node_id === id)!, change);
 
@@ -87,15 +88,17 @@ describe("a run that waits for approval (spec 5.6.1, 5.6.2)", () => {
     await open(run);
     expect(heading()).toBe("‘review’ 단계 앞에서 승인을 기다리며 멈췄습니다.");
   });
-  it("shows the badges on the flow, the summary on top and the request of the chosen step", async () => {
+  it("shows the badges on the flow, the summary in Activity and only the request of the chosen step in Step", async () => {
     await open(waiting(), "flow");
     expect(cardText("review")).toEqual(["보내기 전에 확인", "승인 대기"]);
     expect(cardText("a")).toEqual(["목적", "완료"]);
     expect(cardText("출력")).toEqual(["검토된 결과물 전달", "대기"]);
-    expect(boxes(inspector())).toHaveLength(1);
-    select("review");
-    const [summary, request] = boxes(inspector());
+    const [summary, ...others] = boxes(inspector());
     expect(summary).toHaveTextContent("승인을 기다리는 단계 1개");
+    expect(others).toHaveLength(0);
+    select("review");
+    const [request, ...more] = boxes(inspector());
+    expect(more).toHaveLength(0);
     const text = Array.from(request.children).map(child => child.textContent);
     expect(text).toEqual([
       "승인 요청", "‘review’ 단계를 실행하기 전에 승인이 필요합니다.", "목적: 목적", "확인 이유: 보내기 전에 확인",
@@ -104,11 +107,12 @@ describe("a run that waits for approval (spec 5.6.1, 5.6.2)", () => {
       // The waiting step is the final review itself: nothing else is left to stop.
       "거절하면", "최종 검토를 할 수 없어, 최종 결과 없이 실행이 끝납니다.",
     ]);
-    // Status badge first, then the request, then the step detail.
+    // The request first, then the step's label, name, status badge and detail.
     const order = Array.from(inspector().children);
-    expect(order.indexOf(request)).toBe(order.findIndex(child => child.classList.contains("status")) + 1);
+    expect(order[0]).toBe(request);
+    expect(order.slice(1, 4).map(child => child.textContent)).toEqual([expect.stringMatching(/^REVIEW/), "review", "승인 대기"]);
     select("a");
-    expect(boxes(inspector())).toHaveLength(1);
+    expect(boxes(inspector())).toHaveLength(0);
   });
   it("shows long values and Markdown as the exact characters, folded, in the plan's port order", async () => {
     const run = waiting();
@@ -118,7 +122,7 @@ describe("a run that waits for approval (spec 5.6.1, 5.6.2)", () => {
     run.graph!.nodes.find(node => node.id === "review")!.input_ports!.reverse();
     await open(run, "flow");
     select("review");
-    const details = Array.from(boxes(inspector())[1].querySelectorAll("details"));
+    const details = Array.from(boxes(inspector())[0].querySelectorAll("details"));
     expect(details.map(item => item.querySelector("summary")!.textContent)).toEqual([
       keepDots("IN · in_input · 입력의 source · 5자"), keepDots(`IN · in_a · a의 result · ${long.length.toLocaleString()}자`)]);
     expect(details.some(item => item.open)).toBe(false);
@@ -161,7 +165,7 @@ describe("a run that waits for approval (spec 5.6.1, 5.6.2)", () => {
     delete run.inputs;
     await open(run, "flow");
     select("review");
-    const request = boxes(inspector())[1];
+    const request = boxes(inspector())[0];
     expect(within(request).getByText("IN · in_a · 값을 읽지 못했습니다")).toBeVisible();
     expect(within(request).getByText("IN · in_input · 값을 읽지 못했습니다")).toBeVisible();
     expect(request.querySelector("details")).toBeNull();
@@ -241,8 +245,10 @@ describe("approval decisions from the run inspector", () => {
     await open(run, "flow", () => ({ status: "failed", error: "RUNTIME_ERROR", message: "private details" }));
     select("a");
     fireEvent.click(radio("승인"));
+    openTab("Activity");
     fireEvent.click(button("b 승인 요청 보기"));
     fireEvent.click(radio("거절"));
+    openTab("Activity");
     fireEvent.click(button("a 승인 요청 보기"));
     expect(radio("승인")).toBeChecked();
     fireEvent.click(button("거절 포함 결정 확인 · 2개"));
@@ -368,7 +374,7 @@ describe("what rejecting would do (spec 5.6.2, D21)", () => {
     change(run);
     await open(run, "flow");
     select(id);
-    const children = Array.from(boxes(inspector())[1].children);
+    const children = Array.from(boxes(inspector())[0].children);
     return children.slice(children.findIndex(child => child.textContent === "거절하면") + 1).map(child => child.textContent);
   }
   const partialRun = "나머지 단계는 계속 실행하고, 결과에는 이 단계의 내용이 빠집니다.";
@@ -405,7 +411,7 @@ describe("what rejecting would do (spec 5.6.2, D21)", () => {
     run.hasPartial = true;
     await open(run, "flow");
     select("m");
-    const request = boxes(inspector())[1];
+    const request = boxes(inspector())[0];
     expect(within(request).getByRole("heading", { name: "승인하면 받는 자료 1개" })).toBeVisible();
     expect(request.querySelector(".port-field")).toHaveTextContent("IN · in_c‘c’의 결과 · 빠짐");
     expect(within(request).getByText("빠진 자료 없이 실행하는 단계입니다.").className).toBe("subtle");
@@ -630,7 +636,7 @@ it("counts the steps and approval points of the saved plan in Preview while the 
   act(() => useWorkspace.getState().navigate({ screen: "workflow", taskId: run.taskId }));
   const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
   const counts = () => {
-    click("Preview");
+    fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
     return all(".mini-metrics span").slice(0, 2).map(item => item.textContent);
   };
   fireEvent.click(await screen.findByRole("button", { name: "편집" }));
