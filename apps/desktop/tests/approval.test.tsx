@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/app/App";
 import { useWorkspace } from "../src/app/store";
+import { keepDots } from "../src/components/keepDots";
 import { ApprovalRequestBox } from "../src/features/Run";
 import { formatTime, type NodeRun, type Run } from "../src/domain/workspace";
 import waitingReplies from "./fixtures/approval-waiting-reply.json";
@@ -99,7 +100,7 @@ describe("a run that waits for approval (spec 5.6.1, 5.6.2)", () => {
     expect(text).toEqual([
       "승인 요청", "‘review’ 단계를 실행하기 전에 승인이 필요합니다.", "목적: 목적", "확인 이유: 보내기 전에 확인",
       `${formatTime("2026-12-22T00:00:00.000Z")}에 요청`, "승인하면 받는 자료 2개",
-      "IN · in_a · a의 result · 4자a 결과", "IN · in_input · 입력의 source · 5자원본 자료",
+      keepDots("IN · in_a · a의 result · 4자") + "a 결과", keepDots("IN · in_input · 입력의 source · 5자") + "원본 자료",
       // The waiting step is the final review itself: nothing else is left to stop.
       "거절하면", "최종 검토를 할 수 없어, 최종 결과 없이 실행이 끝납니다.",
     ]);
@@ -119,7 +120,7 @@ describe("a run that waits for approval (spec 5.6.1, 5.6.2)", () => {
     select("review");
     const details = Array.from(boxes(inspector())[1].querySelectorAll("details"));
     expect(details.map(item => item.querySelector("summary")!.textContent)).toEqual([
-      "IN · in_input · 입력의 source · 5자", `IN · in_a · a의 result · ${long.length.toLocaleString()}자`]);
+      keepDots("IN · in_input · 입력의 source · 5자"), keepDots(`IN · in_a · a의 result · ${long.length.toLocaleString()}자`)]);
     expect(details.some(item => item.open)).toBe(false);
     expect(details[1].querySelector("pre")!.textContent).toBe(long);
   });

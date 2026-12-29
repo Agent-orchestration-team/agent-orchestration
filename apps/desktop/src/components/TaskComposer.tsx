@@ -99,7 +99,7 @@ export function TaskComposer() {
           </div>
           <div className="composer-submit-options">
             <ModePicker disabled={busy} />
-            <button className="submit" type="submit" disabled={busy || !draft.trim() || !!problem} aria-label="계획 생성">
+            <button className="button primary" type="submit" disabled={busy || !draft.trim() || !!problem} aria-label="계획 생성">
               <span>{busy && job?.kind === "plan" ? "생성 중" : "시작하기"}</span>
               <ArrowRight size={16} aria-hidden="true" />
             </button>

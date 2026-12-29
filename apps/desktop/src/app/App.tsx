@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Sidebar } from "../components/Sidebar";
 import { Titlebar } from "../components/Titlebar";
+import { keepDots } from "../components/keepDots";
 import { Dialog } from "../components/ui";
 import { formatTime, useQuery } from "../domain/workspace";
 import { Home } from "../features/Home";
@@ -38,7 +39,7 @@ function SearchDialog({ onClose }: { onClose(): void }) {
         .slice(0, 8)
         .map(item => (
           <button className="artifact-row" key={item.taskId} onClick={() => go({ screen: "workflow", taskId: item.taskId })}>
-            Workflow · {item.title}
+            {keepDots(`Workflow · ${item.title}`)}
           </button>
         ))}
       {(runs.page?.items ?? [])
@@ -47,7 +48,7 @@ function SearchDialog({ onClose }: { onClose(): void }) {
         .map(item =>
           item.kind === "run" ? (
             <button className="artifact-row" key={item.runId} onClick={() => go({ screen: "run", taskId: item.taskId, runId: item.runId })}>
-              Run · {item.title} · {formatTime(item.time)}
+              {keepDots(`Run · ${item.title} · ${formatTime(item.time)}`)}
             </button>
           ) : null,
         )}
@@ -125,7 +126,7 @@ export default function App() {
       {s.error && (
         <div className="toast" role="alert">
           <span>{s.error}</span>
-          <button aria-label="알림 닫기" onClick={() => s.notify("")}>
+          <button aria-label="알림 닫기" title="알림 닫기" onClick={() => s.notify("")}>
             <X size={15} />
           </button>
         </div>
