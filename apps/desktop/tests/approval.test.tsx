@@ -567,13 +567,12 @@ it("tells waiting, decided and partial runs apart in the Runs list", async () =>
 it("tells decided runs apart in the sidebar's recent runs", async () => {
   const run = rows()[0];
   list = [{ ...run, approvalDecided: true }, { ...run, runId: "00000000-0000-4000-8000-000000000036", approvalDecided: undefined }, rows()[1]];
-  history.replaceState(null, "", "/settings");
+  history.replaceState(null, "", "/runs");
   ipc.mockImplementation(async () => ({ items: list, warnings: [] }));
   render(<App />);
-  fireEvent.mouseEnter(screen.getByRole("button", { name: "Runs" }));
-  await screen.findByText("RECENT RUNS");
-  await screen.findByText("승인 대기 · 결정함");
-  expect(all("#sidebar-options .sidebar-item > span + small").map(small => small.textContent)).toEqual(["승인 대기 · 결정함", "승인 대기", "완료"]);
+  fireEvent.click(screen.getByRole("button", { name: "사이드바 표시 또는 숨김" }));
+  await within(screen.getByRole("region", { name: "최근 실행" })).findByText("승인 대기 · 결정함");
+  expect(all(".sidebar-item > span + small").map(small => small.textContent)).toEqual(["승인 대기 · 결정함", "승인 대기", "완료"]);
 });
 
 it("tells where a plan will stop, before it runs (spec 4.1 D13, 6)", async () => {

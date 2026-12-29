@@ -103,7 +103,7 @@ export default function App() {
         onSearch={() => setSearch(true)}
         onError={s.notify}
       />
-      <Sidebar expanded={expanded} onCollapse={() => setExpanded(false)} />
+      <Sidebar expanded={expanded} />
       <main className={`main ${expanded ? "with-sidebar" : ""}`}>
         <Suspense fallback={<div className="loading">화면을 준비하고 있습니다…</div>}>
           {route.screen === "home" ? (

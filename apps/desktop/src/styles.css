@@ -32,7 +32,7 @@
   --titlebar-height: 32px;
   --shell-inset: 12px;
   --rail-width: 49px;
-  --expanded-sidebar-width: 296px;
+  --expanded-sidebar-width: 232px;
   /* The only text sizes (UI spec 2.1). */
   --font-size-title: 20px; /* screen title */
   --font-size-heading: 16px; /* title of a panel, dialog or group; subheading of a result document */
@@ -47,7 +47,7 @@
 * {
   box-sizing: border-box;
 }
-.detail-sidebar,
+.sidebar,
 .canvas-side,
 .notice,
 .intervention,
@@ -329,52 +329,84 @@ code {
   bottom: var(--shell-inset);
   width: var(--rail-width);
   display: flex;
+  flex-direction: column;
+  padding: 7px 6px;
   border: 1px solid var(--line);
   border-radius: 14px;
-  overflow: hidden;
-  background: var(--panel);
+  background: var(--rail);
+  color: var(--on-tint);
   z-index: 4;
   transition: width 0.2s;
 }
-.sidebar.expanded,
-.sidebar.hover-expanded {
+.sidebar.expanded {
   width: var(--expanded-sidebar-width);
+  overflow: hidden;
 }
-.icon-rail {
-  width: 48px;
-  flex-shrink: 0;
-  background: var(--rail);
+.sidebar nav {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  gap: 3px;
+}
+/* The same box in both widths keeps every icon in place. */
+.nav-button {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 9px 4px;
-}
-.rail-button {
-  height: 35px;
-  width: 35px;
-  border-radius: 10px;
-  border: 0;
+  gap: 11px;
+  width: 100%;
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
   background: transparent;
-  color: #827c71;
-  display: grid;
-  place-items: center;
+  font-size: 13px;
+  text-align: left;
+  /* The name of a collapsed menu shows outside the button. */
+  overflow: visible;
 }
-.rail-button:hover {
+.nav-button:hover {
   background: var(--hover);
 }
-.rail-button.active {
+.nav-button.active {
   background: var(--selected);
-  color: #464137;
-  box-shadow: inset 0 0 0 1px #b6afa333;
+  color: var(--text);
 }
-.rail-bottom {
-  margin-top: auto;
+.expanded .nav-button.active {
+  font-weight: 600;
+}
+.nav-label {
+  white-space: nowrap;
+}
+.nav-new {
+  margin-bottom: 5px;
+}
+.expanded .nav-new {
+  border-color: #bdb9ae;
+}
+.sidebar:not(.expanded) .nav-label {
+  display: none;
+  position: absolute;
+  left: calc(100% + 10px);
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  box-shadow: 0 4px 14px #24231f20;
+  pointer-events: none;
+}
+.sidebar:not(.expanded) .nav-button:is(:hover, :focus-visible) .nav-label {
+  display: block;
 }
 .avatar {
+  flex-shrink: 0;
   width: 26px;
   height: 26px;
-  margin: 6px 0 2px;
+  margin: 6px 0 2px 4px;
   background: #cbc6bb;
   border: 2px solid #dedad2;
   border-radius: 50%;
@@ -383,62 +415,55 @@ code {
   color: #464137;
   font-size: 10px;
 }
-.detail-sidebar {
-  padding: 8px 12px;
-  display: flex;
-  flex-direction: column;
-  width: calc(var(--expanded-sidebar-width) - var(--rail-width));
-  font-size: 13px;
-  min-width: 0;
-  overflow-y: auto;
-  flex-shrink: 0;
+.sidebar-recent {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
 }
-.detail-sidebar h2 {
-  font-size: 17px;
-  margin: 5px 0;
-}
-.detail-sidebar > .eyebrow {
-  margin-top: 24px;
-}
-.detail-sidebar .eyebrow {
-  font-size: 11px;
-}
-.detail-sidebar .subtle {
+.sidebar-recent h2 {
+  margin: 0;
+  padding: 14px 9px 4px;
   font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  white-space: nowrap;
 }
-.detail-sidebar .button {
-  font-size: 13px;
+.sidebar-recent p {
+  margin: 0;
+  padding: 6px 9px;
+  font-size: 12px;
+  color: var(--secondary-text);
+  word-break: keep-all;
 }
 .sidebar-item {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 7px;
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
   background: transparent;
   border: 0;
   border-radius: 8px;
   text-align: left;
   font-size: 13px;
-  color: #756d60;
-  min-width: 0;
 }
 .sidebar-item:hover {
   background: var(--hover);
-  color: var(--on-tint);
+}
+.sidebar-item:focus-visible {
+  outline-offset: -2px;
 }
 .sidebar-item span {
+  flex: 1;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .sidebar-item small {
+  flex-shrink: 0;
   font-size: 12px;
-  margin-left: auto;
-  white-space: nowrap;
-}
-.sidebar-new {
-  margin-top: auto;
-  margin-bottom: 5px;
 }
 .main {
   position: absolute;
@@ -2830,10 +2855,6 @@ summary {
   overflow: auto;
   padding: 16px;
   background: var(--bg);
-}
-
-.sidebar.hover-expanded {
-  box-shadow: 8px 0 30px #24231f20;
 }
 
 /* ---- Runtime integration (team agent-runtime on the prototype shell) ---- */
