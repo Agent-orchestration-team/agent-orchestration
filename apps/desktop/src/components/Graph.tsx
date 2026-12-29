@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ReactFlow,
   BaseEdge,
@@ -18,11 +18,14 @@ import {
   applyNodeChanges,
   useUpdateNodeInternals,
   useConnection,
+  useNodesInitialized,
+  useReactFlow,
+  useStore,
 } from "@xyflow/react";
 import { GripVertical, FileInput, Sparkles, FileOutput, ShieldCheck } from "lucide-react";
 import { Status, StepBadge } from "./ui";
 import type { ActiveStep } from "../domain/stepProgress";
-import { planNote, type StepNote } from "../domain/stepStatus";
+import { isApprovalPoint, planNote, type StepNote } from "../domain/stepStatus";
 import type { Graph as Plan, GraphNode, GraphEdge } from "../domain/workspace";
 import { connectionProblem, edgeId, portNames } from "../domain/graphEdit";
 import { useWorkspace } from "../app/store";
@@ -41,6 +44,17 @@ type StepData = {
   outputs: PortPlacement[];
 };
 
+/**
+ * The tallest a card gets on any screen, from the .graph-step sizes in styles.css: three lines of
+ * purpose, a row of badges once it runs, and a second row when an approval pill does not fit beside
+ * them. Letter widths are rounded up, so a long name is counted with a line too many rather than too few.
+ */
+export function cardHeight(node: GraphNode) {
+  const nameWidth = [...node.name].reduce((sum, letter) => sum + (letter.charCodeAt(0) < 128 ? 9 : 12), 0);
+  const nameLines = Math.max(1, Math.ceil(nameWidth / 162));
+  return 121 + nameLines * 18 + (isApprovalPoint(node) ? 2 : 1) * 29;
+}
+
 /** Folded left-to-right layout in bands of three columns, as in the prototype canvas. */
 export function defaultPositions(graph: Plan): Positions {
   const levels = new Map<string, number>();
@@ -51,17 +65,55 @@ export function defaultPositions(graph: Plan): Positions {
       else if (previous.every(edge => levels.has(edge.source_node)))
         levels.set(node.id, Math.min(graph.nodes.length, Math.max(...previous.map(edge => levels.get(edge.source_node)!)) + 1));
     }
-  const positions: Positions = {};
-  const counts = new Map<number, number>();
-  for (const node of graph.nodes) {
+  const linked = (node: GraphNode) => graph.edges.some(edge => edge.source_node === node.id || edge.target_node === node.id);
+  const cards: { id: string; level: number; offset: number }[] = [];
+  const stacks = new Map<number, number>();
+  const bandHeights: number[] = [];
+  // Steps not connected yet go below their column and leave the bands of the plan where they are.
+  for (const node of [...graph.nodes.filter(linked), ...graph.nodes.filter(node => !linked(node))]) {
     const level = levels.get(node.id) ?? 0;
-    const row = counts.get(level) ?? 0;
+    const band = Math.floor(level / 3);
+    const offset = stacks.get(level) ?? 0;
+    const end = offset + cardHeight(node) + 12;
+    cards.push({ id: node.id, level, offset });
+    stacks.set(level, end);
+    if (linked(node)) bandHeights[band] = Math.max(bandHeights[band] ?? 345, end + 25);
+  }
+  const positions: Positions = {};
+  for (const { id, level, offset } of cards) {
     const band = Math.floor(level / 3);
     const column = band % 2 === 0 ? level % 3 : 2 - (level % 3);
-    positions[node.id] = { x: column * 235 + 30, y: band * 345 + row * 160 + 25 };
-    counts.set(level, row + 1);
+    const top = bandHeights.slice(0, band).reduce((sum, height) => sum + height, 25);
+    positions[id] = { x: column * 235 + 30, y: top + offset };
   }
   return positions;
+}
+
+/**
+ * Where the canvas starts (UI spec 2.4): between 0.75 and 1, from the top-left card. A plan taller than
+ * the window is not shrunk for its height below 0.88; it continues below, and the fit button shows all of it.
+ */
+export function startViewport(plan: { x: number; y: number; width: number; height: number }, width: number, height: number) {
+  const across = width / 1.15 / plan.width;
+  const whole = Math.min(across, height / 1.15 / plan.height);
+  const zoom = Math.min(1, Math.max(0.75, Math.min(0.88, across), whole));
+  const start = (space: number, from: number, length: number) => Math.max(12, (space - length * zoom) / 2) - from * zoom;
+  return { x: start(width, plan.x, plan.width), y: start(height, plan.y, plan.height), zoom };
+}
+
+/** Sets the first view once, before the measured cards are painted. */
+function StartView() {
+  const ready = useNodesInitialized();
+  const width = useStore(state => state.width);
+  const height = useStore(state => state.height);
+  const { getNodes, getNodesBounds, setViewport } = useReactFlow();
+  const done = useRef(false);
+  useLayoutEffect(() => {
+    if (done.current || !ready || !width || !height) return;
+    done.current = true;
+    void setViewport(startViewport(getNodesBounds(getNodes()), width, height));
+  }, [ready, width, height, getNodes, getNodesBounds, setViewport]);
+  return null;
 }
 
 /** The badge and the pill of a step. A plan has no badge, only the pill of an approval point. */
@@ -320,8 +372,6 @@ export const Graph = memo(function Graph({
       edges={edges}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
-      fitView
-      fitViewOptions={{ padding: 0.15, maxZoom: 0.88 }}
       minZoom={0.2}
       maxZoom={1.6}
       nodesDraggable={Boolean(onMove)}
@@ -342,6 +392,7 @@ export const Graph = memo(function Graph({
       deleteKeyCode={null}
       proOptions={{ hideAttribution: true }}
     >
+      <StartView />
       <Controls showInteractive={false} />
     </ReactFlow>
   );

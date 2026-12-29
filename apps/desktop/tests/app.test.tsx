@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import App from "../src/app/App";
 import { useWorkspace } from "../src/app/store";
-import { Graph } from "../src/components/Graph";
+import { defaultPositions, Graph, startViewport } from "../src/components/Graph";
 import { edgeId } from "../src/domain/graphEdit";
 import { startProgress } from "../src/domain/stepProgress";
 import type { Graph as Plan } from "../src/domain/workspace";
@@ -129,6 +129,28 @@ it("animates only incoming edges of Running steps, falling back to all edges wit
     await waitFor(() => expect(animated()).toEqual([]));
     rerender(<Graph {...props} />);
     expect(animated()).toEqual([]);
+  } finally {
+    restore();
+  }
+});
+
+it("keeps the start view readable when the plan is taller than the canvas", () => {
+  const plan = { x: 30, y: 25, width: 658, height: 4000 };
+  expect(startViewport(plan, 1200, 700)).toEqual({ x: (1200 - 658 * 0.88) / 2 - 30 * 0.88, y: 12 - 25 * 0.88, zoom: 0.88 });
+  expect(startViewport(plan, 400, 500)).toEqual({ x: 12 - 30 * 0.75, y: 12 - 25 * 0.75, zoom: 0.75 });
+  // A plan that fits is shown at full size in the centre.
+  expect(startViewport({ ...plan, height: 200 }, 1200, 700)).toEqual({ x: (1200 - 658) / 2 - 30, y: (700 - 200) / 2 - 25, zoom: 1 });
+});
+
+it("starts a plan larger than the canvas at its first card in a readable size", async () => {
+  const restore = measureGraphNodes();
+  try {
+    const plan = fixture.graph as Plan;
+    const { container } = render(<Graph graph={plan} positions={defaultPositions(plan)} onSelect={() => {}} />);
+    // The mocked canvas is as small as one card, so the first card sits at the margin.
+    const view = () => container.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform;
+    const { x, y } = defaultPositions(plan).input;
+    await waitFor(() => expect(view()).toBe(`translate(${12 - x * 0.75}px, ${12 - y * 0.75}px) scale(0.75)`));
   } finally {
     restore();
   }

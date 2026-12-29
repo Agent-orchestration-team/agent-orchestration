@@ -1,14 +1,14 @@
 import { useCallback, useMemo, useState } from "react";
-import { defaultPositions } from "../components/Graph";
+import { cardHeight, defaultPositions } from "../components/Graph";
 import { connectionProblem, edgeId, newStep, withoutStep } from "../domain/graphEdit";
 import type { Graph, GraphEdge, GraphNode, Workflow } from "../domain/workspace";
 import type { Positions } from "./store";
 import { useGraphHistory } from "./useGraphHistory";
 
-function freePosition(positions: Positions, preferred?: Positions[string]) {
-  const points = Object.values(positions);
+function freePosition(graph: Graph, positions: Positions, preferred?: Positions[string]) {
+  const cards = graph.nodes.flatMap(node => positions[node.id] ? [{ ...positions[node.id], height: Math.max(155, cardHeight(node)) }] : []);
   const available = (x: number, y: number) =>
-    !points.some(point => Math.abs(point.x - x) < 205 && Math.abs(point.y - y) < 155);
+    !cards.some(card => Math.abs(card.x - x) < 205 && card.y - y < 155 && y - card.y < card.height);
   if (preferred && available(preferred.x, preferred.y)) return preferred;
   for (let i = 0; ; i++) {
     const x = 30 + (i % 3) * 235;
@@ -19,9 +19,9 @@ function freePosition(positions: Positions, preferred?: Positions[string]) {
 
 // Disconnected additions can extend one folded band into the next.
 function resetDraftPositions(graph: Graph) {
-  const preferred = defaultPositions(graph);
   const positions: Positions = {};
-  for (const { id } of graph.nodes) positions[id] = freePosition(positions, preferred[id]);
+  // Connected cards come first, so an addition never takes their place.
+  for (const [id, preferred] of Object.entries(defaultPositions(graph))) positions[id] = freePosition(graph, positions, preferred);
   return positions;
 }
 
@@ -57,7 +57,7 @@ export function useGraphEditor(taskId: string, workflow: Workflow | undefined, p
     }
     commit({
       graph: { ...graph, nodes: [...graph.nodes, node], edges },
-      positions: { ...positions, [node.id]: freePosition(positions) },
+      positions: { ...positions, [node.id]: freePosition(graph, positions) },
       selected: node.id,
     });
     setDialog(undefined);
