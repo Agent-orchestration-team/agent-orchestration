@@ -2335,6 +2335,13 @@ code {
   padding: 0;
   font-size: 13px;
 }
+/* Many warnings scroll inside their box, so the results below stay in view. The focused summary scrolls it by key. */
+.artifact-list > .query-warnings {
+  flex: none;
+  max-height: 40%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 .artifact-list .empty-symbol {
   display: none;
 }
