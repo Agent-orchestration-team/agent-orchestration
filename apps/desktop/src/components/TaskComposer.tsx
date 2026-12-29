@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { ArrowRight, FileText, MessageSquareText, Paperclip, X } from "lucide-react";
+import { ArrowRight, FileText, Paperclip, X } from "lucide-react";
 import { requestProblem, useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import { attachmentTypes, readTextFiles } from "../domain/attachments";
@@ -25,8 +25,8 @@ export function TaskComposer() {
   useLayoutEffect(() => {
     const element = textarea.current;
     if (!element) return;
-    element.style.height = "36px";
-    element.style.height = `${Math.min(144, Math.max(36, element.scrollHeight))}px`;
+    element.style.height = "";
+    element.style.height = `${element.scrollHeight}px`;
   }, [draft]);
   function submit() {
     if (!busy && draft.trim() && !problem) void generatePlan();
@@ -40,9 +40,6 @@ export function TaskComposer() {
   }
   return (
     <div className="composer-field">
-      <label className="composer-label" htmlFor="home-task">
-        업무 요청
-      </label>
       <form
         className="task-composer"
         aria-busy={busy}
@@ -51,26 +48,23 @@ export function TaskComposer() {
           submit();
         }}
       >
-        <div className="composer-input-row">
-          <MessageSquareText className="composer-input-icon" size={18} aria-hidden="true" />
-          <textarea
-            id="home-task"
-            ref={textarea}
-            rows={1}
-            aria-label="업무 요청"
-            aria-describedby={problem ? "home-task-problem" : undefined}
-            placeholder="할 일을 입력해 주세요."
-            value={draft}
-            readOnly={busy}
-            onChange={event => setDraft(event.target.value)}
-            onKeyDown={event => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
-                event.preventDefault();
-                if (!event.repeat) submit();
-              }
-            }}
-          />
-        </div>
+        <textarea
+          id="home-task"
+          ref={textarea}
+          rows={2}
+          aria-label="업무 요청"
+          aria-describedby={problem ? "home-task-problem" : undefined}
+          placeholder="할 일을 입력해 주세요."
+          value={draft}
+          readOnly={busy}
+          onChange={event => setDraft(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+              event.preventDefault();
+              if (!event.repeat) submit();
+            }
+          }}
+        />
         {attachments.length > 0 && (
           <div className="chips" aria-label="첨부한 자료">
             {attachments.map(file => (

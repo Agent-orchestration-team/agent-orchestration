@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { Compass, ScrollText, Scale, ArrowUpRight, Workflow as WorkflowIcon, LoaderCircle } from "lucide-react";
+import { ArrowUpLeft, Compass, LoaderCircle, Scale, ScrollText } from "lucide-react";
 import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
+import { keepDots } from "../components/keepDots";
 import { TaskComposer } from "../components/TaskComposer";
 import MarkdownContent from "../components/markdown/MarkdownContent";
 import { isDesktop } from "../platform/desktop";
 
-export const samples = [
+const samples = [
   {
     icon: Compass,
     title: "개념 설명",
@@ -28,6 +29,18 @@ export const samples = [
   },
 ];
 
+/** Picking a row puts its request into the Home field. */
+export function SampleRows({ disabled, onPick }: { disabled?: boolean; onPick(request: string): void }) {
+  return samples.map(sample => (
+    <button className="record-row sample-row" key={sample.title} disabled={disabled} onClick={() => onPick(sample.request)}>
+      <sample.icon size={18} strokeWidth={1.6} aria-hidden="true" />
+      <strong>{sample.title}</strong>
+      <span>{sample.description}</span>
+      <ArrowUpLeft size={15} aria-hidden="true" />
+    </button>
+  ));
+}
+
 function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -46,12 +59,8 @@ export function Home() {
       <div className="home-scroll">
         <div className="home-content">
           <div className="home-hero">
-            <div className="brand-mark">
-              <WorkflowIcon size={25} strokeWidth={1.6} />
-            </div>
-            <p className="home-kicker">아이디어를 실행 가능한 흐름으로</p>
             <h1>어떤 일을 함께 해볼까요?</h1>
-            <p>할 일을 알려 주세요. 실행 전에 계획과 단계를 확인하고, 승인한 뒤에 실행합니다.</p>
+            <p>실행 전에 계획과 단계를 확인하고, 승인한 뒤에 실행합니다.</p>
           </div>
           <TaskComposer />
           {planning && s.job && (
@@ -81,47 +90,24 @@ export function Home() {
               </details>
             </section>
           )}
-          <section className="home-recommended">
-            <div className="section-heading">
-              <h2>이런 업무로 시작해 보세요</h2>
-              <span>SAMPLE REQUESTS</span>
-            </div>
-            <div className="recommend-grid">
-              {samples.map((sample, i) => {
-                const Icon = sample.icon;
-                return (
-                  <button
-                    className="recommend-card"
-                    key={sample.title}
-                    disabled={planning}
-                    onClick={() => {
-                      s.setDraft(sample.request);
-                      requestAnimationFrame(() => document.getElementById("home-task")?.focus());
-                    }}
-                  >
-                    <div className={`recommend-icon tint-${i}`}>
-                      <Icon size={20} />
-                    </div>
-                    <ArrowUpRight size={14} className="card-arrow" />
-                    <h3>{sample.title}</h3>
-                    <p>{sample.description}</p>
-                    <span className="card-label">요청 예시 · 입력창에 채우기</span>
-                  </button>
-                );
-              })}
-            </div>
+          <section className="home-samples" aria-labelledby="home-samples-title">
+            <h2 id="home-samples-title">요청 예시</h2>
+            <SampleRows
+              disabled={planning}
+              onPick={request => {
+                s.setDraft(request);
+                requestAnimationFrame(() => document.getElementById("home-task")?.focus());
+              }}
+            />
           </section>
-          <p className="concept-note">
-            {s.mode === "live" ? "LIVE MODE" : "DEMO MODE"} <span>·</span>{" "}
-            {s.mode === "live"
-              ? "계획 생성과 실행이 각각 실제 AI를 호출합니다."
-              : "계획과 답변은 Runtime의 고정 예시이며, 입력에 맞춘 실제 AI 응답이 아닙니다."}
-          </p>
         </div>
       </div>
       <footer className="home-bottom">
-        <span>LOCAL WORKSPACE</span>
-        <span>{isDesktop() ? "계획·실행 기록은 이 컴퓨터의 Runtime 폴더에 저장됩니다" : "브라우저 미리보기 · 기록은 이 탭에만 보관됩니다"}</span>
+        {keepDots(
+          `${s.mode === "live" ? "계획 생성과 실행이 각각 실제 AI를 호출합니다" : "Demo의 계획과 답변은 고정 예시이며 실제 AI 응답이 아닙니다"} · ${
+            isDesktop() ? "기록은 이 컴퓨터에 저장됩니다" : "브라우저 미리보기의 기록은 이 탭에만 보관됩니다"
+          }`,
+        )}
       </footer>
     </div>
   );

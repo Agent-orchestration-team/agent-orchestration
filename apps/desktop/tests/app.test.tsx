@@ -782,8 +782,7 @@ it("lists a record with an unreadable time instead of failing the whole list", a
 it("lists saved records, opens them, and restores deep links and history", async () => {
   history.replaceState(null, "", "/workflows");
   render(<App />);
-  expect(await screen.findByRole("heading", { name: graph.name, level: 2 })).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: /흐름 살펴보기/ }));
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(graph.name) }));
   expect(await screen.findByRole("heading", { name: graph.name, level: 1 })).toBeVisible();
   expect(screen.getByText("회의록을 정리해줘")).toBeVisible();
   fireEvent.click(within(screen.getByRole("navigation", { name: "주요 메뉴" })).getByRole("button", { name: "Runs" }));
@@ -972,7 +971,7 @@ it("clears request and attachments on a new task, but not while a job runs", asy
   expect(await screen.findByText(/계획을 만들고 있습니다/)).toBeVisible();
   act(() => useWorkspace.getState().navigate({ screen: "library" }));
   fireEvent.click(await screen.findByRole("button", { name: "요청 예시" }));
-  fireEvent.click(screen.getAllByRole("button", { name: /이 요청으로 시작/ })[0]);
+  fireEvent.click(screen.getByRole("button", { name: /개념 설명/ }));
   expect(location.pathname).toBe("/");
   expect(request().value).toBe("진행 중인 요청");
   newTask();

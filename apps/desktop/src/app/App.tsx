@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { CirclePlay, Search, Workflow, X } from "lucide-react";
 import { Sidebar } from "../components/Sidebar";
 import { Titlebar } from "../components/Titlebar";
-import { keepDots } from "../components/keepDots";
-import { Dialog } from "../components/ui";
-import { formatTime, useQuery } from "../domain/workspace";
+import { Dialog, statusLabel } from "../components/ui";
+import { dayTime } from "../domain/recordTime";
+import { runStatus } from "../domain/resumeDisplay";
+import { queryErrorMessage, useQuery } from "../domain/workspace";
 import { Home } from "../features/Home";
 import { initializeNavigation, syncNavigation } from "../platform/navigation";
 import { useWorkspace } from "./store";
@@ -17,42 +18,79 @@ const RunsPage = lazy(() => import("../features/Library").then(m => ({ default: 
 const ArtifactsPage = lazy(() => import("../features/Library").then(m => ({ default: m.ArtifactsPage })));
 const SettingsPage = lazy(() => import("../features/Settings").then(m => ({ default: m.SettingsPage })));
 
+const searchLimit = 5;
+
+/** One kind of record in the search: how many were found, how many are shown, and the newest of them. */
+function SearchGroup<T>({ title, list, items, none, row }: {
+  title: string; list: ReturnType<typeof useQuery>; items: T[]; none: string; row(item: T): ReactNode;
+}) {
+  const shown = items.slice(0, searchLimit);
+  const warnings = list.page?.warnings.length;
+  return (
+    <section aria-label={title}>
+      <div className="record-day">
+        <span aria-hidden="true">{title}</span>
+        {!!shown.length && <span>{`${items.length}개 가운데 ${shown.length}개`}</span>}
+      </div>
+      {shown.map(row)}
+      {list.error ? (
+        <p>{queryErrorMessage(list.error)}</p>
+      ) : !list.page ? (
+        <p>저장 기록을 불러오고 있습니다…</p>
+      ) : warnings ? (
+        <p>일부 저장 기록을 읽지 못했습니다 · {warnings}건</p>
+      ) : (
+        !shown.length && <p>{none}</p>
+      )}
+    </section>
+  );
+}
+
 function SearchDialog({ onClose }: { onClose(): void }) {
   const s = useWorkspace(useShallow(state => ({ navigate: state.navigate, revision: state.revision })));
   const [query, setQuery] = useState("");
   const workflows = useQuery({ action: "list_workflows" }, s.revision);
   const runs = useQuery({ action: "list_runs" }, s.revision);
   const term = query.trim().toLowerCase();
-  const match = (text: string) => !term || text.toLowerCase().includes(term);
+  const match = (text: string) => text.toLowerCase().includes(term);
   const go = (route: Parameters<typeof s.navigate>[0]) => {
     s.navigate(route);
     onClose();
   };
   return (
     <Dialog title="Workspace 검색" onClose={onClose}>
-      <label className="field-label">
-        계획 또는 실행
-        <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="검색어를 입력하세요" />
+      <label className="search-field">
+        <Search size={15} aria-hidden="true" />
+        <input autoFocus aria-label="계획 또는 실행" value={query} onChange={e => setQuery(e.target.value)} placeholder="검색어를 입력하세요" />
       </label>
-      {(workflows.page?.items ?? [])
-        .filter(item => item.kind === "workflow" && match(item.title))
-        .slice(0, 8)
-        .map(item => (
-          <button className="artifact-row" key={item.taskId} onClick={() => go({ screen: "workflow", taskId: item.taskId })}>
-            {keepDots(`Workflow · ${item.title}`)}
-          </button>
-        ))}
-      {(runs.page?.items ?? [])
-        .filter(item => item.kind === "run" && match(`${item.title} ${item.runId}`))
-        .slice(0, 8)
-        .map(item =>
-          item.kind === "run" ? (
-            <button className="artifact-row" key={item.runId} onClick={() => go({ screen: "run", taskId: item.taskId, runId: item.runId })}>
-              {keepDots(`Run · ${item.title} · ${formatTime(item.time)}`)}
+      <div className="search-results">
+        <SearchGroup
+          title="계획"
+          list={workflows}
+          items={(workflows.page?.items ?? []).filter(item => item.kind === "workflow").filter(item => match(item.title))}
+          none={term ? "검색 결과가 없습니다" : "저장된 계획이 없습니다"}
+          row={item => (
+            <button className="record-row search-row" key={item.taskId} title={item.title} onClick={() => go({ screen: "workflow", taskId: item.taskId })}>
+              <Workflow size={16} strokeWidth={1.6} aria-hidden="true" />
+              <strong>{item.title}</strong>
+              <small>{dayTime(item.time)}</small>
             </button>
-          ) : null,
-        )}
-      {(workflows.error || runs.error) && <p className="subtle">저장 기록을 조회하지 못했습니다.</p>}
+          )}
+        />
+        <SearchGroup
+          title="실행"
+          list={runs}
+          items={(runs.page?.items ?? []).filter(item => item.kind === "run").filter(item => match(`${item.title} ${item.runId}`))}
+          none={term ? "검색 결과가 없습니다" : "아직 실행 이력이 없습니다"}
+          row={item => (
+            <button className="record-row search-row" key={item.runId} title={item.title} onClick={() => go({ screen: "run", taskId: item.taskId, runId: item.runId })}>
+              <CirclePlay size={16} strokeWidth={1.6} aria-hidden="true" />
+              <strong>{item.title}</strong>
+              <small>{`${statusLabel(runStatus(item))} · ${dayTime(item.time)}`}</small>
+            </button>
+          )}
+        />
+      </div>
     </Dialog>
   );
 }
