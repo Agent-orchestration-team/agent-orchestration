@@ -6,6 +6,7 @@ export type RunResult = {
   /** waiting_approval (KAN-64): the run stopped before a step that waits for the person's approval. */
   kind: "completed" | "needs_review" | "failed" | "blocked" | "waiting_approval";
   message: string;
+  saveFailed?: true;
   runId?: string;
   markdown?: string;
   draft?: string;
@@ -67,6 +68,7 @@ export function validateRun(value: unknown, taskId: string, mode: PlanMode): Run
   // The CLI can fail before opening the stored session and allocating a run ID.
   if (value.status === "failed" && !("runId" in value) && !("taskId" in value) && !("mode" in value)
     && typeof value.error === "string" && ["RUNTIME_TIMEOUT", "SAVE_ERROR", "RUNTIME_ERROR"].includes(value.error)) {
+    if (value.error === "SAVE_ERROR") return { kind: "failed", message: runErrorMessage(value.error), saveFailed: true };
     return { kind: "failed", message: runErrorMessage(value.error) };
   }
   if (value.taskId !== taskId || value.mode !== mode || typeof value.runId !== "string"

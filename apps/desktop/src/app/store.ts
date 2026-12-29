@@ -4,12 +4,13 @@ import { validateRun, type RunResult } from "../domain/run";
 import { composeRequest, type Attachment } from "../domain/attachments";
 import { backend } from "../platform/backend";
 import { advanceProgress, startProgress, type StepProgress } from "../domain/stepProgress";
-import type { Graph } from "../domain/workspace";
+import type { Graph, Run } from "../domain/workspace";
+import { approvalPayload, type Choices } from "../domain/approval";
 import { pushLocation, replaceLocation } from "../platform/navigation";
 import { pathOf, routeOf, type Route } from "./routes";
 
 export const requestLimit = 20000;
-export type Job = { kind: "plan" | "run"; title: string; taskId?: string; startedAt: number };
+export type Job = { kind: "plan" | "run" | "approve"; title: string; taskId?: string; runId?: string; startedAt: number };
 export type HomeNotice =
   | { kind: "needs_clarification"; taskId: string; markdown: string }
   | { kind: "failed"; message: string };
@@ -44,6 +45,8 @@ type Workspace = {
   notify(message: string): void;
   refresh(): void;
   generatePlan(): Promise<void>;
+  submitApproval(run: Run, choices: Choices): Promise<void>;
+  approvalFailure?: { taskId: string; runId: string; message: string };
   runPlan(taskId: string, mode: PlanMode, title: string, graph: Graph): Promise<void>;
 };
 
@@ -130,6 +133,36 @@ export const useWorkspace = create<Workspace>((set, get) => ({
       set({ notice: { kind: "failed", message: reply.message } });
       if (get().route.screen !== "home") get().notify(reply.message);
     }
+  },
+  async submitApproval(run, choices) {
+    const { taskId, runId, mode, title } = run;
+    const payload = approvalPayload(run, choices);
+    if (!payload || get().job || mode === "unknown") return;
+    const job: Job = { kind: "approve", title, taskId, runId, startedAt: Date.now() };
+    set({ job, approvalFailure: undefined });
+    let result: RunResult | undefined;
+    try {
+      result = validateRun(await backend.approve(payload), taskId, mode);
+    } catch {
+      // The one-shot bridge does not reliably distinguish conflicting decisions from other failures.
+    }
+    if (get().job !== job) return;
+    const route = get().route;
+    const here = route.screen === "run" && route.taskId === taskId && route.runId === runId;
+    if (result?.runId && result.runId !== runId) {
+      const next = result.runId;
+      const saved = result;
+      set(state => ({ job: undefined, runResults: { ...state.runResults, [next]: saved } }));
+      if (here) get().navigate({ screen: "run", taskId, runId: next });
+      else get().notify(result.kind === "waiting_approval" ? result.message : `실행이 끝났습니다 · ${result.message}`);
+    } else {
+      const message = result?.saveFailed
+        ? `${result.message} 디스크 공간과 쓰기 권한을 확인한 뒤 실행 기록을 다시 조회하세요.`
+        : "결정 처리 결과를 확인하지 못했습니다. 이미 결정했거나 처리 중일 수 있습니다. 잠시 뒤 실행 기록을 다시 조회하세요.";
+      set({ job: undefined, approvalFailure: { taskId, runId, message } });
+      if (!here) get().notify(message);
+    }
+    get().refresh();
   },
   async runPlan(taskId, mode, title, graph) {
     if (get().job) return;
