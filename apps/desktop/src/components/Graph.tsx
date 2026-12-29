@@ -55,6 +55,9 @@ export function cardHeight(node: GraphNode) {
   return 121 + nameLines * 18 + (isApprovalPoint(node) ? 2 : 1) * 29;
 }
 
+/** The least room between two cards of a column. */
+export const cardGap = 12;
+
 /** Folded left-to-right layout in bands of three columns, as in the prototype canvas. */
 export function defaultPositions(graph: Plan): Positions {
   const levels = new Map<string, number>();
@@ -74,7 +77,7 @@ export function defaultPositions(graph: Plan): Positions {
     const level = levels.get(node.id) ?? 0;
     const band = Math.floor(level / 3);
     const offset = stacks.get(level) ?? 0;
-    const end = offset + cardHeight(node) + 12;
+    const end = offset + cardHeight(node) + cardGap;
     cards.push({ id: node.id, level, offset });
     stacks.set(level, end);
     if (linked(node)) bandHeights[band] = Math.max(bandHeights[band] ?? 345, end + 25);

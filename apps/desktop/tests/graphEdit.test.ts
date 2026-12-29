@@ -130,6 +130,35 @@ it("adds and resets steps clear of tall cards, leaving the connected cards in pl
   expect(overlaps(result.current.draft!.graph, result.current.draft!.positions)).toEqual([]);
 });
 
+it.each([1, 2, 5])("resets the demo plan with %i added steps without overlaps", count => {
+  const demo = fixture.graph as Graph;
+  const original = defaultPositions(demo);
+  const { result } = renderHook(() => useGraphEditor(taskId, { ...workflow, graph: demo }, original));
+  act(() => result.current.open());
+  for (let i = 0; i < count; i++) act(() => result.current.add("work_step"));
+  expect(overlaps(result.current.draft!.graph, result.current.draft!.positions)).toEqual([]);
+  act(() => result.current.reset());
+  expect(result.current.draft!.positions).toMatchObject(original);
+  expect(overlaps(result.current.draft!.graph, result.current.draft!.positions)).toEqual([]);
+  // The last added step is still selected; a long name makes its card taller.
+  act(() => result.current.updateStep("name", longName, Symbol()));
+  expect(result.current.draft!.graph.nodes.slice(-1)[0].name).toBe(longName);
+  act(() => result.current.add("work_step"));
+  act(() => result.current.reset());
+  expect(result.current.draft!.positions).toMatchObject(original);
+  expect(overlaps(result.current.draft!.graph, result.current.draft!.positions)).toEqual([]);
+});
+
+it("adds a step clear of a card that sits below the free place", () => {
+  const demo = fixture.graph as Graph;
+  const positions = { ...defaultPositions(demo), review: { x: 30, y: 355 } };
+  const { result } = renderHook(() => useGraphEditor(taskId, { ...workflow, graph: demo }, positions));
+  act(() => result.current.open());
+  act(() => result.current.add("work_step"));
+  expect(result.current.draft!.positions).toMatchObject(positions);
+  expect(overlaps(result.current.draft!.graph, result.current.draft!.positions)).toEqual([]);
+});
+
 it("rejects self, duplicate, indirect cycle and outgoing Output with a reason", () => {
   expect(connectionProblem(graph, edge("a", "a"))).toMatch(/자기 자신/);
   expect(connectionProblem(graph, edge("a", "b"))).toMatch(/같은 연결/);

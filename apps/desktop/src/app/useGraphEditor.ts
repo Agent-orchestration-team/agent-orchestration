@@ -1,18 +1,20 @@
 import { useCallback, useMemo, useState } from "react";
-import { cardHeight, defaultPositions } from "../components/Graph";
+import { cardGap, cardHeight, defaultPositions } from "../components/Graph";
 import { connectionProblem, edgeId, newStep, withoutStep } from "../domain/graphEdit";
 import type { Graph, GraphEdge, GraphNode, Workflow } from "../domain/workspace";
 import type { Positions } from "./store";
 import { useGraphHistory } from "./useGraphHistory";
 
-function freePosition(graph: Graph, positions: Positions, preferred?: Positions[string]) {
-  const cards = graph.nodes.flatMap(node => positions[node.id] ? [{ ...positions[node.id], height: Math.max(155, cardHeight(node)) }] : []);
+/** A place for `node` that keeps clear of the cards already placed, above and below it. */
+function freePosition(node: GraphNode, graph: Graph, positions: Positions, preferred?: Positions[string]) {
+  const room = cardHeight(node) + cardGap;
+  const cards = graph.nodes.flatMap(other => positions[other.id] ? [{ ...positions[other.id], room: cardHeight(other) + cardGap }] : []);
   const available = (x: number, y: number) =>
-    !cards.some(card => Math.abs(card.x - x) < 205 && card.y - y < 155 && y - card.y < card.height);
+    !cards.some(card => Math.abs(card.x - x) < 205 && card.y - y < room && y - card.y < card.room);
   if (preferred && available(preferred.x, preferred.y)) return preferred;
   for (let i = 0; ; i++) {
     const x = 30 + (i % 3) * 235;
-    const y = 25 + Math.floor(i / 3) * 172;
+    const y = 25 + Math.floor(i / 3) * 180;
     if (available(x, y)) return { x, y };
   }
 }
@@ -21,7 +23,8 @@ function freePosition(graph: Graph, positions: Positions, preferred?: Positions[
 function resetDraftPositions(graph: Graph) {
   const positions: Positions = {};
   // Connected cards come first, so an addition never takes their place.
-  for (const [id, preferred] of Object.entries(defaultPositions(graph))) positions[id] = freePosition(graph, positions, preferred);
+  for (const [id, preferred] of Object.entries(defaultPositions(graph)))
+    positions[id] = freePosition(graph.nodes.find(node => node.id === id)!, graph, positions, preferred);
   return positions;
 }
 
@@ -57,7 +60,7 @@ export function useGraphEditor(taskId: string, workflow: Workflow | undefined, p
     }
     commit({
       graph: { ...graph, nodes: [...graph.nodes, node], edges },
-      positions: { ...positions, [node.id]: freePosition(graph, positions) },
+      positions: { ...positions, [node.id]: freePosition(node, graph, positions) },
       selected: node.id,
     });
     setDialog(undefined);
