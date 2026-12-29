@@ -168,7 +168,7 @@ export function RunsPage() {
             </div>
             <div>
               <span>확인 필요</span>
-              <strong>{runs.filter(run => ["needs_review", "failed", "cancelled", "running", "waiting_approval"].includes(runStatus(run))).length}</strong>
+              <strong>{runs.filter(run => ["needs_review", "failed", "cancelled", "running", "waiting_approval", "paused"].includes(runStatus(run))).length}</strong>
             </div>
           </div>
           <div className="toolbar">

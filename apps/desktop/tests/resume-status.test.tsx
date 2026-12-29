@@ -199,6 +199,7 @@ it("opens the fixed interrupted preview without adding a task or artifact to bro
     const view = render(<RunsPage />);
     const open = await screen.findByRole("button", { name: "중단된 실행 예시 실행 열기" });
     expect(screen.getAllByText("중단됨")).toHaveLength(1);
+    expect(screen.getByText("확인 필요").nextElementSibling).toHaveTextContent(/^1$/);
     expect(screen.getByText("완료", { selector: ".status" })).toHaveClass("completed");
     fireEvent.click(open);
     const route = useWorkspace.getState().route;
