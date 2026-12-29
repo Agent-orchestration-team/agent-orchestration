@@ -775,6 +775,36 @@ it("lists saved records, opens them, and restores deep links and history", async
   expect(await within(await screen.findByRole("dialog")).findByText("최종 답변 본문")).toBeVisible();
 });
 
+it("shows the pressed menu's own panel while the sidebar stays expanded", async () => {
+  history.replaceState(null, "", `/runs/${taskId}/${runId}`);
+  render(<App />);
+  const rail = within(screen.getByRole("navigation", { name: "주요 메뉴" }));
+  const panel = () => document.querySelector<HTMLElement>("#sidebar-options")!;
+  const savedRun = /완료$/;
+  clickButton("사이드바 표시 또는 숨김");
+  // A run belongs to Runs, so expanding there starts with the recent runs.
+  expect(await within(panel()).findByRole("button", { name: savedRun })).toBeVisible();
+  for (const [menu, path, item] of [
+    ["Home", "/", "새 업무 시작"],
+    ["Workflows", "/workflows", graph.name],
+    ["Runs", "/runs", savedRun],
+    ["Artifacts", "/artifacts", `answer.md · ${graph.name}`],
+    ["Settings", "/settings", "설정 열기"],
+  ] as const) {
+    fireEvent.click(rail.getByRole("button", { name: menu }));
+    expect(location.pathname).toBe(path);
+    expect(rail.getByRole("button", { current: "page" })).toBe(rail.getByRole("button", { name: menu }));
+    expect(within(panel()).getByRole("heading", { level: 2 })).toHaveTextContent(menu);
+    expect(await within(panel()).findByRole("button", { name: item })).toBeVisible();
+  }
+  // Moving inside the panel follows too, and collapsing still works from any menu.
+  fireEvent.click(rail.getByRole("button", { name: "Home" }));
+  fireEvent.click(within(panel()).getByRole("button", { name: "최근 실행" }));
+  expect(within(panel()).getByRole("heading", { level: 2 })).toHaveTextContent("Runs");
+  clickButton("사이드 패널 접기");
+  expect(panel()).toBeNull();
+});
+
 it("shows a retryable error when the stored record cannot be read", async () => {
   let fail = true;
   routes = call => {
