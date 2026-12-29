@@ -18,7 +18,9 @@ import {
 import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import { useGraphLayout } from "../app/useGraphLayout";
+import { useInspectorPanel } from "../app/inspectorPanel";
 import { Graph } from "../components/Graph";
+import { InspectorSplit, PanelToggle } from "../components/InspectorSplit";
 import { Dialog, Empty, Status, StepBadge, statusLabel } from "../components/ui";
 import type { StepProgress } from "../domain/stepProgress";
 import { canRemoveStep, portNames } from "../domain/graphEdit";
@@ -105,7 +107,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
   });
   const moveNodes = useCallback((positions: Parameters<typeof layout.move>[0]) => latestMove.current(positions), []);
   const [list, setList] = useState(false);
-  const [inspector, setInspector] = useState(true);
+  const panel = useInspectorPanel();
   const [tab, setTab] = useState<"preview" | "plan">("preview");
   const [confirming, setConfirming] = useState(false);
   useLayoutEffect(() => {
@@ -192,7 +194,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
               editor.finish();
               s.select(undefined);
               setTab("preview");
-              setInspector(true);
+              panel.setOpen(true);
             } else editor.open(selectedNode?.id);
           }}>{draft ? "편집 마치기" : "편집"}</button>
           <button className="button primary" disabled={!runnable || running || busyElsewhere} onClick={() => setConfirming(true)}>
@@ -220,7 +222,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
       {save.status === "deleteFailed" && (
         <div className="notice error-notice" role="alert">편집본을 삭제하지 못했습니다. 편집본 버리기를 다시 시도하세요.</div>
       )}
-      <div className={`workspace-grid ${inspector ? "" : "inspector-hidden"}`}>
+      <InspectorSplit panel={panel}>
         <section className={`canvas-side ${draft ? "editing" : ""}`} onKeyDown={event => {
           if (!draft?.selected || protectedStep || event.nativeEvent.isComposing || event.repeat || event.defaultPrevented ||
               event.ctrlKey || event.metaKey || event.altKey || editor.dialog || confirming ||
@@ -262,9 +264,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                 </button>
               )}
               {draft && <button className="text-button danger" onClick={() => editor.setDialog("discard")}>편집본 버리기</button>}
-              <button className="text-button" onClick={() => setInspector(!inspector)}>
-                {inspector ? "패널 접기" : "패널 펼치기"}
-              </button>
+              {!panel.open && <PanelToggle panel={panel} />}
             </div>
           </div>
           <div className="graph-container" tabIndex={draft ? -1 : undefined} onClick={event => {
@@ -298,8 +298,8 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
               : "읽기 전용 기록"}
           </div>
         </section>
-        {inspector && (
-          <aside className="inspector">
+        {panel.open && (
+          <>
             <div className="inspector-tabs">
               <button
                 className={tab === "preview" && !selectedNode && !selectedEdge ? "active" : ""}
@@ -326,6 +326,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
               >
                 Plan
               </button>
+              <PanelToggle panel={panel} />
             </div>
             <div className="inspector-content" key={selected}>
               {selectedNode && graph ? (
@@ -427,9 +428,9 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                 {running ? "실행 중…" : "Workflow 실행"}
               </button>
             </div>
-          </aside>
+          </>
         )}
-      </div>
+      </InspectorSplit>
       {editor.dialog && editor.draft && <EditDialog editor={editor} graph={editor.draft.graph} />}
       {confirming && original && (mode === "demo" || mode === "live") && (
         <Dialog title="실행 전 확인" onClose={() => setConfirming(false)}>
