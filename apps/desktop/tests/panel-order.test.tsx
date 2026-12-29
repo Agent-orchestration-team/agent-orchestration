@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/app/App";
 import { useWorkspace } from "../src/app/store";
+import { keepDots } from "../src/components/keepDots";
 import type { Run } from "../src/domain/workspace";
 import waitingReplies from "./fixtures/approval-waiting-reply.json";
 import rejectedReplies from "./fixtures/approval-rejected-reply.json";
@@ -66,6 +67,14 @@ describe("Preview", () => {
     act(() => useWorkspace.setState({ job: { kind: "run", title: run.title, taskId: run.taskId, startedAt: 0 } }));
     expect(content().firstElementChild).toHaveTextContent("실행 중입니다.");
     expect(content().children[1]).toHaveTextContent("필요한 자료");
+  });
+  it("never starts a line of a connection with a middle dot", async () => {
+    const run = await open();
+    const { source_node, source_port, target_node, target_port } = run.graph!.edges[0];
+    const name = (id: string) => run.graph!.nodes.find(node => node.id === id)!.name;
+    act(() => useWorkspace.getState().select("edge:0"));
+    const line = screen.getByRole("heading", { name: "데이터와 의존성" }).nextElementSibling!;
+    expect(line.textContent).toBe(keepDots(`${name(source_node)} · ${source_port}`) + keepDots(`${name(target_node)} · ${target_port}`));
   });
   it("folds a request longer than four lines, and only that one", async () => {
     const height = vi.spyOn(Element.prototype, "scrollHeight", "get");

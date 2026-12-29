@@ -1670,7 +1670,7 @@ code {
   color: var(--on-tint);
 }
 .inspector-footer {
-  padding: 16px 18px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 9px;

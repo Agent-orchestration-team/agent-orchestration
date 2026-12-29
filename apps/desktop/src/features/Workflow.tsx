@@ -654,9 +654,9 @@ function EdgeDetail({ graph, id }: { graph: Plan; id: string }) {
       <div className="eyebrow">CONNECTION</div>
       <h2>데이터와 의존성</h2>
       <p>
-        {name(edge.source_node)} · {edge.source_port}
+        {keepDots(`${name(edge.source_node)} · ${edge.source_port}`)}
         <ChevronRight size={12} />
-        {name(edge.target_node)} · {edge.target_port}
+        {keepDots(`${name(edge.target_node)} · ${edge.target_port}`)}
       </p>
       <p className="subtle">앞 단계의 결과가 다음 단계의 입력으로 전달됩니다.</p>
     </>
