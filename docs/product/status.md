@@ -1,6 +1,6 @@
 # 개발 진행 상황
 
-최종 갱신 **2026-12-25 · Asia/Seoul**. 이 문서는 현재 구현 상태의 기준 문서다. 대화 기록이 없는 에이전트도 [제품 개요](overview.md), [README](../../README.md), [통합 아키텍처](../architecture/integrated-architecture.md)와 함께 읽고 이어서 작업한다.
+최종 갱신 **2026-12-29 · Asia/Seoul**. 이 문서는 현재 구현 상태의 기준 문서다. 대화 기록이 없는 에이전트도 [제품 개요](overview.md), [README](../../README.md), [통합 아키텍처](../architecture/integrated-architecture.md)와 함께 읽고 이어서 작업한다.
 
 ## 현재 위치
 
@@ -15,11 +15,13 @@
 | Settings 연결 확인 | 구현·검증 | `receive_user_input` ID·원문 대조 |
 | 브라우저 미리보기 | 고정 예시 | Runtime Demo 출력을 고정한 자료. 파일 저장·Live 없음 |
 | Demo 모드 | 고정 예시 | Runtime 고정 응답. 실제 AI 답변 아님 |
-| Live 모드 | 이전 UI에서만 검증 | 팀 Windows에서 FactChat 검증 기록. 새 화면에서는 미검증 |
-| macOS 창(신호등 버튼 재배치) | 일부 확인 | 빌드본과 `pnpm tauri dev` 창에서 Demo 계획→승인→실행 통과(KAN-7). 신호등 버튼 배치는 미확인 |
-| Windows 창(웹 창 제어) | 미검증 | 테두리 없는 창의 이동·최대화 확인 필요 |
-| 실시간 단계 진행·실행 중 취소 | 미구현 | 실행이 끝난 뒤 기록으로 표시 |
-| 그래프 편집과 단계 설정 | 편집본에서 지원 | 이름·목적·작업 지시와 입력 출처를 편집한다. 출력과 결과 보존은 읽기 전용이며 실행에는 저장된 원본을 쓴다. |
+| Live 모드 | 이전 UI에서만 검증 | 팀 Windows에서 FactChat 검증 기록. 새 화면에서는 미검증. Claude 직접 연결은 채팅과 단계 실행만 지원하고 모의 HTTP로만 확인했다(KAN-17) |
+| macOS 창(신호등 버튼 재배치) | 일부 확인 | 빌드본과 `pnpm tauri dev` 창에서 Demo 계획→승인→실행 통과(KAN-7). 승인 대기 표시, 그래프 편집·되돌리기, 재시작 뒤 편집본 복원도 확인(KAN-65, `780c487`). 신호등 버튼 배치와 그 뒤 들어온 화면(KAN-24·25·77·80·81)은 미확인 |
+| Windows 창(웹 창 제어) | 구현·검증 | 이동·최대화·최소화·닫기·크기 조절·Snap과 Demo 흐름을 실제 창에서 확인(KAN-26, `f3c94c1`). 글자 대비(KAN-80)와 사이드바(KAN-81) 변경은 미확인 |
+| 실시간 단계 진행 | 화면만 구현(고정 예시) | 단계 상태와 진행률은 브라우저 미리보기의 고정 예시 이벤트로만 움직인다(KAN-25). 실제 앱은 단계 이벤트를 아직 받지 않아 실행이 끝난 뒤 기록으로 표시한다 |
+| 실행 중 취소 | 미구현 | Runtime sidecar에는 있으나(KAN-28) 앱에서 부르는 길이 없다 |
+| 실행 중 승인 | 일부 구현 | 승인 지점 앞에서 멈춘 실행을 보이고, 단계별로 승인·거절해 새 실행으로 잇는다(KAN-65·77). 계획에 승인 지점을 붙이는 생성 규칙이 없어(KAN-75) 앱에서 만든 계획에는 승인 지점이 나오지 않는다 |
+| 그래프 편집과 단계 설정 | 편집본에서 지원 | 단계와 연결을 추가·삭제하고 최대 50건까지 되돌린다. 이름·목적·작업 지시와 입력 출처를 편집한다. 편집본은 이 컴퓨터에 자동 저장한다. 출력과 결과 보존은 읽기 전용이며 실행에는 저장된 원본을 쓴다. |
 | 독립 설치본(Runtime·Node 동봉) | 미구현 | 현재 빌드 시점 소스 경로와 시스템 Node 사용 |
 
 ## 개발 운영
@@ -37,8 +39,6 @@
 - 새 업무 시작은 요청과 첨부를 함께 비운다. AI 작업이 진행 중이면 Home으로 이동만 하고 입력과 첨부는 그대로 둔다(Workflows의 요청 예시 카드도 같다).
 
 ## 검증
-
-2026-12-25 Windows, [Node Inspector 검증](../validation/node-inspector.md) (KAN-24). Edge 고정 예시와 Tauri Demo에서 편집·저장·키보드 조작을 확인했다. 앱을 다시 열었을 때 세 필드가 복원됐고 원본 파일은 그대로였다.
 
 2026-12-15 Linux 검증 컨테이너(Node 22, Rust 1.97 대체): 프런트엔드 190개, Runtime 275개, Rust 단위 15개·Workspace IPC 2개 통과. 수신 IPC 1개는 변경 전부터 실패(ACL `Plugin not found`). 상세는 [디자인·기능 통합 검증](../validation/product-integration.md).
 
@@ -114,9 +114,56 @@
 
 2026-12-18, 실행 기록 조회가 이어하기 정보를 넘김(KAN-60, [PR #115](https://github.com/Agent-orchestration-team/agent-orchestration/pull/115)): `workspace_query`의 `get_run`이 `execution.json`의 `resumed_from`·`resume`·`partial`·`node_runs`를 기록의 이름 그대로 화면에 넘긴다. 목록 줄은 참일 때만 붙는 `resumed`·`hasPartial`만 받는다(실행이 많은 목록의 응답 크기 제한 때문). 형식이 어긋난 값은 그 값만 빼고 나머지 기록을 읽는다. 화면 표시는 바뀌지 않았고 KAN-53(#102)의 선행이다. UI 설계 명세 5.5 머리와 10장 C8을 이 기준으로 고쳤다(KAN-61). 프런트엔드 209개, Runtime 386개, Rust 단위 22개·수신 IPC 1개·Workspace IPC 4개 통과(병합 커밋 `f3c94c1` 검사). 고정 기록 테스트로 확인했고, 실제 Runtime이 만든 기록, 실제 앱 창, Windows에서는 확인하지 않았다. Live 미실행.
 
+2026-12-22, `develop`·`main` 검사가 뒤 병합에 취소되지 않음(KAN-66, [PR #125](https://github.com/Agent-orchestration-team/agent-orchestration/pull/125)): 병합 커밋마다 CI 결과가 남는다. 이 아래 문단의 테스트 개수는 따로 적지 않으면 그 작업의 `develop` 병합 커밋 검사 로그에서 읽은 값이다. `d18921c`(KAN-26)·`dde750f`(KAN-15)·`388a76c`(KAN-80)의 실행은 macOS 컴파일 작업이 러너를 배정받지 못해 전체가 `failure`로 끝났고, 나머지 작업은 모두 통과했다.
+
+2026-12-22, 실행 중 승인 설계 문서(KAN-62, [PR #119](https://github.com/Agent-orchestration-team/agent-orchestration/pull/119)): [실행 중 승인 설계](../architecture/approval-design.md)에 앱 계획 실행이 단계 앞에서 승인을 기다리고, 승인·거절한 뒤 새 실행으로 잇는 방법과 구현 순서를 적었다. 정할 것 10가지(Q1~Q10)는 총괄이 2026-12-18에 권장안대로 정했다. 코드는 바꾸지 않았고, 구현은 아래 KAN-65 묶음이다.
+
+2026-12-22, 보안·권한 설계 문서(KAN-67, [PR #127](https://github.com/Agent-orchestration-team/agent-orchestration/pull/127)): [보안·권한 설계](../architecture/security-design.md)에 Tool Gateway의 자리(Rust), 정책 판정(ALLOW·ASK·DENY)과 승인 범위, Secret, 작업 폴더 제한, 외부 전송 검사, 감사 기록과 구현 순서 S1~S11을 적었다. 문서만 바뀌었고 구현은 시작 전이라, 앱 실행 경로의 도구는 지금처럼 막혀 있다.
+
+2026-12-22, Windows의 Runtime 테스트 실패 수정(KAN-68, [PR #140](https://github.com/Agent-orchestration-team/agent-orchestration/pull/140)): Windows에서 동적 import 경로 때문에 실패하던 Runtime 테스트 9개를 고쳤다. 테스트 코드만 바꿨다. Windows 로컬에서 385개 통과·1개 건너뜀(작업자 기록), `develop` 검사(`105f6b5`, Ubuntu)에서 386개 통과. 상세는 [검증 기록](../validation/windows-runtime-import.md).
+
+2026-12-22, Windows 창 제어와 Demo 실기 확인(KAN-26, [PR #131](https://github.com/Agent-orchestration-team/agent-orchestration/pull/131)): 2026-12-20에 `f3c94c1` 디버그 빌드의 실제 Windows 창에서 이동·최대화·복원·최소화·닫기·크기 조절·Snap과 Demo 계획→승인→5/5 완료→`answer.md` 표시를 확인했다. 앱 요청의 CSP 차단과 IPC 폴백 경고는 0건이었다. 제품 코드는 바꾸지 않았다. Live 미실행. 상세는 [검증 기록](../validation/windows-window-controls.md).
+
+2026-12-22, Workflow 그래프 편집(KAN-22, [PR #132](https://github.com/Agent-orchestration-team/agent-orchestration/pull/132)): Workflow 미리보기에서 단계와 연결을 추가·삭제·변경할 수 있다. 자기 연결·중복·순환·Output에서 나가는 연결은 막고 이유를 보인다. Input·Output·최종 검토는 삭제할 수 없다. 편집본은 원본과 분리되고, 실행에는 저장된 원본 계획을 쓴다. 이때는 화면을 떠나면 편집본이 사라졌고, 자동 저장은 KAN-23에서 더했다. 프런트엔드 218개 통과(`75da8b8`). Windows Tauri Demo에서 편집 전환·단계 조작·중복 연결 안내·배치 초기화와 원본 파일 불변을 확인했다. Windows 창의 포트 드래그와 마우스 재연결은 확인하지 않았다. 상세는 [검증 기록](../validation/workflow-graph-editor.md).
+
+2026-12-23, Windows CI의 Runtime 검사(KAN-78, [PR #159](https://github.com/Agent-orchestration-team/agent-orchestration/pull/159)): CI가 Windows 러너에서도 Runtime 타입 검사와 테스트를 돌린다. 386개 중 385개 통과·1개 건너뜀(`54670c1`). 필수 검사로는 지정하지 않았다.
+
+2026-12-23, Windows Rust 테스트 시작 오류 수정(KAN-69, [PR #145](https://github.com/Agent-orchestration-team/agent-orchestration/pull/145)): Windows에서 Rust 라이브러리 테스트가 시작하자마자 `0xc0000139`로 끝나던 문제를 링커 설정(Common Controls v6 매니페스트)으로 고쳤다. Windows 로컬에서 단위 22개·수신 IPC 1개·Workspace IPC 4개 통과(작업자 기록). 상세는 [검증 기록](../validation/windows-rust-test.md).
+
+2026-12-23, 공통 Provider 계약과 Claude 직접 연결(KAN-17, [PR #144](https://github.com/Agent-orchestration-team/agent-orchestration/pull/144)): 모델 연결의 요청·응답·오류 형식을 하나로 맞추고, 오류를 문구가 아니라 코드로 분류한다. `AI_BACKEND=direct`로 두고 `CLAUDE_API_KEY`와 `CLAUDE_MODEL`을 넣으면 채팅과 단계 실행을 Anthropic에 직접 연결할 수 있다. 계획 생성과 도구 호출은 Claude 직접 연결로 할 수 없고 호출 전에 막으므로, 이 연결만으로는 앱에서 새 계획을 만들 수 없다. Runtime 400개 통과(`cf50294`). 모의 HTTP 검증이며 Live 미실행.
+
+2026-12-23, 실행 단계 Context Builder(KAN-15, [PR #147](https://github.com/Agent-orchestration-team/agent-orchestration/pull/147)): 단계 문맥 조립을 `src/execution/context.ts`로 분리했다. 문맥 한도(40,000자)를 넘으면 `CONTEXT_LIMIT` 진단에 입력별 길이와 출처가 남는다. 포트별 출력 목표 글자 수가 포트 상한 20,000자를 넘지 않게 고쳤다. Runtime 414개 통과(`dde750f`). Live 미실행. 상세는 [실행 단계 Context Builder](../../packages/agent-runtime/docs/step-context.md).
+
+2026-12-23, Workflow 편집 되돌리기와 자동 저장(KAN-23, [PR #148](https://github.com/Agent-orchestration-team/agent-orchestration/pull/148)): 단계·연결·배치 변경을 한 세션에서 최대 50건까지 실행 취소·다시 실행할 수 있다. 마지막 변경 500ms 뒤 편집본과 배치를 이 컴퓨터의 localStorage에 저장하고, 앱을 다시 열면 복원한다(되돌리기 이력은 비움). 저장에 실패하면 편집 내용을 화면에 두고 다시 시도할 수 있다. 프런트엔드 227개 통과(`3b8029d`). Windows Tauri Demo에서 되돌리기와 재시작 뒤 복원을 확인했다. 로컬에서 Runtime 테스트와 동시에 돌린 프런트엔드 테스트가 두 번 일부 실패했고(226/227, 225/227) 원인은 확인하지 못했다. 상세는 [검증 기록](../validation/workflow-undo-autosave.md).
+
+2026-12-23, 실행 중 승인 묶음(KAN-65, [PR #157](https://github.com/Agent-orchestration-team/agent-orchestration/pull/157)): 실행 전 확인이 붙은 단계 앞에서 실행이 승인을 기다리며 끝나고, 승인하거나 거절하면 새 실행으로 이어진다. 화면은 기다리는 단계, 요청 내용, 거절의 영향, 결정한 뒤의 실행을 보인다. 이 묶음에는 승인·거절 버튼이 없었고 KAN-77에서 더했다. 계획에 승인 지점을 붙이는 생성 규칙(KAN-75)은 아직 없어, 앱에서 만든 계획에는 승인 지점이 나오지 않는다. 프런트엔드 271개, Runtime 470개(Windows는 468개 통과·2개 건너뜀), Rust 단위 28개·수신 IPC 1개·Workspace IPC 8개 통과(`bee34b0`). macOS 실제 앱 창(`780c487` 디버그 빌드, 시험용 승인 기록과 Demo)에서 표시와 편집을 확인했다. 연결을 끄는 도중의 카드 강조와 되돌리기 버튼의 마우스오버 안내는 앱 창에서 보지 못했다. 이 묶음의 Windows 실제 앱 창 확인과 Live는 미실행. 묶음에 든 작업은 다음과 같다.
+
+- KAN-63([PR #122](https://github.com/Agent-orchestration-team/agent-orchestration/pull/122)): 계획의 작업 단계에 실행 전 확인 표시(`task.hitl_policy`, `task.hitl_reason`)를 둘 수 있다. 한 계획에 3개까지다. 생성 응답 스키마에는 넣지 않아 모델이 이 표시를 붙이면 거부한다.
+- KAN-64([PR #128](https://github.com/Agent-orchestration-team/agent-orchestration/pull/128)): 승인 지점 앞에서 실행이 `waiting_approval`로 기록되고 끝난다. 승인과 관계없는 갈래는 끝까지 돈다. `task.approve`(sidecar)와 `agent_task`의 `approve`가 새 실행을 만들고, 끝난 단계는 다시 부르지 않는다. 같은 대기 기록은 한 번만 결정할 수 있다(결정 표식 `desktop-tasks/<taskId>/approvals/`).
+- KAN-70([PR #141](https://github.com/Agent-orchestration-team/agent-orchestration/pull/141)): [UI 설계 명세](../design/ui-spec.md) 5.6에 승인 대기, 승인 요청, 결정 기록, 거절한 뒤의 실행 표시를 적었다. UI 결정 D12~D21은 총괄이 2026-12-22에 확정했다.
+- KAN-72([PR #142](https://github.com/Agent-orchestration-team/agent-orchestration/pull/142)): 거절한 단계를 빼고 확보된 결과로 새 실행을 잇는다. 최종 검토까지 막히면 모델을 부르지 않고 `cancelled`와 `APPROVAL_REJECTED`로 끝낸다. 조회 응답은 이미 결정한 기록인지(`approvalDecided`)와 거절의 영향(`reject_impact`)을 알려 준다.
+- KAN-74([PR #151](https://github.com/Agent-orchestration-team/agent-orchestration/pull/151)): 승인 대기 때문에 큐에서 빠진 뒤 단계가 대기 기록에 `queued`가 아니라 `pending`으로 남는다. 화면 표시와 실행 결과는 같다.
+- KAN-76([PR #156](https://github.com/Agent-orchestration-team/agent-orchestration/pull/156)): 목록·계획·결과·실행 흐름에 「승인 대기」, 확인 이유, 받을 자료, 거절의 영향과 결정한 뒤의 실행을 보인다. 끝난 실행의 단계 상태는 `node_runs[]`에서 읽는다. 상세는 [검증 기록](../validation/approval-display.md).
+- KAN-73([PR #149](https://github.com/Agent-orchestration-team/agent-orchestration/pull/149)): 명세의 승인 화면을 거절 구현에 맞추고 D22~D24(결정한 대기 기록, 일부만 거절한 실행, 건너뛴 카드의 원인 문구)를 확정했다.
+
+2026-12-23, Windows CI의 Rust 검사(KAN-79, [PR #161](https://github.com/Agent-orchestration-team/agent-orchestration/pull/161)): CI가 Windows 러너에서도 Rust 단위·IPC 테스트를 돌린다. 단위 28개·수신 IPC 1개·Workspace IPC 8개 통과(`6540ae5`). 필수 검사로는 지정하지 않았다.
+
+2026-12-28, Workflow 실행 중 단계 상태와 진행률(KAN-25, [PR #133](https://github.com/Agent-orchestration-team/agent-orchestration/pull/133)): 실행 중 화면의 그래프 카드와 Steps 목록에 단계 상태를 배지와 아이콘으로 보이고, 진행률과 현재 위치, 수정 횟수, 재검토, 건너뛴 이유를 함께 보인다. 지금은 브라우저 미리보기의 고정 예시 이벤트로만 움직인다. 실제 앱의 단계 이벤트 연결은 KAN-20 이후 범위다. 프런트엔드 292개 통과(`7ad32b1`). Windows Tauri Demo에서는 단계 이벤트 없이 실행해 결과까지 확인했다. 실행 중 화면의 승인 대기 표시와 188px 카드의 배지 줄바꿈은 단계 이벤트를 연결한 뒤 확인한다. Live 미실행. 상세는 [검증 기록](../validation/workflow-step-status.md).
+
+2026-12-25 Windows, [Node Inspector 검증](../validation/node-inspector.md) (KAN-24). Edge 고정 예시와 Tauri Demo에서 편집·저장·키보드 조작을 확인했다. 앱을 다시 열었을 때 세 필드가 복원됐고 원본 파일은 그대로였다.
+
+2026-12-29, 글자와 포커스 표시의 대비(KAN-80, 명세 [PR #169](https://github.com/Agent-orchestration-team/agent-orchestration/pull/169)·화면 [PR #170](https://github.com/Agent-orchestration-team/agent-orchestration/pull/170)): 배지·보조 글자·오류 문구와 포커스 색을 [UI 설계 명세](../design/ui-spec.md) 7.1에 맞췄다. 계산값과 브라우저 미리보기(고정 예시)에서 글자 4.5:1, 포커스 3:1을 넘는다. 남은 미달은 명세가 예외로 둔 건너뛴 카드의 머리와 이름, 명세에 색이 없는 빈 화면의 장식 기호 `◇`다. 실행 단위와 계획의 「실패」 아이콘은 ×다. 명세에 함께 정한 「확인 필요」로 끝난 최종 검토의 「일부 입력」 표시(D29)는 화면에 아직 없다. 프런트엔드 306개 통과(`388a76c`). 실제 앱 창(macOS·Windows)은 확인하지 않았다. 상세는 [대비 검증](../validation/ui-contrast.md).
+
+2026-12-29, 실행 중 승인·거절 제출(KAN-77, [PR #166](https://github.com/Agent-orchestration-team/agent-orchestration/pull/166)): 승인을 기다리는 단계마다 승인이나 거절을 고르고, 고른 단계만 한 번에 제출한다. 거절이 있으면 영향을 다시 보여 주고 확인받는다. 처리되면 새 실행으로 이동하고 원래 기록은 그대로 남는다. 결과가 불명확하거나 저장에 실패하면 기록을 다시 조회할 때까지 다시 제출할 수 없다. 브라우저 미리보기에서는 제출할 수 없다. 프런트엔드 317개 통과(`7fffeb1`). Windows Tauri 창에서 승인 지점을 직접 넣은 Demo 계획으로 승인과 거절을 확인했다(최초 구현 때, 리뷰 반영 뒤에는 다시 하지 않음). macOS 앱 창, 화면 낭독기 음성, Live는 미실행. 상세는 [검증 기록](../validation/approval-actions.md).
+
+2026-12-29, Structured Output 틀(KAN-16, [PR #146](https://github.com/Agent-orchestration-team/agent-orchestration/pull/146)): 모델에게 정해진 형식의 답을 요청하고 검사하는 코드를 `src/providers/structured.ts`로 모았다. 연결마다 요청 방식(strict·relaxed·prompt)을 표로 정하고, 받은 답은 어느 연결이든 로컬에서 검증한다. 형식을 요청할 수 없는 연결은 호출 전에 막는다. 학교 Gateway의 Claude로 계획을 만들 때만 예외로 형식을 지시문에 적어 보낸다(총괄 승인 2026-12-23). Gemini 직접 연결의 구조화 출력은 아직 지원하지 않는다(KAN-18). Runtime 492개 통과(`bcd88b4`, Windows는 490개 통과·2개 건너뜀). 모의 HTTP 검증이며 Live 미실행. 상세는 [Structured Output 틀](../../packages/agent-runtime/docs/structured-output.md).
+
+2026-12-29, 펼친 사이드바의 내용(KAN-81, [PR #173](https://github.com/Agent-orchestration-team/agent-orchestration/pull/173)): 사이드바를 펼친 상태에서도 안의 내용이 누른 메뉴를 따른다. 전에는 어느 메뉴를 눌러도 Workflows 목록이 그대로였다. Workflow 목록과 아래쪽 「새 업무 시작」 버튼은 이제 Workflows 메뉴에서만 보인다. 프런트엔드 318개, Runtime 492개, Rust 단위 28개·수신 IPC 1개·Workspace IPC 8개 통과(`1722840`). 브라우저 미리보기(Chromium·WebKit)로 확인했고, 실제 앱 창(macOS·Windows)은 확인하지 않았다.
+
 ## 다음 순서
 
-1. macOS에서 창 버튼 배치 확인(Demo 계획→승인→실행 흐름은 KAN-7에서 확인). 이어서 Windows 확인.
+1. macOS에서 창 버튼 배치 확인(Demo 계획→승인→실행 흐름은 KAN-7에서 확인). Windows 창 제어와 Demo 흐름은 KAN-26에서 확인했다. 그 뒤 들어온 화면은 실제 앱 창에서 본다: macOS는 실행 중 화면(KAN-25)과 승인·거절 제출(KAN-77), macOS와 Windows 모두 글자 대비와 포커스(KAN-80), 사이드바(KAN-81).
 2. 새 화면에서 Live 계획 생성·실행·검토 필요 결과 확인.
 3. Node 24·Rust 1.99.1 환경에서 전체 검증 재실행. 단계 설정은 macOS에서도 키보드 조작과 편집본 복원을 확인한다.
-4. 제출처 확정 후 표시명·식별자 결정, Runtime 동봉 독립 설치본 구성과 깨끗한 환경 검증.
+4. 화면과 Runtime 사이에 남은 연결: 실제 앱의 단계 이벤트와 실행 중 취소(KAN-19·20), 계획에 승인 지점을 붙이는 생성 규칙(KAN-75), 화면에서 이어하기 부르기와 결과 표시(KAN-50·53).
+5. 제출처 확정 후 표시명·식별자 결정, Runtime 동봉 독립 설치본 구성과 깨끗한 환경 검증.
