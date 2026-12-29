@@ -68,19 +68,20 @@ it("keeps the folded review card clear of two disconnected additions after draft
   expect(points).toHaveLength(9);
   for (const [i, point] of points.entries()) {
     for (const other of points.slice(i + 1)) {
-      expect(Math.abs(point.x - other.x) >= 188 || Math.abs(point.y - other.y) >= 155).toBe(true);
+      expect(Math.abs(point.x - other.x) >= 216 || Math.abs(point.y - other.y) >= 146).toBe(true);
     }
   }
 });
 
-// Card sizes measured in the browser (docs/validation/graph-overlap.md): 188 wide, 168 tall with three
-// lines of purpose and a badge, 187 with a two-line name and an approval pill as well.
+// Card sizes measured in the browser (docs/validation/workflow-bar.md): 216 wide, 146 tall with a one-line
+// name, two lines of purpose and a row of badges, 212 with a three-line name and two rows of badges.
 const longName = "세 가지 평가 기준별 점수와 근거를 한 표로 합친 비교 결과 작성";
-const tall = (node: Graph["nodes"][number]) => (node.name === longName ? 187 : 168);
+const tall = (node: Graph["nodes"][number]) =>
+  (node.name === longName ? 186 : 146) + (node.task?.hitl_policy === "before_run" ? 26 : 0);
 function overlaps({ nodes }: Graph, positions: ReturnType<typeof defaultPositions>) {
   return nodes.flatMap((a, i) => nodes.slice(i + 1).filter(b => {
     const [p, q] = [positions[a.id], positions[b.id]];
-    return Math.abs(p.x - q.x) < 188 && p.y < q.y + tall(b) && q.y < p.y + tall(a);
+    return Math.abs(p.x - q.x) < 216 && p.y < q.y + tall(b) && q.y < p.y + tall(a);
   }).map(b => `${a.id}-${b.id}`));
 }
 /** A plan of stages: every step of a stage takes the results of the whole stage before it. */
@@ -104,6 +105,23 @@ it.each([
   ["a long plan in several bands", [1, 4, 1, 2, 1, 3, 1, 5, 1, 1, 1, 1]],
 ])("keeps the cards of %s apart", (_, sizes) => {
   for (const plan of [staged(sizes), staged(sizes, longName)]) expect(overlaps(plan, defaultPositions(plan))).toEqual([]);
+});
+
+it("spaces cards by the tallest each can get, and bands by their tallest column", () => {
+  const plan = staged([1, 1, 3, 1]);
+  const step = (id: string, change: Partial<Graph["nodes"][number]>) =>
+    ({ ...plan, nodes: plan.nodes.map(node => (node.id === id ? { ...node, ...change } : node)) });
+  const at = (graph: Graph) => {
+    const positions = defaultPositions(graph);
+    return ["s1_0", "s2_0", "s2_1", "s2_2", "s3_0"].map(id => [positions[id].x, positions[id].y]);
+  };
+  // Columns are 254 apart. A 146 tall card and 20 make a row of 166, and the next band is 22 further down.
+  expect(at(plan)).toEqual([[284, 25], [538, 25], [538, 191], [538, 357], [538, 545]]);
+  // A second row of badges: next to an approval pill, or to the pill for partial input without an approval point.
+  for (const task of [{ hitl_policy: "before_run" }, { partial_input: true }])
+    expect(at(step("s2_0", { task }))).toEqual([[284, 25], [538, 25], [538, 217], [538, 383], [538, 571]]);
+  // Names wrap between words: three words take three lines although their letters would fill only two.
+  expect(at(step("s2_0", { name: "가나다라마바사아 자차카타파하가나 다라마바사아자차" }))[2]).toEqual([538, 231]);
 });
 
 it("keeps a saved arrangement until it is reset", () => {
@@ -151,7 +169,7 @@ it.each([1, 2, 5])("resets the demo plan with %i added steps without overlaps", 
 
 it("adds a step clear of a card that sits below the free place", () => {
   const demo = fixture.graph as Graph;
-  const positions = { ...defaultPositions(demo), review: { x: 30, y: 355 } };
+  const positions = { ...defaultPositions(demo), review: { x: 30, y: 250 } };
   const { result } = renderHook(() => useGraphEditor(taskId, { ...workflow, graph: demo }, positions));
   act(() => result.current.open());
   act(() => result.current.add("work_step"));
