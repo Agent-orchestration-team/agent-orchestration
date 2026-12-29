@@ -46,8 +46,8 @@
 
 | 항목 | 지금 코드 | 근거 |
 | --- | --- | --- |
-| 등록된 도구 | `text_stats` 하나. 문자열의 글자·단어·줄 수를 Runtime 안에서 계산하며 파일·네트워크에 닿지 않습니다 | `src/tools/registry.ts:1-5,10-24` |
-| 도구 실행 | `executeTool`이 이름을 비교해 바로 계산합니다. 다른 이름은 `TOOL_NOT_ALLOWED`, 잘못된 인수는 `INVALID_TOOL_INPUT`입니다. 정책 판정과 승인은 없습니다 | `src/tools/registry.ts:10-17` |
+| 등록된 도구 | 등록 항목은 `file`(4동작)과 `text_stats`입니다(KAN-83). 모델에 보여 주고 실행하는 것은 `text_stats` 하나이고, 문자열의 글자·단어·줄 수를 Runtime 안에서 계산하며 파일·네트워크에 닿지 않습니다. `file`은 정책이 읽을 값만 있고 실행하는 코드가 없습니다 | `registry/tools.json`, `src/tools/registry.ts`, `src/tools/calculators/` |
+| 도구 실행 | `effect: "none"`으로 등록된 동작만 Runtime이 계산합니다. 그 밖의 호출은 Gateway 자리(`ToolGateway`)로 넘기는데, 구현체가 없어 실행하지 않고 `TOOL_NOT_ALLOWED`로 막습니다. 잘못된 인수는 `INVALID_TOOL_INPUT`입니다. 정책 판정과 승인은 없습니다(KAN-83) | `src/tools/registry.ts`, `src/tools/contract.ts` |
 | 도구 루프 | 모델 호출(기본 4, 최대 10)과 도구 호출(기본 8, 최대 20)을 돕니다. 마지막 모델 호출의 도구 호출은 실행하지 않습니다 | `src/tool-loop.ts:8-36` |
 | 공급자별 대화 | `ToolSession`은 `next(results)` 하나만 밖에 보입니다. 대화 이력은 함수 안 변수에만 있습니다. 한 차례에 받은 호출마다 같은 ID의 결과를 순서대로 돌려줘야 합니다 | `src/providers/tool-session.ts:19-27,59-68`, `src/providers/factchat.ts:29-45` |
 | 결과 모양 | OpenAI는 `{ok, data}`·`{ok:false, code}`, Gemini는 `{result}`·`{error}`로 돌려줍니다 | `src/providers/tool-session.ts:23-27` |
@@ -862,7 +862,7 @@ SecurityEvent
 
 | # | 작업 | 영역 | 앞 작업 | 분량 [추정] | 검증 (실제 모델 호출 없음) |
 | --- | --- | --- | --- | --- | --- |
-| S1 | Tool 계약과 등록 항목(3.2·3.3). 도구 ID·동작 ID 대응, `text_stats`를 계약으로 옮김, 미등록 이름을 Gateway로 보내는 자리 | AI + 코어(공동 설계) | 없음 | 1~2일 | 형식 테스트, 도구·동작 짝 검사, `effect: "none"` import 검사, 기존 도구 루프 테스트 |
+| S1 | Tool 계약과 등록 항목(3.2·3.3). 도구 ID·동작 ID 대응, `text_stats`를 계약으로 옮김, 미등록 이름을 Gateway로 보내는 자리. **구현됨(KAN-83):** 등록 항목 `registry/tools.json`, 계약 `src/tools/contract.ts` | AI + 코어(공동 설계) | 없음 | 1~2일 | 형식 테스트, 도구·동작 짝 검사, `effect: "none"` import 검사, 기존 도구 루프 테스트 |
 | S2 | 정책 엔진(4장). Rust 순수 함수, 이유 코드, 계층, 단계 정책, 문맥 보정 두 개 | 코어 | S1 | 2~3일 | 전체 조합 테스트(Rust). 실험 2에 없던 단계 정책·문맥 보정·허가 소모를 포함하고, 합성 입력과 재현 방법을 `docs/validation/`에 남김 |
 | S3 | 기능 협상과 Runtime → 호스트 요청(3.4). `session.configure`, `host_request`·`host_response`, 시도 이벤트 `step.attempt`(5.3) | 총괄 쪽 + 코어 | KAN-19 | 1~2일 | 구·신 다섯 조합, 모르는 메시지 종류, 기다리지 않는 `hostRequestId`, 실행 뒤 `session.configure`. API 재시도·검토 수정·이어하기마다 `step.attempt`가 오고 옛 시도의 묶음이 `cancelled`, 끝난 단계의 묶음 거부 |
 | S4 | Gateway와 파일 도구(8장). 소유 확인(5.3), 작업 폴더, 실행 직전 다시 확인, 기존 항목을 덮지 않는 새로 만들기, 덮어쓰기·삭제, 크기 한도 | 코어 | S1, S2, S3 | 3~5일 | 8.3의 S4 테스트 기준(macOS, Windows CI). 덮어쓰기·삭제의 격리 이동·확인·커밋 각 사이에 대상이 바뀌는 경우, 지원하지 않는 파일 시스템 거부. 소유 불일치·미등록 실행 거부, 다른 단계·끝난 시도의 `batch_id` 거부 |
