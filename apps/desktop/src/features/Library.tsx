@@ -1,9 +1,10 @@
+import { runStatus } from "../domain/resumeDisplay";
 import { useState } from "react";
 import { ArrowLeft, Plus, Search, ArrowUpRight, Workflow as WorkflowIcon } from "lucide-react";
 import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import { Empty, PageHead, Status, statusLabel } from "../components/ui";
-import { runStatus } from "../domain/approval";
+
 import { formatTime, queryErrorMessage, useQuery, type Query, type Warning } from "../domain/workspace";
 import { ArtifactContent, ArtifactDownload, fileLabels, useArtifact } from "./Run";
 import { samples } from "./Home";
@@ -168,7 +169,7 @@ export function RunsPage() {
             </div>
             <div>
               <span>확인 필요</span>
-              <strong>{runs.filter(run => ["needs_review", "failed", "cancelled", "running", "waiting_approval"].includes(runStatus(run))).length}</strong>
+              <strong>{runs.filter(run => ["needs_review", "failed", "cancelled", "running", "waiting_approval", "paused"].includes(runStatus(run))).length}</strong>
             </div>
           </div>
           <div className="toolbar">
@@ -180,7 +181,7 @@ export function RunsPage() {
           </div>
           {visible.length ? (
             <div className="table-scroll">
-              <table>
+              <table className="runs-table">
                 <thead>
                   <tr>
                     <th>Workflow</th>

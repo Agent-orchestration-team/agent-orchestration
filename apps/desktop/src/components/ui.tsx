@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { X, Check, Circle, LoaderCircle, AlertTriangle, Ban, Minus, RotateCw, UserCheck, type LucideIcon } from 'lucide-react';
+import { X, Check, Circle, CirclePause, LoaderCircle, AlertTriangle, Ban, Minus, RotateCw, UserCheck, type LucideIcon } from 'lucide-react';
 import type { ActiveStep } from '../domain/stepProgress';
 
 const stepBadges = {
+  Paused: ['중단됨', 'paused', CirclePause],
   Pending: ['대기', 'pending', Circle],
   Running: ['실행 중', 'running', LoaderCircle],
   Completed: ['완료', 'completed', Check],
@@ -18,8 +19,9 @@ export function StepBadge({ step }: { step: ActiveStep }) {
     <span className="step-badges">
       <span className={`status ${kind}`}>
         <Icon aria-hidden="true" size={12} className={kind === 'running' ? 'spin' : ''} />
-        {step.requested ? '검토 완료 · 수정 요청' : step.review && step.revision ? '실행 중 · 재검토' : label}
+        {step.requested ? '검토 완료 · 수정 요청' : step.review && step.revision ? '실행 중 · 재검토' : step.reused ? '완료 · 재사용됨' : label}
       </span>
+      {!!step.missing?.length && <span className="pill">일부 입력</span>}
       {!step.review && step.revision && (
         <span className="status running"><RotateCw aria-hidden="true" size={12} />수정 {step.revision}</span>
       )}
@@ -29,6 +31,7 @@ export function StepBadge({ step }: { step: ActiveStep }) {
 
 // Saved record states from agent-runtime, plus step states derived for the graph.
 export const statusLabels: Record<string, string> = {
+  paused: '중단됨',
   draft: '계획 준비',
   needs_clarification: '추가 설명 필요',
   failed: '실패',
@@ -53,6 +56,7 @@ export const statusLabels: Record<string, string> = {
 };
 export const statusLabel = (value: string) => statusLabels[value] ?? value;
 const tone: Record<string, string> = {
+  paused: 'paused',
   completed: 'completed',
   pass: 'completed',
   draft: 'ready',
@@ -76,6 +80,7 @@ const tone: Record<string, string> = {
 };
 // Values whose icon is not the one of their tone.
 const icons: Record<string, LucideIcon> = {
+  paused: CirclePause,
   waiting_approval: UserCheck,
   waiting_approval_decided: UserCheck,
   skipped: Minus,
@@ -97,7 +102,7 @@ export function Status({ value }: { value: string }) {
               : Circle);
   return (
     <span className={`status ${kind}`}>
-      <Icon size={12} className={kind === 'running' ? 'spin' : ''} />
+      <Icon aria-hidden="true" size={12} className={kind === 'running' ? 'spin' : ''} />
       {statusLabel(value)}
     </span>
   );
