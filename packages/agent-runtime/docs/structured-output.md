@@ -16,12 +16,12 @@ defineStructuredOutput(이름, 검증 스키마(zod), 요청 스키마(JSON Sche
 
 | 정의 | 이름 | 요청 스키마 | 검증 스키마 |
 | --- | --- | --- | --- |
-| 계획 생성 `workflowDraftOutput()` | `workflow_draft` | `responseJsonSchema()` | `DraftResponseSchema` |
+| 계획 생성 `workflowDraftOutput()` | `workflow_draft` | `responseJsonSchema()` | `GeneratedDraftSchema` |
 | 실행 단계 `stepOutput(ports, review)` | `workflow_step` | `stepResponseSchema()` | `stepContract()` |
 
 실행 단계의 정의는 `stepOutput`(`src/execution/schema.ts`)이 출력 포트와 검토 여부로 만든다. 단계 하나를 실행하는 `runStep`(`src/execution/step.ts`)은 그 정의로 요청하고 같은 정의로 응답을 검증한다.
 
-요청 스키마는 검증 스키마보다 느슨할 수 있다. 실행 단계는 선택 포트도 키를 요구하되 빈 문자열을 허용하고, 일반 작업의 verdict는 로컬에서 null로 바꾼다. relaxed 방식은 글자 수·범위·개수 제한을 요청에서만 설명으로 옮긴다. 판단은 항상 로컬 검증 스키마가 하므로 옮긴 제약도 그대로 검사한다.
+요청 스키마는 검증 스키마보다 느슨할 수 있다. 실행 단계는 선택 포트도 키를 요구하되 빈 문자열을 허용하고, 일반 작업의 verdict는 로컬에서 null로 바꾼다. 계획 생성은 승인 표시 두 필드(`hitl_policy`·`hitl_reason`)를 모두 요구하고, 로컬은 `hitl_reason`의 `null`을 받아 필드를 뺀 계획으로 읽는다(KAN-75). `hitl_policy`가 빠진 응답은 로컬에서도 거부한다. 저장한 계획은 `DraftResponseSchema`로 읽고, 이 스키마는 표시가 없는 옛 계획도 받는다. relaxed 방식은 글자 수·범위·개수 제한을 요청에서만 설명으로 옮긴다. 판단은 항상 로컬 검증 스키마가 하므로 옮긴 제약도 그대로 검사한다.
 
 ## 요청 방식
 
@@ -53,12 +53,12 @@ defineStructuredOutput(이름, 검증 스키마(zod), 요청 스키마(JSON Sche
 근거:
 
 1. Anthropic 문서(Structured outputs, "JSON Schema limitations")는 숫자 범위(`minimum`·`maximum`·`multipleOf`), 문자열 길이(`minLength`·`maxLength`), `minItems` 0·1 밖의 배열 제약을 지원하지 않으며 쓰면 400 오류라고 적는다. `pattern`은 단순한 정규식만 지원한다.
-2. 우리 스키마에는 이 키워드가 있다. 실행 단계: `minLength`·`maxLength`·`maxItems`. 계획 생성: `minLength` 16개, `maxLength` 18개, `pattern` 11개, `maxItems` 14개, `minItems: 4`.
+2. 우리 스키마에는 이 키워드가 있다. 실행 단계: `minLength`·`maxLength`·`maxItems`. 계획 생성: `minLength` 17개, `maxLength` 19개, `pattern` 11개, `maxItems` 14개, `minItems: 4`.
 3. 닫힌 KAN-14 브랜치(v0.58)의 CHANGELOG에 같은 관찰이 있다. v0.46.1은 "생성기가 Claude에서 HTTP 400으로 실패하던 문제"를 고치려고 학교 Gateway·direct 모두 Claude에 보내는 스키마에서 이 키워드를 뺐다. 이어 v0.46.2는 키워드를 뺀 뒤에도 학교 Gateway의 Claude가 생성기 스키마를 "compiled grammar is too large"(HTTP 400)로 거절해, Claude 계획 생성을 프롬프트 지정 + 로컬 검증·보정으로 바꿨다. v0.58의 생성기 스키마는 지금 스키마와 port 종류 하나(`url`)만 다르고, v0.58도 Claude 생성 기본값을 prompt로 두었다.
-4. relaxed로 보내는 계획 스키마는 Anthropic의 명시 한도 안이다(선택 항목 0개/24, 유니온 항목 5개/16). 그래도 거절된 원인은 문서에 수치가 없는 내부 문법 크기 한도라 로컬에서 판단할 수 없다. 그래서 계획 생성은 prompt로 둔다. 실행 단계 스키마는 작아서(선택 0, 유니온 0, 수백 자) relaxed로 공급자 강제를 유지한다.
+4. relaxed로 보내는 계획 스키마는 Anthropic의 명시 한도 안이다(선택 항목 0개/24, 유니온 항목 6개/16). 그래도 거절된 원인은 문서에 수치가 없는 내부 문법 크기 한도라 로컬에서 판단할 수 없다. 그래서 계획 생성은 prompt로 둔다. 실행 단계 스키마는 작아서(선택 0, 유니온 0, 수백 자) relaxed로 공급자 강제를 유지한다.
 5. 앱 설정 화면이 "FactChat Gateway(OpenAI·Gemini·Claude)" 지원을 안내하므로, 이 연결이 기존 동작대로 400으로 실패하면 안내한 설정이 동작하지 않는다.
 
-prompt 방식의 응답 처리: 계획 생성은 원래 응답을 실패로 끝내지 않고 보정 루프로 넘긴다. `parseLooseModelJson`은 그대로 JSON이면 그대로, 코드 블록이나 설명 문장이 붙으면 첫 완결 객체를 꺼내고, 끝내 객체가 없으면 원문을 넘겨 `validate.ts`가 `SCHEMA_INVALID`로 보정을 요청하게 한다. 출력 형식 안내 문장은 v0.58의 것을 그대로 썼다. 해석은 v0.58과 한 가지가 다르다: 작업 지시 문자열 안의 코드 예시(```)가 코드 블록을 일찍 닫으면 v0.58은 원문을 넘겨 보정을 한 번 더 요청하지만, 여기서는 응답 전체에서 객체를 다시 찾는다.
+prompt 방식의 응답 처리: 계획 생성은 원래 응답을 실패로 끝내지 않고 보정 루프로 넘긴다. `parseLooseModelJson`은 그대로 JSON이면 그대로, 코드 블록이나 설명 문장이 붙으면 첫 완결 객체를 꺼내고, 끝내 객체가 없으면 원문을 넘겨 `validate.ts`가 `SCHEMA_INVALID`로 보정을 요청하게 한다. 공급자가 필수 필드를 강제하지 않으므로 `hitl_policy`가 빠질 수 있는데, 조용히 `none`으로 읽으면 사용자가 요청한 확인이 사라진다. 그래서 이것도 `SCHEMA_INVALID`로 보정한다(KAN-75). 출력 형식 안내 문장은 v0.58의 것을 그대로 썼다. 해석은 v0.58과 한 가지가 다르다: 작업 지시 문자열 안의 코드 예시(```)가 코드 블록을 일찍 닫으면 v0.58은 원문을 넘겨 보정을 한 번 더 요청하지만, 여기서는 응답 전체에서 객체를 다시 찾는다.
 
 ### 본사 Gemini: 실행 단계 relaxed, 계획 생성 미지원(D5)
 
@@ -105,7 +105,7 @@ prompt 방식의 응답 처리: 계획 생성은 원래 응답을 실패로 끝�
 
 ## 검증
 
-`tests/structured-output.test.ts`(22개): 방식별 요청 형식(strict·relaxed·prompt), 연결별 지원 표, `relaxedSchema`(제한을 설명으로 옮김, 포트 이름 유지, 원본 불변), relaxed 실행·계획 스키마의 제한 키워드 부재와 명시 한도, 이름 검사, JSON 구문 오류·형식 위반 구분과 원문 미노출, prompt 응답 해석(코드 블록·설명 문장·닫힌 뒤 반복 키·문자열 안 코드 예시·실패 시 원문), 실행 단계 정의(선택 포트·verdict·뺀 제약의 로컬 검사), 계획 생성 정의, 모의 HTTP 요청 본문(Gateway OpenAI·Gemini strict, Gateway Claude 실행 relaxed·계획 prompt, OpenAI 본사 strict, Claude 본사 실행 relaxed), 본사 Gemini 실행 relaxed와 일반 요청 유지, 옮길 수 없는 스키마의 호출 전 차단, 실행 기록의 오류 코드와 phase, `runStep`이 `stepOutput` 정의로 요청, 공통 계약으로 옮긴 계획 생성의 오류 코드·재시도·사용량·취소. 기존 `tests/execution-schema.test.ts`와 `tests/factchat.test.ts`의 Claude 기대값은 relaxed·prompt로 고쳤다.
+`tests/structured-output.test.ts`(23개): 방식별 요청 형식(strict·relaxed·prompt), 연결별 지원 표, `relaxedSchema`(제한을 설명으로 옮김, 포트 이름 유지, 원본 불변), relaxed 실행·계획 스키마의 제한 키워드 부재와 명시 한도, 이름 검사, JSON 구문 오류·형식 위반 구분과 원문 미노출, prompt 응답 해석(코드 블록·설명 문장·닫힌 뒤 반복 키·문자열 안 코드 예시·실패 시 원문), 실행 단계 정의(선택 포트·verdict·뺀 제약의 로컬 검사), 계획 생성 정의(승인 표시의 `null` 이유와 빠진 `hitl_policy` 포함), 모의 HTTP 요청 본문(Gateway OpenAI·Gemini strict, Gateway Claude 실행 relaxed·계획 prompt, OpenAI 본사 strict, Claude 본사 실행 relaxed), 본사 Gemini 실행 relaxed와 일반 요청 유지, 옮길 수 없는 스키마의 호출 전 차단, 실행 기록의 오류 코드와 phase, `runStep`이 `stepOutput` 정의로 요청, 공통 계약으로 옮긴 계획 생성의 오류 코드·재시도·사용량·취소. 기존 `tests/execution-schema.test.ts`와 `tests/factchat.test.ts`의 Claude 기대값은 relaxed·prompt로 고쳤다.
 
 아래 비교는 KAN-15·KAN-17을 병합하기 전 코드(207b672)로 한 기록이고, 병합 뒤에는 다시 돌리지 않았다. 병합 뒤 Gateway Claude의 실행 단계 요청은 제한을 빼는 대신 설명으로 옮긴다.
 

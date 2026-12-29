@@ -1,14 +1,15 @@
 import { useState } from "react";
-import { Plus, Search, ArrowUpRight, FileText, Workflow as WorkflowIcon } from "lucide-react";
+import { ArrowLeft, Plus, Search, ArrowUpRight, Workflow as WorkflowIcon } from "lucide-react";
 import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import { Empty, PageHead, Status, statusLabel } from "../components/ui";
 import { runStatus } from "../domain/approval";
 import { formatTime, queryErrorMessage, useQuery, type Query, type Warning } from "../domain/workspace";
-import { ArtifactPreview } from "./Run";
+import { ArtifactContent, ArtifactDownload, fileLabels, useArtifact } from "./Run";
 import { samples } from "./Home";
 import { isDesktop } from "../platform/desktop";
-import type { FileName } from "../domain/workspace";
+import type { Artifact } from "../domain/workspace";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 
 export function QueryWarnings({ warnings }: { warnings: Warning[] }) {
   if (!warnings.length) return null;
@@ -232,55 +233,182 @@ export function RunsPage() {
   );
 }
 
+const artifactKey = (artifact: Artifact) => `${artifact.taskId}/${artifact.runId}/${artifact.name}`;
+
+// The year is written only when it is not this year.
+const monthDay = (date: Date): Intl.DateTimeFormatOptions => ({
+  year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric", month: "long", day: "numeric",
+});
+/** Splits saved records into days, newest first as the query returns them. The day is read in the computer's time zone. */
+function groupByDay<T extends { time: string }>(items: T[]) {
+  const now = new Date();
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toDateString();
+  const days = new Map<string, { label: string; items: T[] }>();
+  for (const item of items) {
+    const date = new Date(item.time);
+    // Every unreadable time has the same key, so those records share one group.
+    const key = date.toDateString();
+    if (!days.has(key))
+      days.set(key, {
+        label: Number.isNaN(date.getTime()) ? "시각 미확인"
+          : key === now.toDateString() ? "오늘"
+          : key === yesterday ? "어제"
+          : date.toLocaleDateString("ko-KR", monthDay(date)),
+        items: [],
+      });
+    days.get(key)!.items.push(item);
+  }
+  return [...days.values()];
+}
+/** The time without seconds. A row leaves the day to its group title; elsewhere withDay adds it. */
+const shortTime = (time: string, withDay = false) => {
+  const date = new Date(time);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString("ko-KR", { ...(withDay && monthDay(date)), hour: "numeric", minute: "2-digit" });
+};
+
+function ArtifactReader({ artifact, onBack }: { artifact: Artifact; onBack(): void }) {
+  const navigate = useWorkspace(state => state.navigate);
+  const [retry, setRetry] = useState(0);
+  const { error, markdown } = useArtifact(artifact.taskId, artifact.runId, artifact.name, retry);
+  const time = shortTime(artifact.time, true) || "시각 미확인";
+  return (
+    <section className="artifact-reader" aria-label="결과물 미리보기">
+      <header>
+        <button className="icon-button artifact-back" aria-label="목록으로" title="목록으로" onClick={onBack}>
+          <ArrowLeft size={16} />
+        </button>
+        <div>
+          <h2 title={artifact.title}>{artifact.title}</h2>
+          <p title={artifact.name}>
+            {fileLabels[artifact.name]} · {time} · {modeLabel(artifact.mode)}
+          </p>
+        </div>
+        <button className="button secondary" onClick={() => navigate({ screen: "run", taskId: artifact.taskId, runId: artifact.runId })}>
+          실행 보기
+        </button>
+        <ArtifactDownload name={artifact.name} markdown={markdown}>
+          저장
+        </ArtifactDownload>
+      </header>
+      {/* A new document starts at its top. The area takes focus so the keyboard can scroll it. */}
+      <div className="artifact-scroll" key={artifactKey(artifact)} role="group" aria-label="문서 내용" tabIndex={0}>
+        <ArtifactContent error={error} markdown={markdown} className="artifact-document" />
+        {error && (
+          <button className="button secondary" onClick={() => setRetry(n => n + 1)}>
+            다시 조회
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function ArtifactsPage() {
-  const s = useWorkspace(useShallow(state => ({ navigate: state.navigate })));
-  const [selected, setSelected] = useState<{ taskId: string; runId: string; name: FileName }>();
+  const navigate = useWorkspace(state => state.navigate);
+  const root = useRef<HTMLDivElement>(null);
+  const [search, setSearch] = useState("");
+  const [picked, setPicked] = useState<string>();
+  // Only a narrow page uses this: it shows the list and the document in turn.
+  const [reading, setReading] = useState(false);
   const { page, fallback } = useList({ action: "list_artifacts" });
   const artifacts = (page?.items ?? []).filter(item => item.kind === "artifact");
+  const selected = artifacts.find(artifact => artifactKey(artifact) === picked) ?? artifacts[0];
+  // Hold on to the first document, so a result saved meanwhile does not replace what is being read.
+  if (selected && artifactKey(selected) !== picked) setPicked(artifactKey(selected));
+  const word = search.trim().toLowerCase();
+  const days = groupByDay(artifacts.filter(artifact => `${artifact.title}\n${artifact.name}\n${fileLabels[artifact.name]}`.toLowerCase().includes(word)));
+  const visible = days.flatMap(day => day.items);
+  // One row is in the tab order: the selected one, or the first when the search hides it.
+  const tabStop = visible.includes(selected) ? selected : visible[0];
+  const row = (artifact: Artifact) => root.current?.querySelectorAll<HTMLElement>("[role=option]")[visible.indexOf(artifact)];
+
+  const move = (event: KeyboardEvent, from: Artifact) => {
+    const at = visible.indexOf(from);
+    const targets: Record<string, number | undefined> = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: visible.length - 1 };
+    const to = targets[event.key];
+    if (to === undefined || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    const next = visible[to];
+    if (!next) return;
+    setPicked(artifactKey(next));
+    row(next)?.focus();
+  };
+  // Where the list and the document take turns, the pressed control disappears; keep the focus on the page.
+  useEffect(() => {
+    if (reading) root.current?.querySelector<HTMLElement>(".artifact-back")?.focus();
+  }, [reading]);
+
   return (
-    <div className="page">
-      <PageHead kicker="YOUR OUTPUTS" title="Artifacts" description="완료·검토 필요 실행에서 저장한 Markdown 결과물을 모아 봅니다." />
-      {fallback || (
-        <>
-          <QueryWarnings warnings={page!.warnings} />
-          <div className="toolbar">
-            <span className="subtle">총 {artifacts.length}개 결과물</span>
-            <span className="pill">{storage()}</span>
-          </div>
-          {artifacts.length ? (
-            <div className="artifact-grid">
-              {artifacts.map(artifact => (
-                <article className="card" key={artifact.taskId + artifact.runId + artifact.name}>
-                  <div className="artifact-icon">
-                    <FileText size={23} />
-                  </div>
-                  <h2>{artifact.name}</h2>
-                  <p>{artifact.title}</p>
-                  <span className="subtle">
-                    Markdown · {modeLabel(artifact.mode)} · {when(artifact.time)}
-                  </span>
-                  <div className="card-actions">
-                    <button className="text-button" onClick={() => setSelected(artifact)}>
-                      미리보기 <ArrowUpRight size={13} />
-                    </button>
-                    <button
-                      className="text-button"
-                      onClick={() => s.navigate({ screen: "run", taskId: artifact.taskId, runId: artifact.runId })}
-                    >
-                      실행 보기
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <Empty title="생성된 결과물이 없습니다">
-              <p>실행이 끝나면 답변·초안·검토 의견이 여기에 보존됩니다.</p>
-            </Empty>
+    <div className={`artifacts-page${reading ? " reading" : ""}`} ref={root}>
+      <section className="artifact-list">
+        <header>
+          <h1>
+            Artifacts {page && <span>{artifacts.length}</span>}
+          </h1>
+          {!!artifacts.length && (
+            <label className="search-field">
+              <Search size={15} />
+              <input aria-label="결과물 검색" placeholder="결과물 검색" value={search} onChange={e => setSearch(e.target.value)} />
+            </label>
           )}
-        </>
+        </header>
+        {fallback || (
+          <>
+            <QueryWarnings warnings={page!.warnings} />
+            {visible.length ? (
+              <div className="record-list" role="listbox" aria-label="결과물">
+                {days.map(day => (
+                  <div role="group" aria-label={day.label} key={day.label}>
+                    <div className="record-day" aria-hidden="true">{day.label}</div>
+                    {day.items.map(artifact => (
+                      <button
+                        className="record-row"
+                        role="option"
+                        aria-selected={artifact === selected}
+                        tabIndex={artifact === tabStop ? 0 : -1}
+                        key={artifactKey(artifact)}
+                        onClick={() => {
+                          setPicked(artifactKey(artifact));
+                          setReading(true);
+                        }}
+                        onKeyDown={event => move(event, artifact)}
+                      >
+                        <strong>{artifact.title}</strong>
+                        <small>{[fileLabels[artifact.name], shortTime(artifact.time)].filter(Boolean).join(" · ")}</small>
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            ) : artifacts.length ? (
+              <div className="empty">
+                <h2>검색 결과가 없습니다</h2>
+                <p>업무 제목이나 파일 이름으로 찾습니다.</p>
+                <button className="button secondary" onClick={() => setSearch("")}>
+                  검색 지우기
+                </button>
+              </div>
+            ) : (
+              <div className="empty">
+                <h2>아직 결과물이 없습니다</h2>
+                <p>실행이 끝나면 최종 답변과 초안, 검토 의견이 여기에 모입니다.</p>
+                <button className="button secondary" onClick={() => navigate({ screen: "library" })}>
+                  계획 고르러 가기
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+      {selected && (
+        <ArtifactReader
+          artifact={selected}
+          onBack={() => {
+            setReading(false);
+            requestAnimationFrame(() => row(tabStop)?.focus());
+          }}
+        />
       )}
-      {selected && <ArtifactPreview {...selected} onClose={() => setSelected(undefined)} />}
     </div>
   );
 }

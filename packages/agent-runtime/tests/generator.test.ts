@@ -30,7 +30,10 @@ function apiPayload(value: unknown = draft()) { return { id: 'resp_test', status
 const callInput = () => ({ system: SYSTEM_PROMPT, context: buildContext(input()), maxOutputTokens: 8192, signal: new AbortController().signal });
 
 async function missingOutputFixture(): Promise<DraftResponse> {
-  return JSON.parse(await readFile('tests/fixtures/missing-output-input.json', 'utf8'));
+  const reply = JSON.parse(await readFile('tests/fixtures/missing-output-input.json', 'utf8')) as DraftResponse;
+  // The recorded response predates task.hitl_policy, which a reply must now carry (KAN-75): without it the schema error hides the errors under test.
+  for (const n of reply.workflow!.nodes) if (n.task) n.task.hitl_policy = 'none';
+  return reply;
 }
 const fixtureRequest = GeneratorRequestSchema.parse({request:'검토한 문서를 작성해줘.', execution_input_mode:'request'});
 

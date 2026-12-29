@@ -6,7 +6,7 @@ import {
   structuredRequestFields, structuredSupport, wireOf, type StructuredMode,
 } from '../src/providers/structured.js';
 import { stepOutput, stepResponseSchema } from '../src/execution/schema.js';
-import { responseJsonSchema, workflowDraftOutput } from '../src/generator/schema.js';
+import { DraftResponseSchema, responseJsonSchema, workflowDraftOutput } from '../src/generator/schema.js';
 import { createGenerationProvider, createOpenAIProvider, GenerationError } from '../src/generator/provider.js';
 import { generateWorkflow } from '../src/generator/generate.js';
 import { ProviderError } from '../src/types.js';
@@ -109,7 +109,7 @@ test('relaxed로 바꾼 실행·계획 스키마는 Anthropic 문서의 거절 �
     assert.ok(sent.minItems <= 1);
     assert.ok(sent.optional <= 24 && sent.unions <= 16, JSON.stringify(sent)); // explicit limits: 24 optional, 16 unions
   }
-  assert.deepEqual(audit(relaxedSchema(responseJsonSchema())), { rejected: [], optional: 0, unions: 5, minItems: 1 });
+  assert.deepEqual(audit(relaxedSchema(responseJsonSchema())), { rejected: [], optional: 0, unions: 6, minItems: 1 });
 });
 
 test('공급자가 받지 않는 이름은 정의할 때 거부한다', () => {
@@ -167,6 +167,20 @@ test('계획 생성 정의는 기존 응답 스키마와 같은 검증 스키마
   assert.ok(decodeStructured(JSON.stringify(sampleDraft()), draft).ok);
   const broken = decodeStructured(JSON.stringify({ ...sampleDraft(), schema_version: '9' }), draft);
   assert.ok(!broken.ok && broken.code === 'MODEL_OUTPUT_SCHEMA_INVALID' && broken.fields[0] === 'schema_version: invalid_value');
+});
+
+test('계획 생성 정의: 이유 없음(null)인 정상 응답을 받아 저장 형식으로 읽고, hitl_policy가 빠진 응답은 거부한다', () => {
+  // KAN-75: the sent schema requires both approval fields and "no reason" is null there; the plan has no null reason.
+  const reply = sampleDraft() as any;
+  for (const n of reply.workflow.nodes) if (n.task) Object.assign(n.task, { hitl_policy: 'none', hitl_reason: null });
+  const read = decodeStructured(JSON.stringify(reply), workflowDraftOutput());
+  assert.ok(read.ok, JSON.stringify(read));
+  assert.ok(!JSON.stringify(read.value).includes('hitl_reason'));
+  assert.deepEqual(DraftResponseSchema.parse(read.value), read.value);
+  delete reply.workflow.nodes[4].task.hitl_policy;
+  const missing = decodeStructured(JSON.stringify(reply), workflowDraftOutput());
+  assert.ok(!missing.ok && missing.code === 'MODEL_OUTPUT_SCHEMA_INVALID');
+  assert.deepEqual(missing.fields, ['workflow.nodes.4.task.hitl_policy: invalid_value']);
 });
 
 /** Sends one plan generation and one structured step call, and returns both request bodies. */

@@ -1,19 +1,21 @@
 import { AgentError } from './types.js';
-import { executeTool, type ToolCall, type ToolResult } from './tools/registry.js';
+import type { GatewayLink } from './tools/contract.js';
+import { executeTools, type ToolCall, type ToolReply } from './tools/registry.js';
 export interface ToolTurn { text: string; calls: ToolCall[] }
-export interface ToolSession { next(results: ToolResult[]): Promise<ToolTurn> }
+export interface ToolSession { next(results: ToolReply[]): Promise<ToolTurn> }
 export interface LoopEvent { kind: 'ModelTurn' | 'ToolCompleted'; step: number; ok?: boolean }
-export type LoopResult = { modelTurns: number; tools: ToolResult[]; events: LoopEvent[] } & (
+export type LoopResult = { modelTurns: number; tools: ToolReply[]; events: LoopEvent[] } & (
   { status: 'Completed'; text: string } | { status: 'Failed'; error: string });
-export async function runToolLoop(session: ToolSession, limits = { maxModelCalls: 4, maxToolCalls: 8 }, signal?: AbortSignal): Promise<LoopResult> {
+/** `link`가 없으면 Runtime이 직접 계산하는 도구만 실행하고 나머지는 `TOOL_NOT_ALLOWED`로 막습니다. 지금은 넘기는 곳이 없습니다. */
+export async function runToolLoop(session: ToolSession, limits = { maxModelCalls: 4, maxToolCalls: 8 }, signal?: AbortSignal, link?: GatewayLink): Promise<LoopResult> {
   let modelTurns = 0;
-  const tools: ToolResult[] = [], events: LoopEvent[] = [];
+  const tools: ToolReply[] = [], events: LoopEvent[] = [];
   const base = () => ({ modelTurns, tools, events });
   try {
     if (!Number.isInteger(limits.maxModelCalls) || limits.maxModelCalls < 1 || limits.maxModelCalls > 10 ||
         !Number.isInteger(limits.maxToolCalls) || limits.maxToolCalls < 0 || limits.maxToolCalls > 20)
       throw new AgentError('실행 한도 설정이 잘못되었습니다.');
-    let results: ToolResult[] = [];
+    let results: ToolReply[] = [];
     while (modelTurns < limits.maxModelCalls) {
       if (signal?.aborted) throw new AgentError("사용자가 실행을 취소했습니다.");
       modelTurns++;
@@ -29,7 +31,7 @@ export async function runToolLoop(session: ToolSession, limits = { maxModelCalls
       if (tools.length + turn.calls.length > limits.maxToolCalls) throw new AgentError('도구 호출 한도에 도달했습니다.');
       if (turn.calls.some(c => !c.id || !c.name) || new Set(turn.calls.map(c => c.id)).size !== turn.calls.length)
         throw new AgentError('도구 호출 식별자가 잘못되었습니다.');
-      results = turn.calls.map(call => executeTool(call));
+      results = await executeTools(turn.calls, link, signal);
       tools.push(...results);
       for (const r of results) events.push({ kind: 'ToolCompleted', step: modelTurns, ok: r.ok });
     }

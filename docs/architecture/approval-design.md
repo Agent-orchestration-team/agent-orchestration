@@ -247,7 +247,7 @@ develop f3c94c1의 코드를 그대로 불러, 고정 응답으로만 돌렸습�
 
 | 필드 | 뜻 |
 | --- | --- |
-| `task.hitl_policy` | `"none"` \| `"before_run"`. 선택 필드이고 스키마 기본값은 두지 않습니다. 읽을 때는 `hitlPolicy()`로 읽고, 필드가 없으면 `"none"`입니다(옛 기록 포함). 생성 응답 스키마(`responseJsonSchema()`)와 생성 경로의 검사에는 A2 전까지 넣지 않습니다(4.6). A2에서 넣으면 KAN-48의 `partial_input`처럼 생성 응답에 반드시 들어가게 합니다(`schema.ts:68-74`). 이름은 기획의 `hitl_policy`를 따랐고, 나중에 `"risk_based"` 등을 더할 수 있게 문자열로 둡니다 |
+| `task.hitl_policy` | `"none"` \| `"before_run"`. 선택 필드이고 스키마 기본값은 두지 않습니다. 읽을 때는 `hitlPolicy()`로 읽고, 필드가 없으면 `"none"`입니다(옛 기록 포함). 생성 응답 스키마(`responseJsonSchema()`)와 생성 경로의 검사는 A2(KAN-75)에서 이 필드를 받습니다(4.6). KAN-48의 `partial_input`처럼 보내는 응답 스키마의 필수 필드입니다. `hitl_reason`도 보내는 스키마에서는 필수이고, 엄격 모드는 모든 필드를 요구하므로 이유가 없으면 `null`입니다. 저장하는 계획에는 `null`을 두지 않고 필드를 뺍니다. 이름은 기획의 `hitl_policy`를 따랐고, 나중에 `"risk_based"` 등을 더할 수 있게 문자열로 둡니다 |
 | `task.hitl_reason` | 선택, 문자열 1~400자(앞뒤 공백은 잘라 냄). 왜 확인하는지 적는 한 줄이고, 안에 줄바꿈이 있으면 스키마 오류입니다. `hitl_policy: "before_run"`인 단계에만 둡니다. 화면이 승인 대기를 보일 때 씁니다 |
 
 - 계획 검사 규칙은 세 가지입니다(KAN-63 PR #122의 구현과 같음).
@@ -328,7 +328,7 @@ develop f3c94c1의 코드를 그대로 불러, 고정 응답으로만 돌렸습�
 
 ### 4.6 승인 지점이 실제로 켜지는 조건
 
-- **정한 방식: A1은 계획 스키마(`DraftResponseSchema`)와 계획 검사만 `hitl_policy`를 받게 합니다. 생성 경로는 표시를 뺀 스키마(`GeneratedDraftSchema`)를 쓰며, 이 스키마를 응답 스키마로 보내고 모델 응답도 이 스키마로 검사합니다. 생성 경로에 표시를 여는 것은 A2 하나입니다.**
+- **정한 방식: A1은 계획 스키마(`DraftResponseSchema`)와 계획 검사만 `hitl_policy`를 받게 합니다. 생성 경로는 표시를 뺀 스키마(`GeneratedDraftSchema`)를 쓰며, 이 스키마를 응답 스키마로 보내고 모델 응답도 이 스키마로 검사합니다. 생성 경로에 표시를 여는 것은 A2 하나입니다.** → A2(KAN-75)에서 열었습니다. 이제 `GeneratedDraftSchema`는 두 필드를 받고 `hitl_policy`가 빠진 응답은 거부해 보정하며, 아래의 생성 경로 거부는 A2 전까지의 동작입니다.
   - 생성 경로: 모델 응답에 `hitl_policy`·`hitl_reason`이 있으면 다른 모르는 필드처럼 `SCHEMA_INVALID`로 거부하고 보정(repair)으로 보냅니다. 그래서 실행 가능한 계획으로 저장되지 않습니다.
   - 계획 스키마로 읽는 것: 저장된 계획, 옛 기록, 테스트용 계획입니다.
   - KAN-63 PR #122가 이렇게 구현했습니다(`generator/schema.ts`의 `GeneratedDraftSchema`, `generator/normalize.ts`의 `validateDraft(…, GeneratedDraftSchema)`). 이 문서를 쓴 시점에 #122는 `develop`에 합쳐지지 않았습니다.
@@ -346,7 +346,7 @@ develop f3c94c1의 코드를 그대로 불러, 고정 응답으로만 돌렸습�
 
 | 순서 | 작업 | 담당 역할 | 내용 | 앞 작업 | 분량 [추정] |
 | --- | --- | --- | --- | --- | --- |
-| 1 | A1 계획 형식 표시(KAN-63, PR #122) | dev-ai | `task.hitl_policy`·`hitl_reason`을 계획 스키마(`DraftResponseSchema`)와 계획 검사(4.1의 세 규칙)에 더하고 `hitlPolicy()`로 읽습니다. **생성 경로는 표시를 뺀 `GeneratedDraftSchema`를 응답 스키마로 보내고, 모델 응답도 이 스키마로 검사해 필드가 있으면 `SCHEMA_INVALID`로 거부합니다**(4.6). 생성 프롬프트와 단계 모델 프롬프트에는 싣지 않습니다. 실행은 아직 이 필드를 쓰지 않습니다 | 없음 | 0.5일(KAN-48과 같은 크기) |
+| 1 | A1 계획 형식 표시(KAN-63, PR #122) | dev-ai | `task.hitl_policy`·`hitl_reason`을 계획 스키마(`DraftResponseSchema`)와 계획 검사(4.1의 세 규칙)에 더하고 `hitlPolicy()`로 읽습니다. **생성 경로는 표시를 뺀 `GeneratedDraftSchema`를 응답 스키마로 보내고, 모델 응답도 이 스키마로 검사해 필드가 있으면 `SCHEMA_INVALID`로 거부합니다**(4.6). 생성 프롬프트와 단계 모델 프롬프트에는 싣지 않습니다. 이 작업에서는 실행이 이 필드를 쓰지 않습니다. → 생성 경로의 거부는 A2(KAN-75)에서, 실행은 R1(KAN-64)에서 바뀌었습니다 | 없음 | 0.5일(KAN-48과 같은 크기) |
 | 2 | R1 승인 대기·승인과 읽는 쪽 | dev-runtime 한 명(Runtime·Rust·화면 검증을 함께 고침) | Runtime: 엔진의 대기(3.1), `approval_request`, 이어하기의 `waiting_approval` 받기와 승인 이어받기(3.2), `approvals[]`·`resume.kind`, `desktopTask` `approve`와 sidecar `task.approve`(승인만), 결정 유효성(4.4), 두 번째 결정 거부와 결정 표식·첫 저장 커밋 파일, 표식만 남은 경우의 복구(3.4), 계약 문서 개정(저장 구조의 `approvals/` 포함). 읽는 쪽 네 곳: Rust `agent_task` 응답 검사와 `approve` 요청 갈래, Rust `workspace_query` 기록 검사와 `get_run` 필드(4.5), 화면 `validateRun`, 화면 `workspace.ts` 상태 목록과 새 필드 검사. 화면은 "오류 없이 읽힌다"까지입니다 | A1 | 4~5일 |
 | 3 | R2 거절(KAN-72) | dev-runtime | `reject`, `skip_reason: rejected`, `exclusionPlan` 재사용, 최종 검토가 막히면 `cancelled` + `APPROVAL_REJECTED`, 거절 이어받기. 읽는 쪽 네 곳이 새 값을 받는지 테스트로 확인합니다 | R1 | 1일 |
 | 4 | F1 화면 표시 | 프런트(KAN-25 자리). UI 명세는 design-reviewer | 6장의 값으로 승인 대기와 결정을 보여 줍니다 | R1(거절 표시는 R2) | 프런트가 판단 |
@@ -373,7 +373,7 @@ develop f3c94c1의 코드를 그대로 불러, 고정 응답으로만 돌렸습�
   - 실패가 함께 있으면 `failed`입니다.
   - 자동 수정 때는 다시 묻지 않습니다.
   - `hitl_policy`가 없는 계획과 옛 기록은 지금과 같게 동작해야 합니다. KAN-45 등가성 비교로 확인합니다.
-- **생성 경로(A1, 고정 응답):**
+- **생성 경로(A1, 고정 응답):** 첫 항목의 거부는 A2 전까지의 검증입니다. A2(KAN-75)에서 생성 경로가 두 필드를 받으면서 새 규칙의 테스트로 바꿨습니다.
   - 전송 스키마에 없는 `hitl_policy: "before_run"`이나 `hitl_reason`이 고정 HTTP 응답으로 돌아와도, 생성 결과가 `SCHEMA_INVALID`로 보정에 가고 실행 가능한 계획으로 저장되지 않는지 봅니다.
   - 같은 필드를 넣은 계획 파일·옛 기록·테스트용 계획은 계획 스키마로 읽히는지, 필드가 없는 계획은 `hitlPolicy()`가 `none`인지 봅니다.
   - 표시가 있는 계획과 없는 계획이 단계 모델에게 같은 프롬프트를 보내는지 봅니다.
