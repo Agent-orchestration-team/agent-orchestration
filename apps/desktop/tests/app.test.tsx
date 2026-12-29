@@ -782,12 +782,11 @@ it("lists a record with an unreadable time instead of failing the whole list", a
 it("lists saved records, opens them, and restores deep links and history", async () => {
   history.replaceState(null, "", "/workflows");
   render(<App />);
-  expect(await screen.findByRole("heading", { name: graph.name, level: 2 })).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: /흐름 살펴보기/ }));
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(graph.name) }));
   expect(await screen.findByRole("heading", { name: graph.name, level: 1 })).toBeVisible();
   expect(screen.getByText("회의록을 정리해줘")).toBeVisible();
   fireEvent.click(within(screen.getByRole("navigation", { name: "주요 메뉴" })).getByRole("button", { name: "Runs" }));
-  const row = await screen.findByRole("button", { name: `${graph.name} 실행 열기` });
+  const row = await screen.findByRole("button", { name: new RegExp(`완료.*${graph.name}`) });
   fireEvent.click(row);
   expect(await screen.findByText("최종 답변 본문")).toBeVisible();
   act(() => history.back());
@@ -972,7 +971,7 @@ it("clears request and attachments on a new task, but not while a job runs", asy
   expect(await screen.findByText(/계획을 만들고 있습니다/)).toBeVisible();
   act(() => useWorkspace.getState().navigate({ screen: "library" }));
   fireEvent.click(await screen.findByRole("button", { name: "요청 예시" }));
-  fireEvent.click(screen.getAllByRole("button", { name: /이 요청으로 시작/ })[0]);
+  fireEvent.click(screen.getByRole("button", { name: /개념 설명/ }));
   expect(location.pathname).toBe("/");
   expect(request().value).toBe("진행 중인 요청");
   newTask();
@@ -982,11 +981,7 @@ it("clears request and attachments on a new task, but not while a job runs", asy
   await act(async () => resolve({ status: "failed", error: "NETWORK_ERROR" }));
 });
 
-it("names the run table's action column and links the Settings problem to its input", async () => {
-  history.replaceState(null, "", "/runs");
-  const { unmount } = render(<App />);
-  expect(await screen.findByRole("columnheader", { name: "열기" })).toBeInTheDocument();
-  unmount();
+it("links the Settings problem to its input", async () => {
   history.replaceState(null, "", "/settings");
   render(<App />);
   const input = screen.getByRole("textbox", { name: "수신 확인 메시지" });
