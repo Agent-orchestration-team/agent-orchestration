@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
-import { GeneratorRequestSchema, type DraftResponse, type GeneratorRequest } from './schema.js';
+import { GeneratorRequestSchema, withoutNoneMarks, type DraftResponse, type GeneratorRequest } from './schema.js';
 import type { Validation, Issue } from './validate.js';
 import { validateGeneratedCandidate, type OutputPortRepair } from './normalize.js';
 import { buildContext, PROMPT_VERSION, SYSTEM_PROMPT } from './prompt.js';
@@ -107,6 +107,6 @@ export async function generateWorkflow(raw: unknown, provider: GenerationProvide
     return record;
   } finally {
     record.duration_ms = Date.now() - start;
-    if (request.draft_revision && record.response) record.revision_changes = changes(request.draft_revision.previous_draft, record.response);
+    if (request.draft_revision && record.response) record.revision_changes = changes(withoutNoneMarks(request.draft_revision.previous_draft), withoutNoneMarks(record.response));
   }
 }

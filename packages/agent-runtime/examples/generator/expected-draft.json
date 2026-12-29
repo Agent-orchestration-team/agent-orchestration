@@ -91,7 +91,8 @@
             "외부 검색 없이 첨부 자료만 사용",
             "비교표와 추천 근거를 포함한 보고서"
           ],
-          "partial_input": false
+          "partial_input": false,
+          "hitl_policy": "none"
         }
       },
       {
@@ -144,7 +145,8 @@
             "외부 검색 없이 첨부 자료만 사용",
             "비교표와 추천 근거를 포함한 보고서"
           ],
-          "partial_input": false
+          "partial_input": false,
+          "hitl_policy": "none"
         }
       },
       {
@@ -197,7 +199,8 @@
             "외부 검색 없이 첨부 자료만 사용",
             "비교표와 추천 근거를 포함한 보고서"
           ],
-          "partial_input": false
+          "partial_input": false,
+          "hitl_policy": "none"
         }
       },
       {
@@ -257,7 +260,8 @@
             "외부 검색 없이 첨부 자료만 사용",
             "비교표와 추천 근거를 포함한 보고서"
           ],
-          "partial_input": false
+          "partial_input": false,
+          "hitl_policy": "none"
         }
       },
       {
@@ -317,7 +321,8 @@
             "외부 검색 없이 첨부 자료만 사용",
             "비교표와 추천 근거를 포함한 보고서"
           ],
-          "partial_input": false
+          "partial_input": false,
+          "hitl_policy": "none"
         }
       },
       {

@@ -377,6 +377,25 @@
                           },
                           "partial_input": {
                             "type": "boolean"
+                          },
+                          "hitl_policy": {
+                            "type": "string",
+                            "enum": [
+                              "none",
+                              "before_run"
+                            ]
+                          },
+                          "hitl_reason": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 400
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -389,7 +408,9 @@
                           "required_tools",
                           "missing_capabilities",
                           "requirement_refs",
-                          "partial_input"
+                          "partial_input",
+                          "hitl_policy",
+                          "hitl_reason"
                         ],
                         "additionalProperties": false
                       },
