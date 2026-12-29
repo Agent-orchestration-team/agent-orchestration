@@ -193,7 +193,7 @@ function InsertEdge(props: EdgeProps<Edge<{ insert: () => void; folded: boolean 
     <>
       <BaseEdge path={path} markerEnd={props.markerEnd} style={props.style} />
       <EdgeLabelRenderer>
-        <button className="icon-button nodrag nopan insert-step" aria-label="연결 사이에 작업 단계 추가"
+        <button className="icon-button nodrag nopan insert-step" aria-label="연결 사이에 작업 단계 추가" title="연결 사이에 작업 단계 추가"
           style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }} onClick={props.data?.insert}>+</button>
       </EdgeLabelRenderer>
     </>

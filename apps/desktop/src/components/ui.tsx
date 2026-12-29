@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { X, Check, Circle, CirclePause, LoaderCircle, AlertTriangle, Ban, Minus, RotateCw, UserCheck, type LucideIcon } from 'lucide-react';
 import type { ActiveStep } from '../domain/stepProgress';
+import { keepDots } from './keepDots';
 
 const stepBadges = {
   Paused: ['중단됨', 'paused', CirclePause],
@@ -151,7 +152,7 @@ export function Dialog({
     <dialog ref={ref} className="dialog" aria-labelledby={titleId}>
       <div className="row">
         <h2 id={titleId}>{title}</h2>
-        <button className="icon-button" aria-label="닫기" onClick={onClose}>
+        <button className="icon-button" aria-label="닫기" title="닫기" onClick={onClose}>
           <X size={18} />
         </button>
       </div>
@@ -206,7 +207,7 @@ export function PageHead({
     <header className="page-head">
       <div>
         <div className="eyebrow">{kicker}</div>
-        <h1>{title}</h1>
+        <h1>{keepDots(title)}</h1>
         {description && <p>{description}</p>}
       </div>
       <div className="actions">{children}</div>

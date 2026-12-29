@@ -21,6 +21,7 @@ import { useGraphLayout } from "../app/useGraphLayout";
 import { useInspectorPanel } from "../app/inspectorPanel";
 import { Graph } from "../components/Graph";
 import { InspectorSplit, PanelToggle } from "../components/InspectorSplit";
+import { keepDots } from "../components/keepDots";
 import { Dialog, Empty, Status, StepBadge, statusLabel } from "../components/ui";
 import type { StepProgress } from "../domain/stepProgress";
 import { canRemoveStep, portNames } from "../domain/graphEdit";
@@ -171,7 +172,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
     <div className="workflow-page">
       <header className="workflow-bar">
         <div className="workflow-title">
-          <button className="icon-button" aria-label="Workflows로" onClick={() => s.navigate({ screen: "library" })}>
+          <button className="icon-button" aria-label="Workflows로" title="Workflows로" onClick={() => s.navigate({ screen: "library" })}>
             <ArrowLeft size={17} />
           </button>
           <div>
@@ -354,7 +355,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                     </div>
                   )}
                   <div className="eyebrow">WORKFLOW PREVIEW</div>
-                  <h2>{workflow.title}</h2>
+                  <h2>{keepDots(workflow.title)}</h2>
                   <div className="summary">
                     <div className="field-label">요청</div>
                     <p className="request-text">{workflow.request}</p>
@@ -420,7 +421,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
               {problem && runnable && <p className="subtle">{problem}</p>}
               {!runnable && <p className="subtle">{problem}</p>}
               <button
-                className="button primary wide"
+                className="button secondary wide"
                 disabled={!runnable || running || busyElsewhere}
                 onClick={() => setConfirming(true)}
               >
@@ -442,7 +443,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
             </div>
           </div>
           <details className="advanced">
-            <summary>업무 요청 · {workflow.request?.slice(0, 60)}</summary>
+            <summary>{keepDots(`업무 요청 · ${workflow.request?.slice(0, 60) ?? ""}`)}</summary>
             <pre className="artifact-preview">{workflow.request}</pre>
           </details>
           <div className="validation-issues">
