@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { executeDraft, type ExecutionRecord, type StepCall } from '../src/execution/run.js';
 import { resumeExecution, ResumeError } from '../src/execution/resume.js';
 import { reviseExecution } from '../src/execution/revise.js';
-import { AgentError } from '../src/types.js';
+import { ProviderError } from '../src/types.js';
 import { DEMO_REQUEST, sampleDraft } from '../src/generator/demo.js';
 import { validateDraft } from '../src/generator/validate.js';
 for (const k of ['LANGSMITH_TRACING_V2', 'LANGCHAIN_TRACING_V2', 'LANGSMITH_TRACING', 'LANGCHAIN_TRACING']) process.env[k] = '';
@@ -49,7 +49,7 @@ async function original(saved: unknown, o: Original = {}) {
     if (p.node.id === o.cancelAt) { await ticks(1); ac.abort(); }
     await ticks(o.delay?.[p.node.id] ?? 1);
     signal.throwIfAborted();
-    if ((http.get(p.node.id) ?? 0) > 0) { http.set(p.node.id, http.get(p.node.id)! - 1); throw new AgentError('API HTTP 503: 공급자 서비스 상태를 확인하세요.'); }
+    if ((http.get(p.node.id) ?? 0) > 0) { http.set(p.node.id, http.get(p.node.id)! - 1); throw new ProviderError('http', 'API HTTP 503: 공급자 서비스 상태를 확인하세요.', { status: 503 }); }
     if (p.task.kind === 'final_review') {
       // A failing review still answers the first time when that answer asks for a revision.
       const round = reviews++;

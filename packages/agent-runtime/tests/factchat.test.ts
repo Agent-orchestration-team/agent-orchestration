@@ -58,13 +58,19 @@ for (const provider of PROVIDERS) {
     assert.equal(result.status, 'Completed'); assert.equal(calls, 2);
     assert.equal(result.tools[0]?.ok, true); assert.ok(!JSON.stringify(result).includes('opaque-carried-only'));
   });
-  test(`${provider}: Workflow 생성 모델 선택과 strict Schema·사용량 정규화`, async () => {
+  test(`${provider}: Workflow 생성 모델 선택과 Schema 요청(Claude는 프롬프트 지정)·사용량 정규화`, async () => {
     const p = createGenerationProvider({ ...env, WORKFLOW_PROVIDER: provider }, async (url, init) => {
       assert.equal(String(url), DEFAULT_FACTCHAT_URL + '/chat/completions/');
       const body = JSON.parse(String(init?.body));
       assert.equal(body.model, resolveSettings(provider, env).model);
-      assert.equal(body.response_format.json_schema.strict, true);
-      assert.deepEqual(body.response_format.json_schema.schema, responseJsonSchema());
+      if (provider === 'claude') {
+        // Claude's grammar limit rejected the plan schema: it goes into the system instruction and is checked locally.
+        assert.equal(body.response_format, undefined);
+        assert.ok(body.messages[0].content.endsWith(JSON.stringify(responseJsonSchema())));
+      } else {
+        assert.equal(body.response_format.json_schema.strict, true);
+        assert.deepEqual(body.response_format.json_schema.schema, responseJsonSchema());
+      }
       assert.equal(body.instructions, undefined); assert.equal(body.text, undefined);
       return Response.json(completion(JSON.stringify(sampleDraft())));
     });
@@ -77,7 +83,8 @@ test('학교 설정 누락·오타는 본사 API로 자동 대체하지 않음',
   let calls = 0; const transport: Transport = async () => { calls++; throw new Error(); };
   await assert.rejects(runModel('claude', '작업', { ...env, FACTCHAT_API_KEY: '' }, transport), /FACTCHAT_API_KEY/);
   await assert.rejects(runModel('openai', '작업', { ...env, FACTCHAT_API_KEY: '', OPENAI_API_KEY: 'direct' }, transport), /FACTCHAT_API_KEY/);
-  await assert.rejects(runModel('claude', '작업', { ...env, AI_BACKEND: 'direct' }, transport), /학교 Gateway/);
+  // Direct mode asks for the Anthropic key instead of falling back to the school key.
+  await assert.rejects(runModel('claude', '작업', { ...env, AI_BACKEND: 'direct' }, transport), { message: '.env에 CLAUDE_API_KEY를 입력하세요.' });
   assert.throws(() => backend({ AI_BACKEND: 'typo' }), /AI_BACKEND/);
   assert.equal(calls, 0);
 });
@@ -92,6 +99,7 @@ test('명시적 WORKFLOW_MODEL 우선, direct 생성기 제한', () => {
   assert.equal(createGenerationProvider({ ...env, WORKFLOW_PROVIDER: 'claude', WORKFLOW_MODEL: 'chosen' }).model, 'chosen');
   assert.throws(() => createGenerationProvider({ ...env, WORKFLOW_PROVIDER: 'bad' }), /공급자/);
   assert.throws(() => createGenerationProvider({ AI_BACKEND: 'direct', WORKFLOW_PROVIDER: 'gemini', GEMINI_API_KEY: 'x', GEMINI_MODEL: 'm' }), /factchat/);
+  assert.throws(() => createGenerationProvider({ AI_BACKEND: 'direct', WORKFLOW_PROVIDER: 'claude', CLAUDE_API_KEY: 'x', CLAUDE_MODEL: 'm' }), { code: 'CONFIG_UNSUPPORTED' });
 });
 test('학교 응답 length·refusal·빈 텍스트·비정상 도구 호출 차단', async () => {
   for (const payload of [

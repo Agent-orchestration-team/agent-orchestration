@@ -6,7 +6,7 @@ import { composeRequest, readTextFiles } from "../src/domain/attachments";
 import { pathOf, routeOf } from "../src/app/routes";
 import { requestProblem } from "../src/app/store";
 import { defaultPositions, stepLabel } from "../src/components/Graph";
-import { nodeStatuses } from "../src/features/Run";
+import { nodeStatuses } from "../src/domain/stepStatus";
 import { planInputs } from "../src/features/Workflow";
 import fixture from "../src/platform/browserDemo.fixture.json";
 import type { Graph, Query, Run } from "../src/domain/workspace";

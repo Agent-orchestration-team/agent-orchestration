@@ -112,8 +112,8 @@ test('초안이 아닌 응답은 실행하지 않음', async () => {
 });
 
 test('HTTP 오류와 실패 Node를 구분하고 공급자 원문은 노출하지 않음', async () => {
-  const { AgentError } = await import('../src/types.js');
-  const r = await executeDraft(saved(), inputs, async () => { throw new AgentError('API HTTP 401: secret-key'); }, signal());
+  const { ProviderError } = await import('../src/types.js');
+  const r = await executeDraft(saved(), inputs, async () => { throw new ProviderError('http', 'API HTTP 401: secret-key', { status: 401 }); }, signal());
   assert.equal(r.error, 'API_HTTP_401'); assert.equal(r.diagnostic?.node_id, 'summarize');
   assert.equal(r.diagnostic?.phase, 'model_call'); assert.ok(!JSON.stringify(r).includes('secret-key'));
 });

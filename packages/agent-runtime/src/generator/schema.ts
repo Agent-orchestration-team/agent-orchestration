@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { defineStructuredOutput, type StructuredOutput } from '../providers/structured.js';
 const text = z.string().trim().min(1).max(4000);
 const id = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/);
 const strings = z.array(text).max(40);
@@ -105,4 +106,9 @@ export function responseJsonSchema(): Record<string, unknown> {
   }
   requireAll(schema);
   return schema;
+}
+/** The plan generator's Structured Output. The validator is the same schema validate.ts checks before graph rules. */
+let draftOutput: StructuredOutput<DraftResponse> | undefined;
+export function workflowDraftOutput(): StructuredOutput<DraftResponse> {
+  return draftOutput ??= defineStructuredOutput('workflow_draft', DraftResponseSchema as unknown as z.ZodType<DraftResponse>, responseJsonSchema());
 }

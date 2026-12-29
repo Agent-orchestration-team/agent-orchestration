@@ -1,4 +1,4 @@
-import { AgentError } from "../types.js";
+import { AgentError, ProviderError, type FinishReason, type Usage } from "../types.js";
 export type Transport = typeof fetch;
 export const object = (x: unknown): Record<string, unknown> =>
   x !== null && typeof x === "object" && !Array.isArray(x) ? x as Record<string, unknown> : {};
@@ -7,11 +7,12 @@ export const text = (x: unknown): string => typeof x === "string" ? x : "";
 // 계획 생성(generator/provider.ts)의 응답 한도와 같은 값. 출력 한도(최대 16,384 토큰)의 JSON 응답보다 충분히 크다.
 export const MAX_RESPONSE_BYTES = 1_000_000;
 const TOO_LARGE = "API 응답 크기 한도(1MB)를 초과했습니다. 출력 한도 설정을 확인하세요.";
+const CONNECTION = "네트워크 연결 또는 API 응답 형식을 확인하세요.";
 
 async function readJson(response: Response, signal: AbortSignal): Promise<unknown> {
   if (Number(response.headers.get("content-length")) > MAX_RESPONSE_BYTES) {
     await response.body?.cancel().catch(() => {});
-    throw new AgentError(TOO_LARGE);
+    throw new ProviderError("too_large", TOO_LARGE);
   }
   const reader = response.body?.getReader();
   if (!reader) throw new Error("empty body");
@@ -22,10 +23,11 @@ async function readJson(response: Response, signal: AbortSignal): Promise<unknow
       const part = await reader.read();
       if (part.done) break;
       size += part.value.byteLength;
-      if (size > MAX_RESPONSE_BYTES) throw new AgentError(TOO_LARGE);
+      if (size > MAX_RESPONSE_BYTES) throw new ProviderError("too_large", TOO_LARGE);
       chunks.push(part.value);
     }
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const body = Buffer.concat(chunks).toString("utf8");
+    try { return JSON.parse(body); } catch { throw new ProviderError("invalid_response", CONNECTION); }
   } catch (error) {
     await reader.cancel().catch(() => {});
     throw error;
@@ -48,16 +50,32 @@ export async function post(url: string, headers: Record<string, string>, body: u
         : response.status === 429 ? "요청 한도 또는 API 사용 잔액을 확인하세요."
         : response.status === 400 || response.status === 404 ? "모델 ID와 해당 API 지원 여부를 확인하세요."
         : "공급자 서비스 상태를 확인하세요.";
-      throw new AgentError(`API HTTP ${response.status}: ${hint}`);
+      throw new ProviderError("http", `API HTTP ${response.status}: ${hint}`, {
+        status: response.status, retryable: response.status === 408 || response.status === 429 || response.status >= 500,
+      });
     }
     return object(await readJson(response, signal));
   } catch (error) {
     if (error instanceof AgentError) throw error;
     // 공급자 응답 원문·인증 헤더를 오류 로그에 포함하지 않습니다.
-    throw new AgentError(cancellation?.aborted ? "사용자가 실행을 취소했습니다." : timeout.aborted ? "API 요청 제한 시간(60초)을 초과했습니다." : "네트워크 연결 또는 API 응답 형식을 확인하세요.");
+    if (cancellation?.aborted) throw new ProviderError("cancelled", "사용자가 실행을 취소했습니다.");
+    if (timeout.aborted) throw new ProviderError("timeout", "API 요청 제한 시간(60초)을 초과했습니다.", { retryable: true });
+    throw new ProviderError("network", CONNECTION, { retryable: true });
   }
 }
-export function requireText(value: string): string {
-  if (!value.trim()) throw new AgentError("텍스트 답변이 없습니다. 거부·필터링·출력 한도 또는 모델 지원 범위를 확인하세요.");
+export function requireText(value: string, usage: Usage | null = null): string {
+  if (!value.trim()) throw new ProviderError("empty", "텍스트 답변이 없습니다. 거부·필터링·출력 한도 또는 모델 지원 범위를 확인하세요.", { usage });
   return value;
+}
+/** Usage in the common shape, or null when the provider sent no valid counts. */
+export function usageOf(input: unknown, output: unknown, total: unknown): Usage | null {
+  const count = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
+  return count(input) && count(output) && count(total) ? { input_tokens: input, output_tokens: output, total_tokens: total } : null;
+}
+/** Turns an abnormal finish into its coded error. `subject` names the request in the message, e.g. "OpenAI 응답이". */
+export function requireFinish(finish: FinishReason, subject: string, usage: Usage | null, toolsAllowed = false): void {
+  if (finish === "completed" || (finish === "tool_calls" && toolsAllowed)) return;
+  if (finish === "refused") throw new ProviderError("refused", `${subject} 거절되었습니다.`, { usage });
+  if (finish === "blocked") throw new ProviderError("blocked", `${subject} 안전 필터에 막혀 거절되었습니다.`, { usage });
+  throw new ProviderError("incomplete", `${subject} 정상 완료되지 않았습니다. 출력 한도와 모델 지원 여부를 확인하세요.`, { usage });
 }

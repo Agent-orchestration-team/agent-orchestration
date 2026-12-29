@@ -294,7 +294,7 @@ test('한 번 실행 경로: approve 동작의 응답과 기록, 결정 표식',
   assert.equal(done.status, 'completed');
   assert.notEqual(done.runId, runId);
   // Both replies pass the screen's own check (read only; a variable path keeps it out of this package's type check).
-  const screen = fileURLToPath(new URL('../../../apps/desktop/src/domain/run.ts', import.meta.url));
+  const screen = new URL('../../../apps/desktop/src/domain/run.ts', import.meta.url).href;
   const { validateRun } = await import(screen);
   assert.equal(validateRun(run, taskId, 'demo').kind, 'waiting_approval');
   assert.equal(validateRun(done, taskId, 'demo').kind, 'completed');
@@ -438,8 +438,8 @@ async function taskDir(root: string) {
 const readJson = async (path: string) => JSON.parse(await readFile(path, 'utf8'));
 
 test('경합(순서 제어) 만료 복구 둘이 겹침: 나중 복구는 앞선 복구의 새 표식을 옮기지 않고 되돌린 뒤 멈춘다', () => withRoot(async root => {
-  const { dir, runId } = await taskDir(root);
-  await writeMark(root, dir.split('/').at(-1)!, runId, STALE());
+  const { dir, taskId, runId } = await taskDir(root);
+  await writeMark(root, taskId, runId, STALE());
   // Both judge the same abandoned mark stale.
   const s1 = await decisionState(dir, runId), s2 = await decisionState(dir, runId);
   assert.deepEqual([s1.state, s2.state], ['stale', 'stale']);
@@ -569,7 +569,8 @@ test('한 프로세스 안에서 같은 대기 기록에 결정 둘을 동시에
   const { taskId, runId } = await waitingRun(root);
   const both = await Promise.allSettled([0, 1].map(() => desktopTask({ action: 'approve', taskId, runId, approve: ['compare'] }, { root, env: {} })));
   assert.deepEqual(both.map(r => r.status).sort(), ['fulfilled', 'rejected']);
-  assert.match(String((both.find(r => r.status === 'rejected') as PromiseRejectedResult).reason), /이미 결정한 승인입니다/);
+  // Refused either way (contract 3.12): the later one finds the decision made, or its mark before the first save.
+  assert.match(String((both.find(r => r.status === 'rejected') as PromiseRejectedResult).reason), /이미 결정한 승인입니다|결정을 처리하는 중입니다/);
   assert.equal((await runIds(root, taskId)).length, 2);
 }));
 
@@ -637,6 +638,10 @@ test('문맥 한도(리뷰 재현: 원문·첨부 20,000자씩): 승인 지점�
   assert.deepEqual(shape(marked.record), shape(plain.record));
   assert.deepEqual(marked.events, plain.events);
   assert.deepEqual(marked.record.diagnostic, plain.record.diagnostic);
+  // The diagnostic names each input with its length and origin (KAN-15), though the check before the wait found the limit.
+  assert.match(marked.record.diagnostic!.message, /40,000자.*현재 \d{2},\d{3}자/);
+  assert.deepEqual(marked.record.diagnostic!.fields.slice(0, 2), ['in_input', 'in_attachment'].map((p, i) => `inputs.${p} ← input.${['source', 'attachment'][i]}: 20002자`));
+  assert.match(marked.record.diagnostic!.fields[2]!, /^instructions: \d+자$/);
   // Inputs that fit: the same mark waits as before.
   const fits = await run(['a'], { source: '가'.repeat(15_000), attachment: '나'.repeat(15_000) });
   assert.equal(fits.record.status, 'waiting_approval');

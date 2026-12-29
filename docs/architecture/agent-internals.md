@@ -193,6 +193,8 @@ OutputContract
 
 **지원하지 않는 공급자** — **[확정 D5]** Gemini 직접 연결도 구조화 출력을 지원합니다. 우리 스키마를 그 공급자 형식으로 옮길 수 없으면, 그 요청만 호출 전에 `STRUCTURED_OUTPUT_UNSUPPORTED`로 실패합니다. 조용히 일반 텍스트 요청으로 바꾸지 않습니다. 텍스트 요청으로 대신 보내면 2·3의 실패가 늘고 원인이 가려지기 때문입니다(추정).
 
+**D5의 승인된 예외**(총괄 승인 2026-12-23) — 학교 Gateway의 Claude로 계획을 만들 때만 스키마를 시스템 지시에 적어 보내고, 같은 로컬 검증과 보정을 거칩니다. 실행 단계와 다른 연결은 D5 그대로입니다.
+
 **재시도** — **[확정 D7]** 3(계약 위반)의 재시도는 두지 않습니다. API 재시도(429·5xx)는 지금 없고, Run·NodeRun·Attempt 기록(KAN-29 ②)과 함께 KAN-40에서 넣어 Attempt로 남깁니다.
 
 ## 4. Provider 공통 계약 (KAN-17)
@@ -444,8 +446,9 @@ StepResult
 
 - **Tool 계약은 Agent / AI와 코어가 함께 정합니다**(기획 07. 팀 역할의 공동 설계 영역). Agent Loop는 모델의 도구 호출을 기획의 `ToolRequest`(`tool_id`·`action`·`arguments`·`permission_context`·`execution_context`)로 바꿔 Tool Registry에 넘깁니다. `ToolResult`(`success`·`output`·`error`·`artifacts[]`·`metadata`)를 모델에 돌려줍니다.
 - **로컬에 영향을 주는 도구는 반드시 Rust Tool Gateway를 거칩니다.** 정책 판정(ALLOW·ASK·DENY)과 승인 대기는 코어와 Runtime이 맡습니다. 단계 내부는 ASK를 "승인 대기 결과"로 받아 루프를 멈추고 Runtime에 돌려줍니다. 기다리는 동안 모델 호출을 붙잡지 않습니다.
-- **`text_stats`처럼 순수 계산만 하는 내부 도구를 Gateway 밖에 둘지는 정하지 않았습니다.** D8은 "Gateway가 정해질 때까지 앱 경로에서 도구를 막는다"만 정했습니다. Tool 계약을 정할 때 함께 정합니다.
+- **`text_stats`처럼 순수 계산만 하는 내부 도구는 명시적으로 등록된 `effect: "none"` 도구일 때만 Gateway 밖(Runtime)에서 실행합니다.** 미등록 이름은 Gateway로 보내 정책 DENY와 감사 기록 대상으로 둡니다([보안·권한 설계](security-design.md) 3.2). D8은 그대로이고, 앱 경로의 도구는 호스트가 Gateway 지원을 알린 뒤에만 켜집니다(같은 문서 3.4·11장).
 - **Provider 호출의 Outbound Policy와 `secret_ref`는 코어의 정책 작업이 생긴 뒤 Provider 공통 계약에 자리만 둡니다.** 예를 들어 요청 전 검사 hook, 키를 `secret_ref`로 받는 설정이 그 자리입니다. 이 문서는 그 정책 내용을 정하지 않습니다.
+- 보안·권한 설계(Tool Gateway, 정책, 허가, Secret, 외부 전송 검사, 감사 기록)는 [보안·권한 설계](security-design.md)(KAN-67)에서 정했습니다.
 
 ## 7. Live 없이 검증하는 방법
 
@@ -494,7 +497,7 @@ AI 쪽 작업은 실제 모델 호출 없이 개발·검증합니다. 목표는 
 | D2 | 오류를 문구가 아니라 코드로 분류. `src/execution/errors.ts`도 함께 고침. 화면 코드 이름은 유지 | 문구를 맞추는 수정이 반복됨(KAN-3·11·12) | A 문구 부분 문자열(지금) |
 | D3 | 단계 문맥이 한도를 넘으면 지금처럼 `CONTEXT_LIMIT`로 실패 | 자동 축소·요약은 사용자 모르게 결과 품질을 바꿈 | B 자동 축소 / C 모델 요약 |
 | D4 | 지금은 프롬프트 JSON 키를 유지. `runStep` 경계(6.1)는 KAN-29 때 Runtime과 함께 | `executeDraft`를 PR #67도 고치고 있어 지금 크게 바꾸면 충돌 | — (A → B 순서로 둘 다 채택) |
-| D5 | Gemini 직접 연결도 구조화 출력 지원. 옮길 수 없는 스키마면 그 요청만 `STRUCTURED_OUTPUT_UNSUPPORTED`로 실패 | 같은 Zod 검증을 거치면 공급자와 관계없이 결과 형식이 같음 | B 지금처럼 전부 호출 전 실패 |
+| D5 | Gemini 직접 연결도 구조화 출력 지원. 옮길 수 없는 스키마면 그 요청만 `STRUCTURED_OUTPUT_UNSUPPORTED`로 실패. 예외: 학교 Gateway의 Claude로 계획을 만들 때만 스키마를 시스템 지시에 적어 보내고 같은 로컬 검증과 보정을 거침(총괄 승인 2026-12-23). 실행 단계와 다른 연결은 D5 그대로 | 같은 Zod 검증을 거치면 공급자와 관계없이 결과 형식이 같음 | B 지금처럼 전부 호출 전 실패 |
 | D6 | 안전 필터 차단을 `MODEL_REFUSAL`로 합침. 구분은 진단 문구로만 | 화면 안내와 사용자가 할 일이 같고, 계획 화면의 코드 목록을 늘리지 않음 | B 새 코드 |
 | D7 | 단계 실행 재시도는 지금 없음. KAN-29의 Attempt 기록과 함께 API 재시도(429·5xx) 도입 | 기록 없는 재시도는 기획의 "재시도는 Attempt로 남긴다"와 어긋남 | C 계약 위반 재시도까지(비용 두 배 가능) |
 | D8 | Tool Gateway·Tool 계약이 정해질 때까지 앱 경로에서 도구를 지금처럼 막음 | 루프 끝 검증과 승인 대기 처리가 함께 필요하고, 내부 계산 도구만으로는 이득이 작음 | B 내부 계산 도구만 먼저 허용 |

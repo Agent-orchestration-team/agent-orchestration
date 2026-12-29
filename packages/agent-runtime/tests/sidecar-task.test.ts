@@ -18,7 +18,7 @@ for (const k of ['LANGSMITH_TRACING_V2', 'LANGCHAIN_TRACING_V2', 'LANGSMITH_TRAC
 const cwd = fileURLToPath(new URL('../', import.meta.url));
 const line = (requestId: string, method: string, params: unknown) => JSON.stringify({ protocolVersion: 1, requestId, method, params });
 // The screen's own response check, read only. A variable path keeps it out of this package's type check.
-const screenRun = fileURLToPath(new URL('../../../apps/desktop/src/domain/run.ts', import.meta.url));
+const screenRun = new URL('../../../apps/desktop/src/domain/run.ts', import.meta.url).href;
 const validateRun = async (value: unknown, taskId: string, mode: 'demo' | 'live') => (await import(screenRun)).validateRun(value, taskId, mode);
 // Demo work steps of desktopDemoProvider, in execution order.
 const STEPS = ['summarize', 'compare', 'recommend', 'write', 'review'];
