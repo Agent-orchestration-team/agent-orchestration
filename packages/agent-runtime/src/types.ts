@@ -2,7 +2,7 @@ export type ProviderId = "openai" | "gemini" | "claude";
 /** Structured output request: the name and JSON Schema come from the caller; each adapter wraps them in its own wire format. */
 export interface OutputFormat { name: string; schema: Record<string, unknown> }
 export interface Usage { input_tokens: number; output_tokens: number; total_tokens: number }
-/** One contract for step execution and plan generation (agent-internals 4.2, D1). KAN-16 moves plan generation onto it. */
+/** One contract for step execution and plan generation (agent-internals 4.2, D1). */
 export interface ModelRequest { prompt: string; system: string; maxOutputTokens: number; signal?: AbortSignal; output?: OutputFormat }
 /** Why the model stopped. `blocked` is a provider safety filter, `refused` is the model's own refusal. */
 export type FinishReason = "completed" | "incomplete" | "refused" | "blocked" | "tool_calls";

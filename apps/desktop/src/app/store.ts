@@ -3,11 +3,14 @@ import { bridgeFailure, validatePlan, type GeneratedPlan, type PlanMode } from "
 import { validateRun, type RunResult } from "../domain/run";
 import { composeRequest, type Attachment } from "../domain/attachments";
 import { backend } from "../platform/backend";
+import { advanceProgress, startProgress, type StepProgress } from "../domain/stepProgress";
+import type { Graph, Run } from "../domain/workspace";
+import { approvalPayload, type Choices } from "../domain/approval";
 import { pushLocation, replaceLocation } from "../platform/navigation";
 import { pathOf, routeOf, type Route } from "./routes";
 
 export const requestLimit = 20000;
-export type Job = { kind: "plan" | "run"; title: string; taskId?: string; startedAt: number };
+export type Job = { kind: "plan" | "run" | "approve"; title: string; taskId?: string; runId?: string; startedAt: number };
 export type HomeNotice =
   | { kind: "needs_clarification"; taskId: string; markdown: string }
   | { kind: "failed"; message: string };
@@ -19,6 +22,7 @@ type Workspace = {
   draft: string;
   attachments: Attachment[];
   job?: Job;
+  progress?: StepProgress;
   notice?: HomeNotice;
   error: string;
   revision: number;
@@ -41,7 +45,9 @@ type Workspace = {
   notify(message: string): void;
   refresh(): void;
   generatePlan(): Promise<void>;
-  runPlan(taskId: string, mode: PlanMode, title: string): Promise<void>;
+  submitApproval(run: Run, choices: Choices): Promise<void>;
+  approvalFailure?: { taskId: string; runId: string; message: string };
+  runPlan(taskId: string, mode: PlanMode, title: string, graph: Graph): Promise<void>;
 };
 
 export function requestProblem(draft: string, attachments: Attachment[] = []) {
@@ -128,21 +134,62 @@ export const useWorkspace = create<Workspace>((set, get) => ({
       if (get().route.screen !== "home") get().notify(reply.message);
     }
   },
-  async runPlan(taskId, mode, title) {
+  async submitApproval(run, choices) {
+    const { taskId, runId, mode, title } = run;
+    const payload = approvalPayload(run, choices);
+    if (!payload || get().job || mode === "unknown") return;
+    const job: Job = { kind: "approve", title, taskId, runId, startedAt: Date.now() };
+    set({ job, approvalFailure: undefined });
+    let result: RunResult | undefined;
+    try {
+      result = validateRun(await backend.approve(payload), taskId, mode);
+    } catch {
+      // The one-shot bridge does not reliably distinguish conflicting decisions from other failures.
+    }
+    if (get().job !== job) return;
+    const route = get().route;
+    const here = route.screen === "run" && route.taskId === taskId && route.runId === runId;
+    if (result?.runId && result.runId !== runId) {
+      const next = result.runId;
+      const saved = result;
+      set(state => ({ job: undefined, runResults: { ...state.runResults, [next]: saved } }));
+      if (here) get().navigate({ screen: "run", taskId, runId: next });
+      else get().notify(result.kind === "waiting_approval" ? result.message : `실행이 끝났습니다 · ${result.message}`);
+    } else {
+      const message = result?.saveFailed
+        ? `${result.message} 디스크 공간과 쓰기 권한을 확인한 뒤 실행 기록을 다시 조회하세요.`
+        : "결정 처리 결과를 확인하지 못했습니다. 이미 결정했거나 처리 중일 수 있습니다. 잠시 뒤 실행 기록을 다시 조회하세요.";
+      set({ job: undefined, approvalFailure: { taskId, runId, message } });
+      if (!here) get().notify(message);
+    }
+    get().refresh();
+  },
+  async runPlan(taskId, mode, title, graph) {
     if (get().job) return;
     const entered = get().inputs[taskId] ?? {};
     const inputs = Object.fromEntries(Object.entries(entered).filter(([, value]) => value.trim()));
+    const job: Job = { kind: "run", title, taskId, startedAt: Date.now() };
     set(state => ({
-      job: { kind: "run", title, taskId, startedAt: Date.now() },
+      job,
+      progress: undefined,
       runErrors: Object.fromEntries(Object.entries(state.runErrors).filter(([id]) => id !== taskId)),
     }));
     let result: RunResult;
     try {
-      result = validateRun(await backend.run(taskId, inputs), taskId, mode);
+      const requestId = crypto.randomUUID();
+      let progress = startProgress(graph, requestId);
+      result = validateRun(await backend.run(taskId, inputs, requestId, message => {
+        if (get().job !== job) return;
+        const next = advanceProgress(progress, message);
+        if (next === progress) return;
+        progress = next;
+        set({ progress });
+      }), taskId, mode);
     } catch (reason) {
       result = { kind: "failed", message: bridgeFailure(reason).message };
     }
-    set({ job: undefined });
+    if (get().job !== job) return;
+    set({ job: undefined, progress: undefined });
     get().refresh();
     if (result.runId) {
       const runId = result.runId;
