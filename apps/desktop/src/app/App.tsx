@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { CirclePlay, Workflow, X } from "lucide-react";
 import { SearchField } from "../components/RecordList";
 import { Sidebar } from "../components/Sidebar";
@@ -50,6 +50,9 @@ function SearchGroup<T>({ title, list, items, none, row }: {
 function SearchDialog({ onClose }: { onClose(): void }) {
   const s = useWorkspace(useShallow(state => ({ navigate: state.navigate, revision: state.revision })));
   const [query, setQuery] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  // Runs after Dialog has opened: showModal() gives the focus to the first button, whatever autoFocus asked for.
+  useEffect(() => field.current?.focus(), []);
   const workflows = useQuery({ action: "list_workflows" }, s.revision);
   const runs = useQuery({ action: "list_runs" }, s.revision);
   const term = query.trim().toLowerCase();
@@ -60,7 +63,7 @@ function SearchDialog({ onClose }: { onClose(): void }) {
   };
   return (
     <Dialog title="Workspace 검색" onClose={onClose}>
-      <SearchField autoFocus label="계획 또는 실행" placeholder="검색어를 입력하세요" value={query} onChange={setQuery} />
+      <SearchField ref={field} label="계획 또는 실행" placeholder="검색어를 입력하세요" value={query} onChange={setQuery} />
       <div className="search-results">
         <SearchGroup
           title="계획"

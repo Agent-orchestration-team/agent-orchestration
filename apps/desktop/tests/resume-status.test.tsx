@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { isTauri } from "@tauri-apps/api/core";
 import { useWorkspace } from "../src/app/store";
+import { Sidebar } from "../src/components/Sidebar";
 import { StepBadge } from "../src/components/ui";
 import { resumeDescription, runStatus } from "../src/domain/resumeDisplay";
 import { stepNotes } from "../src/domain/stepStatus";
@@ -162,6 +163,24 @@ it("asks for a run that an app closing cut off once its record can be told apart
   } finally {
     vi.mocked(isTauri).mockReturnValue(false);
   }
+});
+
+it("names a run in the sidebar's recent runs as the Runs list does", async () => {
+  const cut: Run = { ...run, status: "running", files: [], hasPartial: false, resumed: false };
+  const own = (more: Partial<Run>): Run => ({ ...cut, taskId: crypto.randomUUID(), runId: crypto.randomUUID(), ...more });
+  vi.spyOn(backend, "query").mockResolvedValue({ warnings: [], items: [
+    own({ title: "멈춘 실행", previewInterrupted: true }), own({ title: "알 수 없는 실행" }),
+    own({ title: "이어한 실행의 완료", status: "completed", resumed: true }), own({ title: "이어한 실행의 승인", status: "waiting_approval", resumed: true }),
+  ] });
+  useWorkspace.setState({ route: { screen: "runs" } });
+  const { container } = render(<><Sidebar expanded /><RunsPage /></>);
+  const recent = within(await screen.findByRole("region", { name: "최근 실행" }));
+  await recent.findByText("멈춘 실행");
+  const states = recent.getAllByRole("button").map(row => [row.querySelector("span")!.textContent, row.querySelector("small")!.textContent]);
+  expect(states.map(([, state]) => state)).toEqual(["중단됨", "실행 중으로 기록됨", "완료", "승인 대기"]);
+  const listed = Array.from(container.querySelectorAll(".record-row"), row => [row.querySelector("strong")!.textContent, row.querySelector(".status")!.textContent]);
+  expect(listed).toHaveLength(4);
+  expect(listed).toEqual(expect.arrayContaining(states));
 });
 
 it("distinguishes legacy, recovered and multi-step restarts", () => {

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Search } from "lucide-react";
 import type { Day } from "../domain/recordTime";
 
@@ -14,13 +14,13 @@ export function ListHead({ title, count, children }: { title: string; count?: nu
   );
 }
 
-export function SearchField({ label, placeholder = label, value, autoFocus, onChange }: {
-  label: string; placeholder?: string; value: string; autoFocus?: boolean; onChange(value: string): void;
+export function SearchField({ label, placeholder = label, value, ref, onChange }: {
+  label: string; placeholder?: string; value: string; ref?: Ref<HTMLInputElement>; onChange(value: string): void;
 }) {
   return (
     <label className="search-field">
       <Search size={15} aria-hidden="true" />
-      <input autoFocus={autoFocus} aria-label={label} placeholder={placeholder} value={value} onChange={event => onChange(event.target.value)} />
+      <input ref={ref} aria-label={label} placeholder={placeholder} value={value} onChange={event => onChange(event.target.value)} />
     </label>
   );
 }

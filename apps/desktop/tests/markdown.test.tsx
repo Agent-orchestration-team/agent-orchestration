@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import MarkdownContent from "../src/components/markdown/MarkdownContent";
 import { workflowMarkdown } from "./fixtures/workflowMarkdown";
 
@@ -31,6 +31,24 @@ it("MD-T11 a long word in a table may break, other words and the text stay as th
   expect(cells[1].textContent).toBe(`앞 ${long} ${long} 뒤`);
   expect(Array.from(container.querySelectorAll(".long-word"), word => word.textContent)).toEqual([long, long]);
   expect(container.querySelector("p")!.innerHTML).toBe(long);
+});
+it("MD-T12 bold text in a table looks like bold text in the body", async () => {
+  // Vitest leaves imported CSS empty, so the files are read.
+  const { readFileSync } = await vi.importActual<{ readFileSync(path: string, encoding: "utf8"): string }>("node:fs");
+  const style = document.createElement("style");
+  style.textContent = ["src/styles.css", "src/components/markdown/markdown.css"].map(path => readFileSync(path, "utf8")).join("\n");
+  document.head.append(style);
+  try {
+    const { container } = render(<div className="document"><MarkdownContent content={"본문의 **굵은 글자**\n\n| 후보 | 비고 |\n| --- | --- |\n| **추천** | 보통 |"} /></div>);
+    const look = (selector: string) => {
+      const { color, fontWeight } = getComputedStyle(container.querySelector(selector)!);
+      return { color, fontWeight };
+    };
+    expect(look("td strong")).toEqual(look("p strong"));
+    expect(look("td")).toEqual(look("p"));
+  } finally {
+    style.remove();
+  }
 });
 it("MD-T04 code preserves whitespace and newlines", () => {
   const code = "function test() {\n  return 1;\n}\n";
