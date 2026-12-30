@@ -51,6 +51,7 @@
 .canvas-side,
 .notice,
 .intervention,
+.approval-actions,
 .attempt-card,
 .recommend-card:hover,
 .model-picker-option.active,
@@ -1214,27 +1215,17 @@ code {
 .workflow-title > .pill {
   margin-left: 5px;
 }
+/* InspectorSplit sets the panel width and whether it floats, by the size of this grid. */
 .workspace-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 288px;
-  flex: 1;
-  min-height: 0;
-}
-/* The panel edge is movable (InspectorSplit). These win over the fixed widths by window size below. */
-.workspace-grid.resizable {
   display: grid;
   position: relative;
   grid-template-columns: minmax(0, 1fr) var(--inspector-width);
+  flex: 1;
+  min-height: 0;
 }
 .workspace-grid.inspector-hidden,
 .workspace-grid.inspector-over {
   grid-template-columns: minmax(0, 1fr);
-}
-.resizable > .inspector {
-  position: relative;
-  width: auto;
-  z-index: auto;
-  box-shadow: none;
 }
 .inspector-over > .inspector {
   position: absolute;
@@ -1589,6 +1580,7 @@ code {
   color: #aaa08e;
 }
 .inspector {
+  position: relative;
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--line);
@@ -1597,7 +1589,7 @@ code {
   min-width: 0;
 }
 .inspector-content {
-  padding: 21px 18px;
+  padding: 16px 20px 20px;
   overflow: auto;
   flex: 1;
   min-height: 0;
@@ -1605,24 +1597,15 @@ code {
 .inspector-content > h2 {
   margin-bottom: 16px;
 }
-.summary {
-  padding: 13px;
-  border-radius: 10px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-}
-.summary .field-label {
-  margin: 0 0 7px;
-  font-size: var(--font-size-caption);
-}
-.summary p {
-  margin: 0;
+/* The padding of the panel is enough above what comes first. */
+.inspector-content > :first-child {
+  margin-top: 0;
 }
 .inspector-section {
   margin-top: 25px;
   margin-bottom: 16px;
 }
-.inspector-section h3 {
+.inspector-section > h3 {
   font-size: var(--font-size-caption);
   color: var(--secondary-text);
   margin-bottom: 12px;
@@ -1645,6 +1628,7 @@ code {
 }
 .mini-metrics {
   display: flex;
+  flex-wrap: wrap;
   gap: 7px;
 }
 .mini-metrics span {
@@ -1655,7 +1639,7 @@ code {
   color: var(--on-tint);
 }
 .inspector-footer {
-  padding: 16px 18px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -1891,23 +1875,66 @@ code {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* Below the scrolling content, in the colours of the request above it. */
 .approval-actions {
-  display: grid;
+  flex: none;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
-  margin-bottom: 18px;
+  max-height: 55%;
+  padding: 12px 20px 14px;
+  border-top: 1px solid #dccdaf;
+  background: #f6f0e3;
 }
 .approval-actions fieldset {
+  flex: none;
   min-width: 0;
   margin: 0;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  padding: 0;
+  border: 0;
+}
+.approval-actions legend {
+  padding: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+/* A name can be thousands of characters. The request above the box shows all of it. */
+.decision-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.decision {
+  display: flex;
+  align-items: flex-end;
+}
+.decision > :last-child {
+  flex: none;
 }
 .approval-actions label {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 8px 10px 8px 0;
+  padding: 6px 14px 4px 0;
   cursor: pointer;
+}
+/* Only this part gives way when the box would leave no room for the request. */
+.approval-notes {
+  min-height: 0;
+  overflow: auto;
+  font-size: var(--font-size-caption);
+  overflow-wrap: anywhere;
+}
+.approval-notes:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.approval-notes > p {
+  margin: 0 0 4px;
+}
+.approval-actions > .button {
+  flex-shrink: 0;
 }
 .approval-actions input[type="radio"] {
   margin: 0;
@@ -1916,7 +1943,7 @@ code {
 }
 .approval-actions input:focus-visible,
 .intervention h3:focus-visible {
-  outline: 2px solid var(--text);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
 .intervention {
@@ -1939,7 +1966,6 @@ code {
 .intervention > div:last-child > p {
   margin-bottom: 0;
 }
-.inspector-content > .status + .intervention,
 .inspector-content > .status + p {
   margin-top: 12px;
 }
@@ -2029,7 +2055,7 @@ code {
   border: 1px solid #e2d8c8;
   border-radius: 8px;
   padding: 12px;
-  margin: 12px 0;
+  margin: 8px 0 0;
 }
 .attempt-card p {
   margin: 8px 0 0;
@@ -2059,6 +2085,24 @@ code {
 }
 .artifact-row small {
   margin-top: 4px;
+}
+/* Rows of the right panel (spec 2.2): their text lines up with the headings above them. */
+.inspector .artifact-row {
+  min-height: 56px;
+  width: calc(100% + 24px);
+  margin: 0 -12px;
+  padding: 7px 12px;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+}
+.inspector .artifact-row > .status {
+  flex: none;
+}
+.inspector .artifact-row:hover {
+  background: var(--panel);
+  --secondary-text: var(--on-tint);
 }
 .artifact-preview {
   padding: 16px;
@@ -2645,9 +2689,6 @@ summary {
   .library-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .workspace-grid {
-    grid-template-columns: minmax(0, 1fr) 260px;
-  }
   .workflow-title h1 {
     max-width: 170px;
   }
@@ -2727,25 +2768,6 @@ summary {
     width: 100%;
     justify-content: flex-end;
   }
-  .workspace-grid {
-    display: flex;
-    position: relative;
-  }
-  .canvas-side {
-    width: 100%;
-  }
-  .inspector {
-    position: absolute;
-    right: 0;
-    top: 0;
-    bottom: 0;
-    width: 260px;
-    z-index: 5;
-    box-shadow: -10px 0 30px #4a3d2112;
-  }
-  .workspace-grid.inspector-hidden .canvas-side {
-    width: 100%;
-  }
   .canvas-toolbar {
     padding: 10px;
     flex-wrap: wrap;
@@ -2755,22 +2777,6 @@ summary {
   }
   .graph-container {
     min-height: 230px;
-  }
-  .run-inspector {
-    position: relative;
-    width: 260px;
-    flex-shrink: 0;
-    box-shadow: none;
-  }
-  .workflow-page:has(.run-inspector) .workspace-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 235px;
-  }
-  .run-inspector {
-    width: auto;
-  }
-  .workflow-page:has(.run-inspector) .canvas-toolbar > span {
-    display: none;
   }
   .page {
     padding: 22px 18px;
@@ -2820,26 +2826,6 @@ summary {
     grid-template-columns: minmax(0, 1fr) minmax(0, 120px) minmax(0, 1fr);
     gap: 4px;
   }
-  .workflow-page:has(.run-inspector) .workspace-grid {
-    display: flex;
-    flex-direction: column;
-    overflow: auto;
-  }
-  .workflow-page:has(.run-inspector) .canvas-side {
-    min-height: 330px;
-    flex-shrink: 0;
-  }
-  .run-inspector {
-    position: relative;
-    width: 100%;
-    flex: 1;
-    min-height: 300px;
-    border-left: 0;
-    border-top: 1px solid var(--line);
-  }
-  .run-inspector .inspector-content {
-    overflow: visible;
-  }
   .workflow-title h1 {
     max-width: 180px;
   }
@@ -2848,9 +2834,6 @@ summary {
   }
   .task-composer {
     padding: 10px 12px;
-  }
-  .inspector {
-    width: 240px;
   }
   .recovery-banner {
     align-items: flex-start;
@@ -2989,8 +2972,12 @@ summary {
 }
 .request-text {
   white-space: pre-wrap;
-  max-height: 160px;
-  overflow: auto;
+}
+.request-text.folded {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
 }
 .inspector-content .field-label .text-button {
   align-self: flex-start;
@@ -3002,15 +2989,18 @@ summary {
 .port-field small {
   color: var(--secondary-text);
 }
-.attempt-card + .attempt-card {
+.attempt + .attempt {
   margin-top: 8px;
 }
-.attempt-card details {
-  margin-top: 6px;
-}
-.attempt-card summary {
+.attempt summary {
+  padding: 3px 0;
   cursor: pointer;
-  color: var(--secondary-text);
+}
+.attempt summary > span {
+  margin-left: 6px;
+}
+.attempt > p {
+  margin: 4px 0 0;
 }
 .attempt-card .markdown-content {
   margin-top: 6px;
