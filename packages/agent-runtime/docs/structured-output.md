@@ -72,7 +72,7 @@ prompt 방식의 응답 처리: 계획 생성은 원래 응답을 실패로 끝�
 호출 전에 `CONFIG_UNSUPPORTED`로 막는 경우:
 
 - 계획 스키마를 그 공급자 형식으로 옮길 수 없을 때.
-- 지원하지 않는다고 아는 모델일 때(`structuredModelBlocked`): Claude는 구조화 출력 이전 세대(Claude 1~3, Opus 4, Sonnet 4), Gemini는 Live와 임베딩 모델. 새 모델을 막지 않으려고 차단 목록만 둔다. 목록에 없는 모델을 공급자가 거절하면 `HTTP_400` 등으로 끝나고, 일반 텍스트로 다시 보내지 않는다.
+- 지원하지 않는다고 아는 모델일 때(`structuredModelBlocked`): Claude는 구조화 출력 이전 세대(Claude 1~3, Opus 4, Sonnet 4), Gemini는 Live·임베딩·TTS·이미지·네이티브 오디오 모델. 새 모델을 막지 않으려고 차단 목록만 둔다. 목록에 없는 모델을 공급자가 거절하면 `HTTP_400` 등으로 끝나고, 일반 텍스트로 다시 보내지 않는다.
 
 **실제 키로 확인할 위험:** Claude가 계획 스키마를 "Schema is too complex for compilation"(HTTP 400)으로 거절할 수 있다. 학교 Gateway의 Claude에서 비슷한 거절이 있었고(위 근거 3), 내부 한도는 문서에 수치가 없어 로컬에서 알 수 없다. 거절되면 스키마를 줄이거나 D5 예외를 본사 Claude로 넓힐지 정해야 한다. 추론 토큰도 출력 한도(기본 8,192)에 들어가므로 긴 계획은 `INCOMPLETE_RESPONSE`로 끝날 수 있다. CLI는 `--max-output-tokens`로 늘릴 수 있다.
 

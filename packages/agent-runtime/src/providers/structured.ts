@@ -45,10 +45,11 @@ export function structuredSupport(settings: Connection): StructuredSupport {
 // Models known not to take a structured generation request on a direct connection. A denylist, so new models are not blocked;
 // any other model the provider rejects ends as its HTTP error, never as a plain text retry.
 //   claude  generations before structured outputs: https://platform.claude.com/docs/en/build-with-claude/structured-outputs (supported models)
-//   gemini  Live models have no generateContent (https://aistudio.google.com/docs/models); embedding models return no text
+//   gemini  Live models have no generateContent (https://aistudio.google.com/docs/models); embedding models return no text;
+//           TTS, image and native audio models: "Structured outputs: Not supported" on their model pages (same site)
 const UNSUPPORTED_MODELS: Record<string, RegExp> = {
   claude: /^claude-(?:instant|[123](?:[.-]|$)|(?:opus|sonnet)-4-(?:0$|\d{8}$))/,
-  gemini: /embedding|-live(?:-|$)/,
+  gemini: /embedding|-(?:live|tts|image|native-audio)(?:-|$)/,
 };
 export const structuredModelBlocked = ({ backend, provider }: Connection, model: string): boolean =>
   backend === 'direct' && (UNSUPPORTED_MODELS[provider]?.test(model) ?? false);

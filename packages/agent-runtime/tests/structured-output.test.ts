@@ -437,7 +437,8 @@ for (const [name, c] of Object.entries(DIRECT)) {
 test('본사 계획 생성: 구조화 출력을 지원하지 않는 모델과 빠진 설정은 호출 전에 이유와 함께 막는다', () => {
   const blocked = {
     claude: ['claude-2.1', 'claude-instant-1.2', 'claude-3-5-sonnet-20241022', 'claude-opus-4-20250514', 'claude-sonnet-4-0'],
-    gemini: ['gemini-embedding-001', 'gemini-4-live', 'gemini-4-live-translate'],
+    gemini: ['gemini-embedding-001', 'gemini-4-live', 'gemini-4-live-translate',
+      'gemini-3.8-flash-tts', 'gemini-3-pro-image', 'gemini-2.5-flash-native-audio-preview-12-2025'],
   };
   for (const provider of ['claude', 'gemini'] as const) for (const model of blocked[provider]) {
     assert.throws(() => createGenerationProvider({ ...DIRECT[provider].env, WORKFLOW_MODEL: model }, never),
@@ -450,6 +451,19 @@ test('본사 계획 생성: 구조화 출력을 지원하지 않는 모델과 �
     assert.equal(structuredModelBlocked({ backend: 'direct', provider: 'gemini' }, model), false, model);
   assert.throws(() => createGenerationProvider({ ...DIRECT.claude.env, CLAUDE_API_KEY: '' }, never), { code: 'CONFIG_INVALID', message: '.env에 CLAUDE_API_KEY를 입력하세요.' });
   assert.throws(() => createGenerationProvider({ ...DIRECT.gemini.env, GEMINI_MODEL: '' }, never), { code: 'CONFIG_INVALID', message: /GEMINI_MODEL/ });
+});
+
+test('본사 계획 생성: 계획 스키마를 옮길 수 없으면 호출 없이 CONFIG_UNSUPPORTED로 막는다', () => {
+  const { schema } = workflowDraftOutput(); // the one shared definition: restored below
+  schema.not = {}; // a keyword neither provider's form can carry
+  try {
+    for (const { env } of Object.values(DIRECT)) {
+      let calls = 0;
+      assert.throws(() => createGenerationProvider(env, async () => { calls++; return Response.json({}); }),
+        (e: any) => e instanceof GenerationError && e.code === 'CONFIG_UNSUPPORTED' && /옮길 수 없습니다/.test(e.message), env.WORKFLOW_PROVIDER);
+      assert.equal(calls, 0);
+    }
+  } finally { delete schema.not; }
 });
 
 test('Gemini 스키마: const는 값 하나인 enum으로, 강제되지 않는 제한은 설명으로 옮기고 나머지 미지원 형식은 거부한다', () => {
