@@ -147,7 +147,7 @@ pnpm test:e2e:install
 pnpm test:e2e
 ```
 
-화면을 새로 빌드해 포트 4317에서 창 없이 돌립니다. 실패하면 `pnpm --dir apps/desktop exec playwright show-report`로 화면 사진과 단계별 기록(trace)을 봅니다. PR 검사에서 실패했을 때는 그 실행의 `e2e-report` 첨부 파일을 내려받습니다.
+화면을 새로 빌드해 포트 4317에서 창 없이 돌립니다. 실패하면 `pnpm --dir apps/desktop exec playwright show-report`로 화면 사진과 단계별 기록(trace)을 봅니다. PR 검사에서 실패했을 때는 그 실행의 `e2e-report` 첨부 파일을 내려받아 압축을 풀고, 같은 명령 뒤에 그 폴더의 절대 경로를 붙여 엽니다.
 
 이 테스트는 브라우저 미리보기의 고정 자료(Demo)를 쓰므로 **Tauri 창, Rust, Runtime, 실제 모델 호출은 확인하지 않습니다.**
 
