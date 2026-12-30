@@ -11,6 +11,7 @@ import { ReadyQueue, runSlots, saveQueue } from './scheduler.js';
 import { writerIds, type Attempt, type NodeRun } from './node-runs.js';
 import { exclusionPlan, rejectImpact } from './partial.js';
 import { outputLengthTargets } from './context.js';
+import { finalOutput, type OutputFrom } from './final-output.js';
 import { IntentChangesSchema, type IntentChanges } from './request-updates.js';
 
 export { STEP_CONTEXT_CHARS, type StepCall } from './step.js';
@@ -50,6 +51,8 @@ export interface ExecutionRecord {
   updated_at: string;
   steps: { attempt: number; node_id: string; outputs: Record<string, string>; verdict: string | null; issues: string[] }[];
   output: Record<string, string>; error: string | null;
+  /** Only when the result is not the final review's answer as is (KAN-105, final-output.ts). */
+  output_from?: OutputFrom;
   diagnostic?: { node_id: string | null; phase: string; message: string; fields: string[] };
   // Run · NodeRun · Attempt (KAN-29). Present on records that reached the running state; older records lack them.
   record_version?: 2;
@@ -338,7 +341,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
         const { inputs, sources, missing, cut } = route(n);
         // Only a step that accepts partial input may leave out the ports of a missing source; any other empty port fails.
         for (const p of n.input_ports) if (p.required && !inputs[p.name]?.trim() && !missing.some(m => m.port === p.name)) throw new Error('MISSING_STEP_INPUT');
-        if (n.type === 'output') { record.output = inputs; return true; }
+        if (n.type === 'output') { Object.assign(record, finalOutput(workflow, inputs, results, missingOutput)); return true; }
         const isReview = n.task!.kind === 'final_review';
         // A work product may feed several consumers: the Context Builder budgets for the tightest downstream fan-in.
         const outputChars = outputLengthTargets(workflow, n);

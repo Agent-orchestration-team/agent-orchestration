@@ -119,7 +119,9 @@ Schema 원본은 `src/generator/schema.ts`, 자동 생성 JSON은 `schemas/workf
 | 문맥 길이 | Context JSON 60000자 | 라이브러리 `maxContextChars` |
 | HTTP 응답 크기 | 1MB | Provider 코드 설정 |
 
-기본값의 최대 API 시도 수는 최초 1 + 구조 보정 2 + API 재시도 1 = 4다. 408·429·일부 5xx·연결 오류 등만 재시도한다. 400·401·403·거절·불완전 응답은 재시도 또는 보정으로 감추지 않는다. JSON/Schema/그래프 오류는 구조 보정으로 처리한다. 전체 기한은 재시도 대기에도 적용된다.
+기본값의 최대 API 시도 수는 최초 1 + 구조 보정 2 + API 재시도 1 = 4다. 408·429·5xx·연결 오류 등과, 출력 한도 등으로 끊긴 답(`INCOMPLETE_RESPONSE`)만 재시도한다(KAN-104). 둘은 같은 한도를 함께 쓴다. 연결 오류로 이미 재시도했으면 끊긴 답 때문에 더 부르지 않고, 구조 보정 중에 끊겨도 같다. 끊긴 답은 같은 요청을 그대로 다시 보내고 출력 한도는 늘리지 않는다. 다시 받은 답도 끊기면 `INCOMPLETE_RESPONSE`로 끝난다. 400·401·403·거절·안전 차단·빈 답은 재시도 또는 보정으로 감추지 않는다. JSON/Schema/그래프 오류는 구조 보정으로 처리한다. 전체 기한은 재시도 대기에도 적용된다.
+
+`record.json`의 `stats.api_retries`는 두 재시도를 합한 횟수다. 끊긴 답이 쓴 토큰도 `stats.usage`에 더한다. 끊긴 답의 내용은 저장하지 않는다. 다시 시도해서 실제로 성공하는 비율은 아직 모른다(Live 사용에서 확인 예정).
 
 보정 요청은 직전 후보(`repair.previous_candidate`)와 검증 오류를 함께 보낸다. 직전 후보는 `record.json`의 `attempts[].candidate`에 남기는 것과 같은, 모델이 돌려준 그대로의 응답이다. 예외로 빠진 Output 입력 포트를 시스템이 복원한 경우(`attempts[].normalization`)에는 복원한 계획을 저장 형식으로 보낸다. 이때 `null`인 `hitl_reason`은 빠져 있다.
 
