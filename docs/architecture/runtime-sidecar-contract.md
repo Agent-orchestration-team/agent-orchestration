@@ -522,7 +522,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `workflow` | 선택. 화면에서 고치던 계획 `{name, nodes, edges}`. 없으면 저장된 계획에서 시작. 노드 1~30개, 연결 200개까지 |
 | `intent` | 선택. 고치던 계획의 `{goal, deliverable, requirements, assumptions}`. 없으면 저장된 계획의 값 |
 | `droppedRequirements` | 선택. 고치던 계획에서 이미 뺀 조건의 원문 배열. 없으면 저장된 계획의 값 |
-| `baseRevision` | 선택. 문자열 또는 `null`. 고치기 시작한 저장 판의 `revision`(KAN-95)이고, 고쳐 저장한 적이 없는 처음 계획은 `null`. 지금 저장된 판과 다르면 `PLAN_CHANGED`. 필드가 없으면 비교하지 않음 |
+| `baseRevision` | 선택. 문자열 또는 `null`. 고치기 시작한 저장 판의 `revision`(UUID, `docs/architecture/plan-management.md` 3.2)이고, `plan.json`이 없는 처음 계획은 `null`. 지금 저장된 판과 다르면 `PLAN_CHANGED`. 필드가 없으면 비교하지 않음 |
 | `clarifications` | 선택. 이번 수정 요청에 대한 질문과 답 `[{questions, answer}]`, 최대 10개. 화면이 들고 있다가 같은 `feedback`과 함께 다시 보냄 |
 
 정의에 없는 필드는 거부합니다. `workflow` 안의 단계·포트·작업에서 필드가 빠진 것은 거부하지 않습니다(아래 「빈 곳 채우기」).
@@ -533,7 +533,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 
 #### 고치던 계획의 빈 곳 채우기
 
-지금 `workspace_query`는 완료 기준, 설계 근거, 필요 도구, 요구사항 연결, 포트 내부 필드를 빼고 화면에 넘깁니다(`apps/desktop/src-tauri/src/workspace/mod.rs:79-118`). 화면의 계획은 그대로는 검증을 통과하지 못합니다. 그래서 Runtime이 저장된 계획으로 빈 곳을 채웁니다. **계획 저장(KAN-98)도 같은 함수 하나를 씁니다.** 모델은 부르지 않습니다.
+지금 `workspace_query`는 완료 기준, 설계 근거, 필요 도구, 요구사항 연결, 포트 내부 필드를 빼고 화면에 넘깁니다(`apps/desktop/src-tauri/src/workspace/mod.rs:79-118`). 화면의 계획은 그대로는 검증을 통과하지 못합니다. 그래서 Runtime이 저장된 계획으로 빈 곳을 채웁니다. **계획 저장(KAN-98)도 같은 함수 하나를 씁니다.** 모델은 부르지 않습니다. 저장에서는 검증보다 먼저, 수정에서는 모델을 부르기 전에 아래 순서대로 한 번 돌립니다. 1~4는 화면이 모르던 값을 채우는 일이고, 5~7은 **계획을 바꾸는 일**이라 수정의 바뀐 곳에 나옵니다([바뀐 곳](#바뀐-곳changes)).
 
 1. 기준은 지금 저장된 계획입니다. 고쳐 저장한 계획이 있으면 그것, 없으면 `record.json`의 계획입니다.
 2. 단계는 ID와 종류(`type`)가 모두 같을 때, 포트는 그 단계 안에서 방향과 이름이 같을 때 짝으로 봅니다.
@@ -541,7 +541,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 4. 짝이 없는 단계와 포트(손으로 더한 것)는 온 그대로 둡니다. 내용을 지어내지 않고, 빠진 필드의 목록을 결과와 함께 돌려줍니다. 저장할 때만 넣는 정해진 값은 KAN-95 문서가 정합니다.
 5. **맡은 단계가 없어진 조건을 뺍니다.** `intent.requirements` 가운데 어느 `kind: "work"` 단계의 `requirement_refs`에도 없는 조건을 `requirements`와 모든 `requirement_refs`(최종 검토 포함)에서 빼고, 원문을 뺀 조건 목록에 더합니다. 검증 규칙(`REQUIREMENT_NOT_MAPPED`)은 느슨하게 하지 않습니다.
 6. 뺀 조건 목록과 `requirements`에 같은 원문이 함께 있지 않습니다. 조건이 다시 들어오면 목록에서 뺍니다. 저장할 때의 자리는 `plan.json`의 `dropped_requirements`입니다(KAN-95).
-7. 갈래를 지워 앞 작업 단계가 둘보다 적어진 단계는 `partial_input`을 `false`로 바꿉니다. 화면에 이 값을 고칠 자리가 없어 `PARTIAL_INPUT_NOT_FAN_IN`으로 계속 막히기 때문입니다.
+7. `partial_input`이 `true`인데 연결된 앞 작업 단계가 둘보다 적은 단계(갈래를 지운 경우)는 `false`로 바꿉니다. 화면에 이 값을 고칠 자리가 없어 `PARTIAL_INPUT_NOT_FAN_IN`으로 계속 막히기 때문입니다.
 
 채운 뒤에도 남은 문제(빠진 필드, 끊긴 연결 등)는 수정을 막지 않습니다. 고칠 곳으로 모델에 함께 넘깁니다. 고친 **결과**는 새로 만든 계획과 같은 검증(`validateDraft`)과 보정을 거쳐야 하고, 하나라도 남으면 `VALIDATION_FAILED`입니다.
 
@@ -555,17 +555,23 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 
 **실행과 최종 검토의 기준.** 처음 요청 글(`record.json`의 `request.request`)은 고치지 않습니다. 실행할 때 `user_request` 입력에도 지금처럼 그 글이 갑니다(`src/task/session.ts:15`). 단계 문맥의 `intent`는 고친 계획의 것이므로, 둘이 다를 때 무엇이 최신인지 단계마다 알립니다.
 
-1. 저장된 계획을 읽을 때 `record.json`의 처음 `intent`와 지금 계획을 비교해 `request_updates`를 만듭니다. 달라진 것만 담고, 하나도 없으면 만들지 않습니다.
+1. 저장된 계획을 읽을 때 `record.json`의 처음 `intent`와 지금 계획의 `intent`를 비교해 `request_updates`를 만듭니다. **바뀐 곳의 `changes.intent`와 같은 함수, 같은 형식입니다.** 목적, 결과물, 조건, 가정 가운데 무엇이 바뀌어도 담깁니다.
 
    ```json
-   {"deliverable":{"before":"비교 보고서","after":"발표 개요"},"dropped_requirements":["비교표를 포함한 보고서"]}
+   {
+     "deliverable": {"before": "비교 보고서", "after": "발표 개요"},
+     "requirements": {"added": ["발표 개요는 10장 이내"], "removed": ["비교표를 포함한 보고서"]},
+     "assumptions": {"added": ["발표 시간은 10분이다"], "removed": []}
+   }
    ```
 
-   `goal`과 `deliverable`은 `{before, after}`, `dropped_requirements`는 뺀 조건의 원문입니다. 여러 번 고쳐도 `before`는 늘 처음 계획의 값입니다.
+   - `goal`·`deliverable`은 `{before, after}`, `requirements`·`assumptions`는 `{added, removed}`입니다. 달라진 항목만 담습니다. 여러 번 고쳐도 견주는 쪽은 늘 처음 계획입니다.
+   - `requirements.removed`에는 뺀 조건 목록(`dropped_requirements`)도 합칩니다. 말로 더했다가 뺀 조건은 처음 `intent`에 없어 비교만으로는 나오지 않기 때문입니다.
+   - 담을 항목이 하나도 없으면 만들지 않습니다. 단계만 고치고 `intent`가 그대로인 계획이 그렇습니다. 결과물이 지킬 기준은 처음 요청과 같고, 고친 지시는 지금처럼 단계 문맥의 `task`로 갑니다.
 2. `request_updates`를 실행 기록의 `snapshot.generation`에 함께 저장합니다. 이어하기와 승인이 실행 당시와 같은 기준을 쓰게 하려는 것입니다. 지금 `executeDraft`는 `outcome`·`request`·`response`만 남기므로 이 필드를 더해야 합니다. 필드가 없는 예전 기록은 지금처럼 읽습니다.
 3. 모든 작업 단계와 최종 검토의 문맥에 `request_updates`와 고정 규칙 문구(`request_updates_rules`)를 넣습니다. 규칙의 뜻은 셋입니다.
-   - 처음 요청 글과 `intent`·`task`가 다르면 `intent`와 `task`를 따른다.
-   - 뺀 조건은 처음 요청 글에 적혀 있어도 채우지 않고, 최종 검토에서 지적하지 않는다.
+   - 처음 요청 글과 `intent`·`task`가 다르면 `intent`와 `task`를 따른다. 더한 조건과 바뀐 가정도 같다.
+   - 뺀 조건(`requirements.removed`)은 처음 요청 글에 적혀 있어도 채우지 않고, 최종 검토에서 지적하지 않는다.
    - 지금 `intent.requirements`에 있는 내용은 뺀 조건과 겹쳐 보여도 지킨다.
 4. 고치지 않은 계획의 단계 문맥은 지금과 한 글자도 다르지 않습니다. 있는 키는 빼거나 이름을 바꾸지 않습니다([에이전트 내부 설계](agent-internals.md) D4). 단계 문맥의 길이 한도(40,000자)도 그대로입니다.
 
@@ -582,11 +588,16 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 
 #### 응답 `data`
 
+아래는 `source → write → review → output`인 계획에 "보고서 대신 10장 이내 발표 개요로 바꾸고, 장별 구성을 따로 정리해 줘"라고 했을 때입니다. `workflow`의 `nodes`·`edges`만 줄여 빈 배열로 적었고, 나머지는 실제로 오는 모양입니다.
+
 ```json
 {
   "taskId": "<taskId>", "mode": "live", "status": "draft",
-  "workflow": {"name": "...", "nodes": [], "edges": []},
-  "intent": {"goal": "...", "deliverable": "발표 개요", "requirements": [], "assumptions": []},
+  "workflow": {"name": "기획안 비교", "nodes": [], "edges": []},
+  "intent": {
+    "goal": "기획안 셋을 비교한다", "deliverable": "발표 개요",
+    "requirements": ["발표 개요는 10장 이내"], "assumptions": []
+  },
   "droppedRequirements": ["비교표를 포함한 보고서"],
   "changes": {
     "structural": true,
@@ -596,10 +607,21 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
     },
     "steps": [
       {"id": "write", "change": "modified", "name": {"before": "보고서 작성", "after": "발표 개요 작성"},
-       "fields": [{"field": "instructions", "before": "...", "after": "..."}]},
-      {"id": "slides", "change": "added", "name": {"before": null, "after": "장별 구성"}, "fields": []}
+       "fields": [
+         {"field": "instructions", "before": "기획안을 비교해 보고서를 쓴다", "after": "기획안을 비교해 발표 개요를 쓴다"},
+         {"field": "requirement_refs", "before": ["비교표를 포함한 보고서"], "after": ["발표 개요는 10장 이내"]}
+       ]},
+      {"id": "slides", "change": "added", "name": {"before": null, "after": "장별 구성"}},
+      {"id": "review", "change": "modified", "name": {"before": "최종 검토", "after": "최종 검토"},
+       "fields": [
+         {"field": "requirement_refs", "before": ["비교표를 포함한 보고서"], "after": ["발표 개요는 10장 이내"]}
+       ]}
     ],
-    "edges": [{"change": "added", "source_node": "slides", "source_port": "result", "target_node": "write", "target_port": "outline"}]
+    "edges": [
+      {"change": "added", "source_node": "write", "source_port": "result", "target_node": "slides", "target_port": "draft"},
+      {"change": "added", "source_node": "slides", "source_port": "result", "target_node": "review", "target_port": "draft"},
+      {"change": "removed", "source_node": "write", "source_port": "result", "target_node": "review", "target_port": "draft"}
+    ]
   },
   "questions": [], "inputs": [], "blockers": [], "message": null, "error": null
 }
@@ -619,27 +641,35 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 
 #### 바뀐 곳(`changes`)
 
-Runtime이 두 계획을 비교해 계산합니다. **모델에게 무엇을 바꿨는지 묻지 않습니다.** 앞쪽은 빈 곳을 채운 뒤 모델에 보낸 계획, 뒤쪽은 고친 계획입니다. 부탁하지 않은 곳이 바뀌어도 모두 나옵니다. 어느 것이 부탁하지 않은 변경인지는 계산으로 알 수 없어 표시하지 않습니다.
+Runtime이 두 계획을 비교해 계산합니다. **모델에게 무엇을 바꿨는지 묻지 않습니다.** 부탁하지 않은 곳이 바뀌어도 모두 나옵니다. 어느 것이 부탁하지 않은 변경인지는 계산으로 알 수 없어 표시하지 않습니다.
+
+- **앞쪽은 화면이 보낸 계획, 뒤쪽은 적용될 계획입니다.** 보낸 계획에 아예 없던 필드는 저장된 값으로 채워(「빈 곳 채우기」 1~4) 견줍니다. 화면이 몰랐을 뿐 바뀐 것이 아니기 때문입니다. `workflow`나 `intent`를 보내지 않았으면 저장된 값이 앞쪽입니다.
+- 「빈 곳 채우기」 5~7이 바꾼 것은 모델이 바꾼 것과 똑같이 나옵니다. 맡은 단계를 지워 빠진 조건은 `intent.requirements.removed`와 최종 검토의 `requirement_refs`에, 꺼진 일부 입력 허용은 `partial_input`에 나옵니다. **모델이 아무것도 바꾸지 않았어도 이것이 있으면 바뀐 것이 있는 응답이고, 화면은 적용할 수 있게 합니다.**
 
 | 필드 | 내용 |
 | --- | --- |
 | `structural` | 단계나 연결이 하나라도 추가·삭제되면 `true` |
 | `intent` | 달라진 것만. `goal`·`deliverable`은 `{before, after}`, `requirements`·`assumptions`는 `{added, removed}`. 없으면 빈 객체. 화면은 결과물과 조건의 변경을 맨 위에 보임 |
-| `steps[]` | `id`, `change`(`added`·`removed`·`modified`), `name {before, after}`, `fields[] {field, before, after}`. `fields`는 `modified`에만 있고, 이름은 `name`에만 적음. 앞쪽에 없던 값은 `null`. 순서는 고친 계획의 노드 순서, 그 뒤에 삭제된 단계 |
+| `steps[]` | `id`, `change`(`added`·`removed`·`modified`), `name {before, after}`, `fields[] {field, before, after}`. `fields`는 `modified`에만 있고(이름만 바뀌었으면 빈 배열), `added`·`removed`에는 필드 자체가 없음. 이름은 `name`에만 적음. 앞쪽에 없던 값은 `null`. 순서는 고친 계획의 노드 순서, 그 뒤에 삭제된 단계 |
 | `edges[]` | `change`(`added`·`removed`)와 연결의 네 필드 |
 
 `field`는 계획의 필드 이름 그대로입니다(`type`, `kind`, `purpose`, `instructions`, `completion_criteria`, `input_ports`, `output_ports`, `prerequisites`, `required_tools`, `missing_capabilities`, `partial_input`, `hitl_policy`, `hitl_reason`, `requirement_refs`, `rationale`). 표시가 없는 `hitl_policy`는 `none`과 같습니다. 실행 전 확인 표시의 변경은 화면이 접지 않고 보여 줍니다. `requirement_refs`와 `rationale`은 접어도 됩니다.
 
 | 경우 | 처리 |
 | --- | --- |
-| 노드·포트·연결의 배열 순서만 바뀜 | 변경이 아님 |
+| 노드·포트·연결·조건(`requirement_refs` 포함)·가정의 배열 순서만 바뀜 | 변경이 아님 |
 | 이름만 바뀜 | ID가 같으므로 `modified`, `name`에 전후 |
-| 내용은 같고 ID만 바뀜 | 사라진 단계와 새 단계의 종류, 이름, 목적, 지시, 완료 기준이 모두 같고 그런 짝이 하나뿐이면 Runtime이 단계와 연결을 **원래 ID로 되돌린 뒤** 비교. 화면의 카드 위치도 유지됨 |
-| ID와 내용이 모두 바뀜 | 짐작으로 잇지 않고 삭제 + 추가 |
+| 내용은 같고 ID만 바뀜 | Runtime이 단계와 연결을 **원래 ID로 되돌린 뒤** 비교하므로 변경이 아님. 화면의 카드 위치도 유지됨. 조건은 아래 「ID를 되돌리는 조건」 |
+| ID가 바뀌고 그 조건에 맞지 않음 | 짐작으로 잇지 않고 삭제 + 추가. 실행 전 확인 표시 하나만 달라도 같음 |
 | 한 단계를 둘로 나눔 | 프롬프트로 한쪽에 원래 ID를 남기게 하므로 보통 변경 1 + 추가 1. 지키지 않으면 삭제 1 + 추가 2. "나눴다"고 따로 표시하지 않음 |
 | 두 단계를 합침 | 보통 변경 1 + 삭제 1 |
 | 연결의 끝을 바꿈 | 삭제 + 추가 |
-| 바뀐 것이 없음 | `structural: false`, `intent`는 빈 객체, `steps`·`edges`는 빈 배열. 화면은 바뀐 곳이 없다고 알리고 적용할 것을 두지 않음 |
+| 바뀐 것이 없음(「빈 곳 채우기」 5~7이 바꾼 것도 없음) | `structural: false`, `intent`는 빈 객체, `steps`·`edges`는 빈 배열. 화면은 바뀐 곳이 없다고 알리고 적용할 것을 두지 않음 |
+
+**ID를 되돌리는 조건.** `changes`를 계산하기 전에, 모델에 보낸 계획(「빈 곳 채우기」를 마친 것)과 검증을 통과한 답을 견줍니다. 보낸 계획에만 있는 단계와 답에만 있는 단계가 다음 둘을 모두 만족하면 되돌립니다.
+
+1. 이름과 위 `field` 목록의 값이 **하나도 빠짐없이** 같습니다. 포트와 실행 전 확인 표시도 들어갑니다. 연결은 보지 않고, 달라졌으면 되돌린 뒤 `edges`에 나옵니다.
+2. 그런 상대가 양쪽에서 서로 하나뿐입니다. 똑같은 단계가 둘이면 되돌리지 않습니다.
 
 #### 글이 지시로 섞이지 않게 하는 방법
 
@@ -659,14 +689,23 @@ Runtime이 두 계획을 비교해 계산합니다. **모델에게 무엇을 바
 
 | `data.error` | 언제 |
 | --- | --- |
-| `REVISION_INPUT_INVALID` | 저장된 계획이 완성된 초안이 아님, `workflow`나 `intent`를 읽을 수 없음(ID 중복, 한도 초과 포함). 모델을 부르지 않음 |
+| `REVISION_INPUT_INVALID` | 저장된 계획이 완성된 초안이 아님, 자료형은 맞지만 `workflow`의 내용으로 계획을 읽을 수 없음(아래 표). 모델을 부르지 않음 |
+| `PLAN_UNREADABLE` | 고쳐 저장한 계획(`plan.json`)이 있는데 읽지 못함. 처음 계획으로 대신하지 않음(`docs/architecture/plan-management.md` 3.2). 모델을 부르지 않음 |
 | `PLAN_CHANGED` | `baseRevision`이 지금 저장된 판과 다름. 모델을 부르지 않음 |
 | `CONTEXT_LIMIT` | 모델에 보낼 문맥이 한도를 넘음. 자르거나 요약하지 않음 |
 | `VALIDATION_FAILED` | 보정 뒤에도 검증을 통과하지 못함 |
 | `GENERATION_TIMEOUT` · `CANCELLED` | 시간 한도 초과 · `run.cancel` |
 | `CONFIG_MISSING`, `MODEL_REFUSAL`, `NETWORK_ERROR`, `HTTP_<상태>` 등 | 계획 생성과 같은 코드와 뜻 |
 
-`ok: false`로 오는 것은 `INVALID_REQUEST`(형식이 틀린 params, 빈 `feedback`이나 2,000자 초과), `TASK_NOT_FOUND`, `BUSY`, `INTERNAL_ERROR`입니다. 한 번 실행 경로에서는 다른 요청처럼 `RUNTIME_ERROR`로 오므로(`BUSY`는 Rust가 답함) 화면이 글자 수를 먼저 검사합니다.
+`ok: false`로 오는 것은 `INVALID_REQUEST`(형식이 틀린 params), `TASK_NOT_FOUND`, `BUSY`, `INTERNAL_ERROR`입니다. 한 번 실행 경로에서는 다른 요청처럼 `RUNTIME_ERROR`로 오므로(`BUSY`는 Rust가 답함) 화면이 글자 수를 먼저 검사합니다. 지운 계획(KAN-95)은 Runtime에 보내기 전에 Rust가 거부합니다.
+
+틀린 입력은 셋으로 나눕니다. **params의 형식과 자료형은 계획을 찾기 전에** 보고, 계획의 내용은 찾은 뒤에 봅니다. 둘 다 틀렸으면 `INVALID_REQUEST`입니다.
+
+| 나눔 | 예 | 결과 |
+| --- | --- | --- |
+| params의 형식이나 자료형이 틀림 | 정의에 없는 params 필드. 빈 `feedback`이나 2,000자 초과. `clarifications` 11개. `baseRevision`이 숫자. `workflow`가 글이거나 `nodes`가 배열이 아님. 단계의 `name`이 숫자. `intent`에 `deliverable`이 없거나 `requirements`가 글 | `INVALID_REQUEST` |
+| 자료형은 맞지만 계획으로 읽을 수 없음 | 같은 ID의 단계가 둘. 단계 31개나 연결 201개. 단계에 `id`나 `type`이 없음. 연결의 네 필드 가운데 하나가 없음 | `REVISION_INPUT_INVALID` |
+| 읽을 수 있지만 아직 완성되지 않음 | 필수 입력이 끊김. 없는 단계로 가는 연결. 손으로 더한 단계의 지시가 비었음 | 거부하지 않고 고칠 곳으로 모델에 넘김 |
 
 #### 한도
 
