@@ -409,15 +409,89 @@ test('HTTP 상태별 재시도 가능성, 원문 비밀정보 숨김', async () 
 });
 test('거절·불완전 응답·빈 응답을 정상 Workflow로 취급하지 않음', async () => {
   const cases = [
-    [{ status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'SECRET' }] }] }, 'MODEL_REFUSAL'],
-    [{ status: 'incomplete', output: [] }, 'INCOMPLETE_RESPONSE'],
-    [{ status: 'completed', output: [] }, 'EMPTY_RESPONSE'],
+    [{ status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'SECRET' }] }] }, 'MODEL_REFUSAL', 1],
+    [{ status: 'incomplete', output: [] }, 'INCOMPLETE_RESPONSE', 2], // the only one asked again (KAN-104)
+    [{ status: 'completed', output: [] }, 'EMPTY_RESPONSE', 1],
   ] as const;
-  for (const [payload, code] of cases) {
+  for (const [payload, code, calls] of cases) {
     const p = createOpenAIProvider({ key: 'test', model: 'test' }, async () => Response.json(payload));
-    const r = await generateWorkflow(input(), p);
-    assert.equal(r.error?.code, code); assert.equal(r.stats.model_calls, 1); assert.equal(r.stats.repairs, 0);
+    const r = await generateWorkflow(input(), p, { retryDelayMs: 0 });
+    assert.equal(r.error?.code, code); assert.equal(r.stats.model_calls, calls); assert.equal(r.stats.repairs, 0);
   }
+});
+
+// KAN-104: an answer cut at the output limit is asked for once more, inside the existing API retry limit.
+const cutOff = () => Response.json({ id: 'resp_cut', status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' },
+  output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(draft()).slice(0, 200) }] }], usage: { input_tokens: 12, output_tokens: 8192, total_tokens: 8204 } });
+const answer = (value?: unknown) => () => Response.json(apiPayload(value));
+const http = (status: number) => () => new Response('', { status });
+const invalid = () => { const bad = draft(); node(bad, 'review').task!.kind = 'work'; return bad; };
+/** Runs one plan over mocked HTTP replies, in order. A request past the end of the list fails the test. */
+async function planOver(replies: (() => Response)[], limits: Parameters<typeof generateWorkflow>[2] = {}) {
+  const sent: string[] = [];
+  const provider = createOpenAIProvider({ key: 'test', model: 'test' }, async (_url, init) => {
+    sent.push(String(init?.body));
+    const next = replies[sent.length - 1];
+    if (!next) assert.fail(`예상하지 않은 ${sent.length}번째 호출`);
+    return next();
+  });
+  const record = await generateWorkflow(input(), provider, { retryDelayMs: 0, ...limits });
+  assert.equal(record.stats.model_calls, sent.length);
+  return { record, sent };
+}
+test('끊긴 답: 같은 요청을 한 번 더 보내 계획을 만들고, 사용량은 더하고 재시도를 기록에 남긴다', async () => {
+  const { record, sent } = await planOver([cutOff, answer()]);
+  assert.deepEqual([record.outcome, record.error, sent.length], ['draft', null, 2]);
+  assert.equal(sent[1], sent[0]);
+  assert.deepEqual([record.stats.api_retries, record.stats.repairs, record.attempts.length], [1, 0, 1]);
+  assert.deepEqual(record.stats.usage, { input_tokens: 24, output_tokens: 8226, total_tokens: 8250 });
+  assert.equal(record.stats.usage_complete, true);
+});
+test('끊긴 답: 두 번 모두 끊기면 같은 오류로 끝나고 세 번째 호출은 없다', async () => {
+  const once = (await planOver([cutOff], { maxApiRetries: 0 })).record;
+  const { record, sent } = await planOver([cutOff, cutOff]);
+  assert.deepEqual([record.outcome, sent.length, record.stats.api_retries], ['failed', 2, 1]);
+  assert.equal(record.error?.code, 'INCOMPLETE_RESPONSE'); assert.deepEqual(record.error, once.error);
+  assert.equal(record.stats.usage.total_tokens, 16408);
+});
+test('끊긴 답: 연결 오류와 재시도 한도를 함께 쓴다', async () => {
+  for (const [replies, code] of [[[http(503), cutOff], 'INCOMPLETE_RESPONSE'], [[cutOff, http(503)], 'HTTP_503']] as const) {
+    const { record, sent } = await planOver([...replies]);
+    assert.deepEqual([record.error?.code, sent.length, record.stats.api_retries], [code, 2, 1]);
+  }
+});
+test('끊긴 답: 형식을 고쳐 받는 중에도 같은 보정 요청으로 한 번만 다시 시도한다', async () => {
+  const { record, sent } = await planOver([answer(invalid()), cutOff, answer()]);
+  assert.deepEqual([record.outcome, sent.length, record.stats.repairs, record.stats.api_retries], ['draft', 3, 1, 1]);
+  assert.notEqual(sent[1], sent[0]); assert.equal(sent[2], sent[1]);
+  // The limit covers the whole plan, not each repair round.
+  const spent = await planOver([cutOff, answer(invalid()), cutOff]);
+  assert.deepEqual([spent.record.error?.code, spent.sent.length, spent.record.stats.api_retries], ['INCOMPLETE_RESPONSE', 3, 1]);
+});
+test('끊긴 답이 아닌 거절·안전 차단·빈 답·설정 오류는 다시 시도하지 않는다', async () => {
+  const cases: [() => Response, string][] = [
+    [() => Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal', refusal: '거절' }] }] }), 'MODEL_REFUSAL'],
+    [() => Response.json({ status: 'incomplete', incomplete_details: { reason: 'content_filter' }, output: [] }), 'MODEL_REFUSAL'],
+    [() => Response.json({ status: 'completed', output: [] }), 'EMPTY_RESPONSE'],
+    [http(400), 'HTTP_400'], [http(401), 'HTTP_401'],
+  ];
+  for (const [reply, code] of cases) {
+    const { record, sent } = await planOver([reply]);
+    assert.deepEqual([record.error?.code, sent.length, record.stats.api_retries], [code, 1, 0]);
+  }
+  const config = await generateWorkflow(input(), sequence([new GenerationError('CONFIG_UNSUPPORTED', '설정 오류'), draft()]), { retryDelayMs: 0 });
+  assert.deepEqual([config.error?.code, config.stats.model_calls], ['CONFIG_UNSUPPORTED', 1]);
+});
+test('끊긴 답: 취소했거나 전체 시간이 끝나면 다시 시도하지 않는다', async () => {
+  const controller = new AbortController();
+  const cut = new GenerationError('INCOMPLETE_RESPONSE', '끊김');
+  const stopping: GenerationProvider = { model: 'test-only', mode: 'test', async generate() { controller.abort(); throw cut; } };
+  const cancelled = await generateWorkflow(input(), stopping, { retryDelayMs: 0 }, controller.signal);
+  assert.deepEqual([cancelled.error?.code, cancelled.stats.model_calls, cancelled.stats.api_retries], ['CANCELLED', 1, 0]);
+  // The deadline passes while waiting to ask again.
+  const timed = await generateWorkflow(input(), sequence([cut, draft()]), { totalTimeoutMs: 30, retryDelayMs: 5000 });
+  assert.deepEqual([timed.error?.code, timed.stats.model_calls], ['GENERATION_TIMEOUT', 1]);
+  assert.ok(timed.duration_ms < 2500, `기한 뒤에도 대기함: ${timed.duration_ms}ms`);
 });
 test('API 거절 시 알려진 사용량을 기록', async () => {
   const p = createOpenAIProvider({ key: 'test', model: 'test' }, async () => Response.json({ ...apiPayload(), output: [{ type: 'message', content: [{ type: 'refusal' }] }] }));
