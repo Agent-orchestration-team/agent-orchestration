@@ -113,10 +113,14 @@ test('갈래를 지워 앞 작업이 둘보다 적어진 단계는 일부 입력
   const { screen } = load();
   assert.equal(node(completePlan({ workflow: screen }, base()).plan.workflow, 'merge').task.partial_input, true);
   without(screen, 'table');
-  // The Input node and a second edge from the same step are not further work steps.
+  // The Input node is not a work step.
   screen.edges.push({ source_node: 'input', source_port: 'user_request', target_node: 'merge', target_port: 'table' });
   const { plan } = completePlan({ workflow: screen }, base());
   assert.equal(node(plan.workflow, 'merge').task.partial_input, false);
+  // Two edges from one step are still one step before it.
+  screen.edges.at(-1)!.source_node = 'facts'; screen.edges.at(-1)!.source_port = 'result';
+  assert.equal(screen.edges.filter(e => e.target_node === 'merge' && e.source_node === 'facts').length, 2);
+  assert.equal(node(completePlan({ workflow: screen }, base()).plan.workflow, 'merge').task.partial_input, false);
   // Rules 1-4 alone do not change the plan: a revision compares from there.
   assert.equal(node(fillBlanks({ workflow: screen }, base()).plan.workflow, 'merge').task.partial_input, true);
 });

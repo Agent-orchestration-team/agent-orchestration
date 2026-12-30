@@ -59,21 +59,23 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 
 ### 2.1 지금 코드
 
-**단계 문맥의 내용과 순서** — `JSON.stringify` 한 번으로 만듭니다(`src/execution/run.ts:95-108`). 키 순서는 다음과 같습니다.
+**단계 문맥의 내용과 순서** — `JSON.stringify` 한 번으로 만듭니다(`src/execution/context.ts`의 `buildStepContext`). 키 순서는 다음과 같습니다.
 
 | 순서 | 키 | 내용 |
 | ---: | --- | --- |
 | 1 | `node` | `{id, name}` |
 | 2 | `intent` | 계획의 목적·산출물·필수 조건(계획 전체에 하나) |
-| 3 | `task` | 이 노드의 작업 정의 전체(`kind`·`purpose`·`instructions`·`completion_criteria` 등) |
+| 3 | `task` | 이 노드의 작업 정의 전체(`kind`·`purpose`·`instructions`·`completion_criteria` 등). 승인 표시(`hitl_policy`·`hitl_reason`)는 뺌 |
 | 4 | `inputs` | 연결로 받은 포트별 값. 수정 회차에는 `{}` |
-| 5 | `revision` | 수정 회차에만: 이전 산출물·검토 지적·원본 입력(`:128-130`) |
+| 5 | `revision` | 수정 회차에만: 이전 산출물·검토 지적·원본 입력(`src/execution/run.ts`가 만듦) |
 | 6 | `review_round` | 지금까지의 수정 횟수 |
-| 7 | `revision_rules` | 고정 문구 |
-| 8 | `output_ports` | 이 노드의 출력 포트 선언 |
-| 9 | `target_output_chars`, `length_guidance` | 후속 단계가 있는 포트만: 포트별 목표 글자 수(`:86-94,103-104`) |
-| 10 | `example`, `contract` | 응답 예시와 필드 설명 |
-| 11 | `rules` | 고정 규칙 문구(언어, 근거 인용, 입력 속 지시 무시, 검토 판정 규칙) |
+| 7 | `missing_inputs`, `missing_rules` | 일부 입력 없이 도는 단계만: 빠진 입력과 고정 문구(KAN-49) |
+| 8 | `request_updates`, `request_updates_rules` | 고친 계획의 목적·결과물·조건·가정이 처음 계획과 다를 때만: 달라진 내용과 고정 문구(KAN-103) |
+| 9 | `revision_rules` | 고정 문구 |
+| 10 | `output_ports` | 이 노드의 출력 포트 선언 |
+| 11 | `target_output_chars`, `length_guidance` | 후속 단계가 있는 포트만: 포트별 목표 글자 수(`outputLengthTargets`) |
+| 12 | `example`, `contract` | 응답 예시와 필드 설명 |
+| 13 | `rules` | 고정 규칙 문구(언어, 근거 인용, 입력 속 지시 무시, 검토 판정 규칙) |
 
 시스템 지시문은 문맥에 들어가지 않습니다. 호출하는 쪽이 따로 넘깁니다(`src/task/desktop.ts:72`).
 

@@ -15,6 +15,7 @@
 | `reviewRound` | 지금까지의 검토 수정 횟수 |
 | `missing` | 일부 입력 없이 실행할 때만 전달(KAN-49). 앞 단계가 빠지거나(`excluded`) 그 때문에 실행되지 않아(`blocked`), 또는 사용자가 앞 단계를 거절해(`rejected`, KAN-72) 비어 있는 입력 포트 목록이다. 일부 입력을 허용한(`partial_input`) 합류 단계에만 생긴다 |
 | `rejection` | 빠진 입력 가운데 거절 때문인 것이 있을 때만 `true`(KAN-72). `missing_rules`에 거절 문구를 더한다 |
+| `requestUpdates` | 고친 계획의 목적·결과물·조건·가정이 처음 계획과 다를 때만 전달(KAN-103). 달라진 내용과 뺀 조건이며, `request_updates`와 고정 규칙 문구 `request_updates_rules`로 모든 작업 단계와 최종 검토에 넣는다. 실행 기록의 `snapshot.generation.request_updates`에서 온다. 형식은 [Runtime Sidecar 계약 3.13](../../../docs/architecture/runtime-sidecar-contract.md#결과물과-조건이-바뀔-때)에 있다 |
 | `outputChars` | 포트별 출력 목표 글자 수. `run.ts`가 `outputLengthTargets`로 구해 `limits.outputChars`로 넘긴다 |
 | `sources` | 입력값마다 그 값을 만든 노드 출력(`노드.포트`)과 Input 노드 id. `run.ts`가 연결을 따라 값을 모을 때 함께 넘긴다(`StepRequest.sources`). 한도 초과 진단에만 쓰고 프롬프트에는 넣지 않는다 |
 
@@ -23,7 +24,7 @@
 - `{ ok: true, prompt, chars }`: 모델에 보낼 JSON 문자열. 형식은 이전 `runStep`이 만들던 것과 한 글자도 다르지 않다. 확인 방법은 아래 "검증"에 적었다.
 - `{ ok: false, code: 'CONTEXT_LIMIT', chars, limit, parts }`: 한도 초과. 잘린 프롬프트는 만들지 않는다. `parts`는 입력 포트별 길이(수정 단계는 검토 의견 `revision.issues` 포함)와 나머지 지시문(`instructions`) 길이를 긴 순서로 담고, 합계는 `chars`와 같다. 입력에는 그 값을 만든 노드 출력(`source`, `노드.포트`)을 붙인다. Input 노드면 사람이 직접 줄일 수 있는 입력이고, 다른 작업 노드면 앞 단계의 출력이다.
 
-프롬프트의 키 순서는 `node`, `intent`, `task`, `inputs`, `revision`, `review_round`, (`missing_inputs`, `missing_rules`), `revision_rules`, `output_ports`, (`target_output_chars`, `length_guidance`), `example`, `contract`, `rules`다. Demo 응답(`task/desktop.ts`), 이어하기(`execution/resume.ts`), CLI 진행 출력(`execution/cli.ts`)이 프롬프트를 다시 읽으므로 키를 빼거나 이름을 바꾸지 않는다.
+프롬프트의 키 순서는 `node`, `intent`, `task`, `inputs`, `revision`, `review_round`, (`missing_inputs`, `missing_rules`), (`request_updates`, `request_updates_rules`), `revision_rules`, `output_ports`, (`target_output_chars`, `length_guidance`), `example`, `contract`, `rules`다. Demo 응답(`task/desktop.ts`), 이어하기(`execution/resume.ts`), CLI 진행 출력(`execution/cli.ts`)이 프롬프트를 다시 읽으므로 키를 빼거나 이름을 바꾸지 않는다. 괄호 안은 해당할 때만 있는 키다.
 
 ## 한도와 초과 시 동작
 
@@ -60,4 +61,5 @@
 ## 검증
 
 - `tests/execution-context.test.ts`: 출력 길이 목표(입력 하나인 후속 작업의 상한 포함), 문맥 구성, 키 순서(빠진 입력 포함), 최종 검토, 수정 단계, 한도 경계(정확히 한도면 통과, 1자 넘으면 실패), 초과 시 입력별 길이·출처와 합계, 출처가 없을 때, 수정 단계 초과 보고(원본·이전 산출물의 출처), 긴 검토 의견을 지시문과 따로 보고, Input·Output 노드 거부, 실행 기록 진단(재시도 없음).
+- `tests/saved-plan.test.ts`(KAN-103): 고친 계획이면 모든 단계와 최종 검토에 `request_updates`와 규칙 문구가 가고 나머지 키는 그대로다. 고치지 않은 계획의 프롬프트는 KAN-103 전 코드로 남긴 고정 자료와 한 글자도 다르지 않다.
 - develop(f65a704)과의 비교: 무작위 계획 300개(병렬 191·순차 109, 동시 실행 1·2·4, 수정·한도 초과·형식 위반 포함)를 같은 고정 응답으로 두 코드에서 실행했다. 87개는 작업 단계 하나를 빼고 실행했고(KAN-49), 그중 31개는 빠진 입력(`missing_inputs`)이 든 프롬프트를 썼다. 모든 프롬프트가 같았고, 실행 기록은 `CONTEXT_LIMIT` 진단의 문구 뒷부분과 `fields`만 달랐다(40건). 목표 상한을 둔 뒤에는 95개 계획에서 처음 달라지는 프롬프트가 develop 프롬프트의 목표를 20,000자로 바꾼 것과 같았고, 나머지 205개는 그대로였다. 모의 실행이며 Live 호출은 하지 않았다.
