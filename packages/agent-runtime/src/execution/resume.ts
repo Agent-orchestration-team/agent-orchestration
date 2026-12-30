@@ -209,6 +209,8 @@ async function prepare(value: unknown, signal: AbortSignal, options: ResumeOptio
   // Reconstruct and validate all saved outputs with the same runner before any new model request.
   const probe = replay(null);
   const checked = await executeDraft(snapshot.generation, snapshot.inputs, probe.invoke, signal, run);
+  // The probe calls no model, so its attempts have no usage: a run cancelled before it starts saves this record (KAN-106).
+  for (const r of checked.node_runs ?? []) for (const a of r.attempts) delete a.usage;
   if (!signal.aborted
     // Every saved result kept for reuse must be asked for and accepted (a rejected one is missing from the probe's steps).
     && (probe.used() !== kept.length || checked.steps.length !== kept.length

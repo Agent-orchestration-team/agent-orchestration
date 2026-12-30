@@ -4,7 +4,7 @@ import { executeDraft, type StepCall } from '../src/execution/run.js';
 import { DEMO_REQUEST, sampleDraft } from '../src/generator/demo.js';
 const saved = () => ({ outcome: 'draft', request: DEMO_REQUEST, response: sampleDraft() });
 const inputs = { proposals: '원본 A: 짧은 개발 기간. B: 높은 사용자 가치. C: 차별 기능.', requirements: '첨부 자료만 사용' };
-function model(verdict: 'pass' | 'needs_revision' = 'pass', check?: (p: any) => void): StepCall {
+function model(verdict: 'pass' | 'needs_revision' = 'pass', check?: (p: any) => void): (...args: Parameters<StepCall>) => Promise<string> {
   return async raw => {
     const p = JSON.parse(raw); check?.(p);
     const review = p.task.kind === 'final_review';

@@ -347,6 +347,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
           result = await runStep({
             node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, requestUpdates: envelope.request_updates, ...cut,
             limits: { contextChars: STEP_CONTEXT_CHARS, outputChars }, sources: { inputs: sources, inputNode: inputNode.id }, signal,
+            onUsage: usage => { open.get(n.id)!.attempt.usage = usage; },
             beforeCall: async () => {
               await persist();
               // A retry keeps the step Running; only the first call of an attempt chain reports it.
