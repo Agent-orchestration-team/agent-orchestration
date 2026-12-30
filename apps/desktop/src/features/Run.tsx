@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
+import { keepDots } from "../components/keepDots";
 import { useGraphLayout } from "../app/useGraphLayout";
 import { Graph } from "../components/Graph";
 import { Dialog, Download, Empty, PageHead, Status } from "../components/ui";
@@ -106,7 +107,7 @@ function ApprovalActions({ run, nodeId, choices, change }: {
         {rejecting ? "거절 포함 결정 확인" : "승인 제출"} · {selected.length}개
       </button>
       {confirming && rejecting && <Dialog title="거절을 포함해 제출할까요?" onClose={() => setConfirming(false)}>
-        <p>{run.title} · Run {run.runId.slice(0, 8)}</p>
+        <p>{keepDots(`${run.title} · Run ${run.runId.slice(0, 8)}`)}</p>
         <p>{mode}</p>
         {selected.map(({ node_id, approval_request }) => (
           <section key={node_id}>
@@ -154,7 +155,7 @@ function ApprovalRequest({ run, nodeId, focusRef }: RequestProps) {
         ) : (
           <details className="advanced" key={input.port}>
             <summary>
-              IN · {input.port} · {input.source} · {input.value.length.toLocaleString()}자
+              {keepDots(`IN · ${input.port} · ${input.source} · ${input.value.length.toLocaleString()}자`)}
             </summary>
             {/* The exact characters the step would receive: not Markdown, not shortened. */}
             <pre className="artifact-preview">{input.value}</pre>
@@ -342,6 +343,8 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
   const decided = selectedNode && decisionLine(run, selectedNode.id);
   const time = formatTime(run.time);
   const choices = draft?.run === run ? draft.choices : new Map<string, "approve" | "reject">();
+  // While a decision can be made, its submit button is the one primary button.
+  const deciding = isDesktop() && !!actionableRequests(run) && !failedHere && !retryPage;
   const summary = (
     <>
       {submitting && <p role="status">결정을 제출하고 새 실행을 기다리고 있습니다…</p>}
@@ -461,7 +464,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
     <div className="workflow-page">
       <header className="workflow-bar">
         <div className="workflow-title">
-          <button className="icon-button" aria-label="실행 이력으로" onClick={() => s.navigate({ screen: "runs" })}>
+          <button className="icon-button" aria-label="실행 이력으로" title="실행 이력으로" onClick={() => s.navigate({ screen: "runs" })}>
             <ArrowLeft size={17} />
           </button>
           <div>
@@ -471,7 +474,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
           <Status value={runStatus(run)} />
         </div>
         <div className="actions">
-          <button className="button primary" onClick={() => setView("result")}>
+          <button className={`button ${deciding ? "secondary" : "primary"}`} onClick={() => setView("result")}>
             결과 보기 <ArrowUpRight size={14} />
           </button>
         </div>

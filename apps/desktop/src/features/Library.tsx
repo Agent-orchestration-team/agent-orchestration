@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ArrowLeft, Plus, Search, ArrowUpRight, Workflow as WorkflowIcon } from "lucide-react";
+import { keepDots } from "../components/keepDots";
 import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import { Empty, PageHead, Status, statusLabel } from "../components/ui";
@@ -117,7 +118,7 @@ export function LibraryPage() {
                       </div>
                       <span className="pill">{modeLabel(workflow.mode)}</span>
                     </div>
-                    <h2>{workflow.title}</h2>
+                    <h2>{keepDots(workflow.title)}</h2>
                     <div className="row">
                       <Status value={workflow.status} />
                     </div>
@@ -133,7 +134,7 @@ export function LibraryPage() {
             ) : (
               <Empty title={search ? "검색 결과가 없습니다" : "저장된 계획이 없습니다"}>
                 <p>Home에서 업무를 요청하면 Runtime이 만든 계획이 이곳에 쌓입니다.</p>
-                <button className="button primary" onClick={() => (search ? setSearch("") : s.navigate({ screen: "home" }))}>
+                <button className="button secondary" onClick={() => (search ? setSearch("") : s.navigate({ screen: "home" }))}>
                   {search ? "검색 지우기" : "첫 업무 시작"}
                 </button>
               </Empty>
@@ -194,7 +195,7 @@ export function RunsPage() {
                   {visible.map(run => (
                     <tr key={run.taskId + run.runId}>
                       <td>
-                        <strong>{run.title}</strong>
+                        <strong>{keepDots(run.title)}</strong>
                         <small>
                           {modeLabel(run.mode)} · Run {run.runId.slice(0, 8)}
                           {run.resumed && " · 이어한 실행"}
@@ -373,7 +374,7 @@ export function ArtifactsPage() {
                         }}
                         onKeyDown={event => move(event, artifact)}
                       >
-                        <strong>{artifact.title}</strong>
+                        <strong>{keepDots(artifact.title)}</strong>
                         <small>{[fileLabels[artifact.name], shortTime(artifact.time)].filter(Boolean).join(" · ")}</small>
                       </button>
                     ))}

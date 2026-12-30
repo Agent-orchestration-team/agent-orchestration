@@ -1,12 +1,11 @@
-.markdown-content { min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: normal; color: var(--text); line-height: 1.7; }
+.markdown-content { min-width: 0; max-width: 100%; white-space: normal; color: var(--text); }
 .markdown-content > :first-child { margin-top: 0; }
 .markdown-content > :last-child { margin-bottom: 0; }
 .markdown-content :is(h1,h2,h3,h4,h5,h6) { margin: 1.4em 0 .6em; line-height: 1.35; letter-spacing: normal; }
-.markdown-content h1 { font-size: 1.9em; }
-.markdown-content h2 { font-size: 1.55em; }
-.markdown-content h3 { font-size: 1.3em; }
-.markdown-content h4 { font-size: 1.15em; }
-.markdown-content :is(h5,h6) { font-size: 1em; }
+/* Text in a panel or a box. A result document is larger: .document and .artifact-document in styles.css. */
+.markdown-content h1 { font-size: var(--font-size-heading); }
+.markdown-content h2 { font-size: var(--font-size-item); }
+.markdown-content :is(h3,h4,h5,h6,strong) { font-size: inherit; }
 .markdown-content p { margin: .8em 0; color: inherit; }
 .markdown-content :is(ul,ol) { padding-inline-start: 1.6em; margin: .8em 0; }
 .markdown-content li + li { margin-top: .3em; }
@@ -14,18 +13,21 @@
 .markdown-content blockquote { margin: 1em 0; padding: .2em 1em; border-inline-start: 4px solid var(--accent); background: var(--hover); color: var(--on-tint); }
 .markdown-content a { color: var(--text); text-decoration: underline; text-decoration-color: var(--focus); text-underline-offset: 3px; }
 .markdown-content a:hover { text-decoration-thickness: 2px; }
-.markdown-content code { font-family: Consolas, "Courier New", monospace; font-size: .9em; background: var(--hover); border-radius: 4px; padding: .15em .3em; }
+.markdown-content code { font-family: Consolas, "Courier New", monospace; background: var(--hover); border-radius: 4px; padding: .15em .3em; }
 .markdown-content pre { max-width: 100%; min-width: 0; overflow-x: auto; white-space: pre; overflow-wrap: normal; word-break: normal; margin: 1em 0; padding: 16px; background: var(--hover); border: 1px solid var(--border); border-radius: 9px; }
-.markdown-content pre code { padding: 0; font-size: 13px; background: transparent; white-space: inherit; }
+.markdown-content pre code { padding: 0; font-size: var(--font-size-body); background: transparent; white-space: inherit; }
 .markdown-content hr { border: 0; border-top: 1px solid var(--border); margin: 1.5em 0; }
 .markdown-table-scroll { max-width: 100%; min-width: 0; overflow-x: auto; margin: 1em 0; }
-.markdown-content table { border-collapse: collapse; width: max-content; min-width: min(100%, 18rem); max-width: 100%; font-size: .9em; }
-.markdown-content :is(th,td) { min-width: 0; padding: 10px 12px; border: 1px solid var(--border); white-space: normal; overflow-wrap: anywhere; color: var(--text); }
-.markdown-content th { font-size: inherit; font-weight: 650; background: var(--tint); }
+.markdown-content table { border-collapse: collapse; width: max-content; min-width: min(100%, 18rem); max-width: 100%; font-size: var(--font-size-body); }
+.markdown-content :is(th,td) { min-width: 0; padding: 10px 12px; border: 1px solid var(--border); white-space: normal; overflow-wrap: break-word; font-size: inherit; color: var(--text); }
+/* Only long words may break inside, so the table fits and other words stay whole (breakLongWords.ts). */
+.markdown-content .long-word { overflow-wrap: anywhere; }
+.markdown-content :is(th,td):has(.long-word) { min-width: 7rem; }
+.markdown-content th { font-weight: 650; background: var(--tint); }
 .markdown-content :is(blockquote, th, tr:nth-child(even)) { --secondary-text: var(--on-tint); }
 .markdown-content tr:nth-child(even) { background: var(--hover); }
 .markdown-content .contains-task-list { list-style: none; }
 .markdown-content .task-list-item input { margin-inline: -1.3em .5em; }
-.markdown-image { color: var(--secondary-text); font-size: .9em; }
+.markdown-image { color: var(--secondary-text); }
 
 .markdown-content table:has(th:nth-child(5)) :is(th,td) { min-width: 7rem; }
