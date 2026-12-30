@@ -103,6 +103,15 @@ export default function App() {
   const [search, setSearch] = useState(false);
   // Set when a search result is opened, until the focus has been sent to its screen.
   const fromSearch = useRef(false);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!search) return;
+    // Runs after Dialog has given the focus back to what had it. WebKit does not focus a button that the mouse
+    // presses, so that can be another place than the search button, or none.
+    return () => {
+      if (!fromSearch.current) searchButton.current?.focus();
+    };
+  }, [search]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const root = document.documentElement;
@@ -144,12 +153,18 @@ export default function App() {
       return document.activeElement === heading;
     };
     if (follow() || !opened) return;
-    // The record is still loading. Its heading gets the focus unless the person moves it first.
+    // The record is still loading. Its heading gets the focus unless the person moves it first, even if it comes back
+    // to where it was. A press on an empty place focuses nothing, so that is seen only when the page changes.
     const loading = new MutationObserver(() => {
-      if (document.activeElement !== from || follow()) loading.disconnect();
+      if (document.activeElement !== from || follow()) stop();
     });
+    const stop = () => {
+      loading.disconnect();
+      document.removeEventListener("focusin", stop);
+    };
     loading.observe(document.querySelector("main")!, { childList: true, subtree: true });
-    return () => loading.disconnect();
+    document.addEventListener("focusin", stop);
+    return stop;
   }, [s.route]);
   const route = s.route;
   return (
@@ -158,6 +173,7 @@ export default function App() {
         expanded={expanded}
         onToggleSidebar={() => setExpanded(value => !value)}
         onSearch={() => setSearch(true)}
+        searchButton={searchButton}
         onError={s.notify}
       />
       <Sidebar expanded={expanded} />

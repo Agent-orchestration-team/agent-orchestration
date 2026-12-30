@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { ArrowLeft, ArrowRight, PanelLeft, Search } from "lucide-react";
 import { useWorkspace } from "../app/store";
 import { isDesktop, usesNativeMacTitlebar } from "../platform/desktop";
@@ -8,11 +9,13 @@ export function Titlebar({
   expanded,
   onToggleSidebar,
   onSearch,
+  searchButton,
   onError,
 }: {
   expanded: boolean;
   onToggleSidebar(): void;
   onSearch(): void;
+  searchButton: Ref<HTMLButtonElement>;
   onError(message: string): void;
 }) {
   const { canGoBack, canGoForward, goBack, goForward } = useNavigation();
@@ -67,7 +70,7 @@ export function Titlebar({
         )}
       </div>
       <div className="titlebar-right">
-        <button className="icon-button" aria-label="검색" title="Workspace 검색" onClick={onSearch}>
+        <button ref={searchButton} className="icon-button" aria-label="검색" title="Workspace 검색" onClick={onSearch}>
           <Search size={15} />
         </button>
       </div>
