@@ -63,8 +63,6 @@ pub type EventSink = Arc<dyn Fn(StepStatusEvent) + Send + Sync>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SidecarError {
     InvalidRequest(String),
-    Busy,
-    NotRunning,
     FrameTooLarge,
     InvalidUtf8,
     InvalidJson,
@@ -82,8 +80,6 @@ impl SidecarError {
     pub fn code(&self) -> &str {
         match self {
             Self::InvalidRequest(_) => "INVALID_REQUEST",
-            Self::Busy => "BUSY",
-            Self::NotRunning => "NOT_RUNNING",
             Self::FrameTooLarge => "FRAME_TOO_LARGE",
             Self::InvalidUtf8 => "INVALID_UTF8",
             Self::InvalidJson => "INVALID_JSON",
@@ -103,8 +99,6 @@ impl fmt::Display for SidecarError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidRequest(msg) => write!(f, "잘못된 Sidecar 요청: {msg}"),
-            Self::Busy => write!(f, "이미 실행 중인 Sidecar 작업이 있습니다."),
-            Self::NotRunning => write!(f, "해당 요청은 현재 실행 중이 아닙니다."),
             Self::FrameTooLarge => write!(
                 f,
                 "Sidecar 메시지 크기가 한도(요청 {MAX_REQUEST_BYTES}바이트 / 응답 {MAX_RESPONSE_BYTES}바이트)를 초과했습니다."
@@ -905,25 +899,10 @@ pub struct SidecarManager {
     config: ConfigSource,
     session: Mutex<Option<Arc<Session>>>,
     lifecycle: Mutex<()>,
-    active_request_id: Mutex<Option<String>>,
     next_request_id: AtomicU64,
     spawn_count: AtomicU64,
     shutting_down: AtomicBool,
     event_sink: RwLock<Option<EventSink>>,
-}
-
-struct ActiveRunGuard<'a> {
-    slot: &'a Mutex<Option<String>>,
-    request_id: String,
-}
-
-impl Drop for ActiveRunGuard<'_> {
-    fn drop(&mut self) {
-        let mut active = self.slot.lock().unwrap_or_else(|e| e.into_inner());
-        if active.as_deref() == Some(self.request_id.as_str()) {
-            *active = None;
-        }
-    }
 }
 
 impl SidecarManager {
@@ -932,7 +911,6 @@ impl SidecarManager {
             config: ConfigSource::Static(config),
             session: Mutex::new(None),
             lifecycle: Mutex::new(()),
-            active_request_id: Mutex::new(None),
             next_request_id: AtomicU64::new(1),
             spawn_count: AtomicU64::new(0),
             shutting_down: AtomicBool::new(false),
@@ -947,7 +925,6 @@ impl SidecarManager {
             },
             session: Mutex::new(None),
             lifecycle: Mutex::new(()),
-            active_request_id: Mutex::new(None),
             next_request_id: AtomicU64::new(1),
             spawn_count: AtomicU64::new(0),
             shutting_down: AtomicBool::new(false),
@@ -964,95 +941,9 @@ impl SidecarManager {
         self.spawn_count.load(Ordering::SeqCst)
     }
 
-    pub fn active_request_id(&self) -> Option<String> {
-        self.active_request_id
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    }
-
     fn next_id(&self) -> String {
         let seq = self.next_request_id.fetch_add(1, Ordering::SeqCst);
         format!("req-{seq}")
-    }
-
-    /// Starts a `run.start` execution while tracking the active `requestId` so concurrent
-    /// `cancel_run` calls can target it and overlapping starts are rejected with `BUSY`.
-    /// Returns `(request_id, response_data)`.
-    pub fn start_run(
-        &self,
-        request_id: Option<String>,
-        mode: &str,
-        goal: &str,
-        workflow: Value,
-    ) -> Result<(String, Value), SidecarError> {
-        if self.shutting_down.load(Ordering::SeqCst) {
-            return Err(SidecarError::Shutdown);
-        }
-        if !matches!(mode, "demo" | "live") {
-            return Err(SidecarError::InvalidRequest(format!(
-                "지원하지 않는 mode: {mode}"
-            )));
-        }
-        if goal.trim().is_empty() {
-            return Err(SidecarError::InvalidRequest(
-                "goal은 비어 있을 수 없습니다.".into(),
-            ));
-        }
-        let req_id = match request_id {
-            Some(id) if is_valid_request_id(&id) => id,
-            Some(id) => {
-                return Err(SidecarError::InvalidRequest(format!(
-                    "유효하지 않은 requestId: {id}"
-                )));
-            }
-            None => self.next_id(),
-        };
-        {
-            let mut active = self
-                .active_request_id
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            if active.is_some() {
-                return Err(SidecarError::Busy);
-            }
-            *active = Some(req_id.clone());
-        }
-        let _guard = ActiveRunGuard {
-            slot: &self.active_request_id,
-            request_id: req_id.clone(),
-        };
-        let params = json!({
-            "mode": mode,
-            "goal": goal,
-            "workflow": workflow,
-        });
-        let data = self.request_with_id(&req_id, "run.start", params)?;
-        Ok((req_id, data))
-    }
-
-    /// Sends `run.cancel` for the specified `target_request_id` (or the currently active run
-    /// when `None`). Rejects immediately with `NOT_RUNNING` when no matching run is active
-    /// so idle cancel calls never spawn a new sidecar process.
-    pub fn cancel_run(&self, target_request_id: Option<String>) -> Result<Value, SidecarError> {
-        if self.shutting_down.load(Ordering::SeqCst) {
-            return Err(SidecarError::Shutdown);
-        }
-        let target = match target_request_id {
-            Some(id) if is_valid_request_id(&id) => id,
-            Some(id) => {
-                return Err(SidecarError::InvalidRequest(format!(
-                    "유효하지 않은 targetRequestId: {id}"
-                )));
-            }
-            None => self
-                .active_request_id()
-                .ok_or(SidecarError::NotRunning)?,
-        };
-        if self.active_request_id().as_deref() != Some(target.as_str()) {
-            return Err(SidecarError::NotRunning);
-        }
-        self.request("run.cancel", json!({ "targetRequestId": target }))
     }
 
     fn resolved_config(&self) -> Result<SidecarConfig, SidecarError> {
@@ -1256,11 +1147,6 @@ impl SidecarManager {
         if let Some(session) = session {
             session.terminate(SidecarError::Shutdown, true);
         }
-        let mut active = self
-            .active_request_id
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        *active = None;
     }
 }
 
