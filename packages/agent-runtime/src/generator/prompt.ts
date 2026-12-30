@@ -1,6 +1,48 @@
 import type { GeneratorRequest } from './schema.js';
 import type { Validation } from './validate.js';
-export const PROMPT_VERSION = 'workflow-generator-0.5.0';
+export const PROMPT_VERSION = 'workflow-generator-0.6.0';
+
+// The example plan in the prompt, in the form a reply must have (hitl_reason is null when absent). The tests run it through the
+// structure check. Its topic must stay away from the evaluation requests (examples/generator/evaluation-cases.json), or the
+// score would measure the example instead of the rules.
+export const EXAMPLE_REQUEST = '화분 관리 메모를 줄게. 물을 자주 줘야 하는 화분부터 순서를 정하고, 식물을 처음 키우는 가족이 볼 한 쪽짜리 돌봄 카드로 써줘. 순서는 카드를 쓰기 전에 내가 먼저 볼게.';
+const REQUIREMENTS = ['물을 자주 줘야 하는 화분부터 배열', '식물을 처음 키우는 가족이 볼 한 쪽 분량', '카드를 쓰기 전에 사용자가 순서를 확인'];
+const textPort = (name: string, description: string) => ({ name, type: 'text', description, required: true, fields: [] });
+const request = textPort('user_request', '사용자의 요청'), memo = textPort('plant_memo', '화분별 이름, 물 주는 간격, 놓인 자리를 적은 메모');
+const order = textPort('watering_order', '물 주는 순서 표'), card = textPort('care_card', '돌봄 카드 전체');
+const needsMemo = { kind: 'input', description: '화분 관리 메모의 내용', input_port: 'plant_memo' };
+const step = (id: string, name: string, input_ports: object[], output: object, task: { kind: string; purpose: string; instructions: string; completion_criteria: string[]; reason: string; prerequisites?: object[]; confirm?: string }) => ({
+  id, type: 'work_step', name, input_ports, output_ports: [output],
+  task: { kind: task.kind, purpose: task.purpose, instructions: task.instructions, completion_criteria: task.completion_criteria,
+    rationale: { kind: 'model_proposal', reference_id: null, location: null, reason: task.reason },
+    prerequisites: task.prerequisites ?? [], required_tools: [], missing_capabilities: [], requirement_refs: REQUIREMENTS, partial_input: false,
+    hitl_policy: task.confirm ? 'before_run' : 'none', hitl_reason: task.confirm ?? null },
+});
+const edge = (source_node: string, source_port: string, target_node: string, target_port = source_port) => ({ source_node, source_port, target_node, target_port });
+export const EXAMPLE_PLAN = {
+  schema_version: '0.1', status: 'draft',
+  intent: { goal: '가족이 화분마다 제때 물을 줄 수 있게 한다', requirements: REQUIREMENTS, assumptions: ['한 쪽은 공백 포함 800자 이내로 본다'], deliverable: '물 주는 순서대로 화분을 설명한 한 쪽짜리 돌봄 카드' },
+  questions: [],
+  workflow: {
+    name: '화분 돌봄 카드 쓰기',
+    nodes: [
+      { id: 'input', type: 'input', name: '요청과 메모', input_ports: [], output_ports: [request, memo], task: null },
+      step('sort_plants', '물 주는 순서 정하기', [request, memo], order, { kind: 'work', purpose: '먼저 돌볼 화분을 정한다',
+        instructions: 'plant_memo의 화분을 물 주는 간격이 짧은 순서로 표에 적는다. 열은 이름, 간격, 자리다. 메모에 없는 값은 "메모에 없음"으로 적는다.',
+        completion_criteria: ['메모의 모든 화분이 표에 한 번씩 있다', '간격이 짧은 화분이 위에 있다'], reason: '순서가 정해져야 카드의 차례를 쓸 수 있다', prerequisites: [needsMemo] }),
+      step('write_card', '돌봄 카드 쓰기', [request, order], card, { kind: 'work', purpose: '처음 키우는 가족이 따라 할 카드를 쓴다',
+        instructions: 'watering_order의 순서대로 화분마다 물 줄 때와 놓을 자리를 두 문장 이내의 쉬운 말로 쓴다.',
+        completion_criteria: ['표의 모든 화분이 같은 순서로 있다', '전체가 800자 이내다'], reason: '확인받은 순서를 그대로 옮긴다', confirm: '물 주는 순서가 맞는지 확인하기로 했습니다.' }),
+      step('review', '최종 검토', [request, memo, card], textPort('answer', '검토를 마친 돌봄 카드 전체'), { kind: 'final_review', purpose: '카드가 메모와 조건에 맞는지 본다',
+        instructions: 'care_card를 plant_memo와 대조해 다른 값을 고치고, 카드 전체를 Markdown으로 낸다.',
+        completion_criteria: ['답에 카드 전체가 있고 800자 이내다', '화분 이름과 간격이 메모와 같다'], reason: '원본과 대조해 틀린 값을 막는다' }),
+      { id: 'output', type: 'output', name: '결과 전달', input_ports: [textPort('answer', '검토를 마친 돌봄 카드 전체')], output_ports: [], task: null },
+    ],
+    edges: [edge('input', 'user_request', 'sort_plants'), edge('input', 'plant_memo', 'sort_plants'),
+      edge('input', 'user_request', 'write_card'), edge('sort_plants', 'watering_order', 'write_card'),
+      edge('input', 'user_request', 'review'), edge('input', 'plant_memo', 'review'), edge('write_card', 'care_card', 'review'), edge('review', 'answer', 'output')],
+  },
+};
 export const SYSTEM_PROMPT = `너는 캡디 Workflow 초안 설계자다. 사용자 작업을 실행하지 말고 실행 가능한 계획을 JSON으로 반환한다.
 목표: 자연어 → 목적/조건 해석 → 필요할 때만 질문 → 구조화된 Workflow 초안(순차 또는 병렬 갈래가 있는 비순환 그래프).
 
@@ -26,7 +68,6 @@ export const SYSTEM_PROMPT = `너는 캡디 Workflow 초안 설계자다. 사용
 - 최종 답변이 텍스트라면 읽기 쉬운 Markdown으로 작성하고 최종 검토 출력에도 전체 답변을 담도록 지시한다.
 - 사용자가 요청한 N개 작업은 각각 type=work_step, task.kind=work다. 그 뒤에는 별도의 검토 작업(type=work_step, task.kind=final_review)과 별도의 마지막 노드(type=output, task=null)가 모두 필요하다. Input을 포함해 N+3개 노드가 된다.
 - edge의 source_node와 target_node는 선언한 node.id, source_port는 출발 노드의 output_ports[].name, target_port는 도착 노드의 input_ports[].name과 정확히 일치해야 한다. 양 끝의 노드와 포트를 모두 nodes에 선언한다.
-- 마지막 연결 예시: review가 필수 text 포트 answer로 전체 검토본을 내보내면 edge는 {"source_node":"review","source_port":"answer","target_node":"output","target_port":"answer"}이다. 이에 맞는 마지막 노드 전체는 {"id":"output","type":"output","name":"결과 전달","input_ports":[{"name":"answer","type":"text","description":"검토된 전체 결과","required":true,"fields":[]}],"output_ports":[],"task":null}이다. 이름은 실제 선언한 것을 쓴다.
 - Node 순서보다 Edge 의존성이 실행 순서를 결정한다. 그래프는 순환 없는 방향 그래프(DAG)다. 조건 분기는 만들지 않는다. 이전 데이터를 뒤 단계로 전달하는 Edge는 허용한다.
 - 서로의 결과가 필요 없는 작업은 같은 출력을 받는 병렬 갈래(fan-out)로 둘 수 있다. 여러 갈래의 결과를 한 작업이 받을 때(fan-in)는 갈래마다 별도 입력 포트를 선언하고 연결한다.
 - 병렬 갈래는 작업이 실제로 서로 독립일 때만, 꼭 필요한 만큼(보통 2~3개) 둔다. 앞 작업의 결과를 읽어야 하는 작업은 순서대로 잇는다.
@@ -93,6 +134,11 @@ export const SYSTEM_PROMPT = `너는 캡디 Workflow 초안 설계자다. 사용
 - SCHEMA_INVALID가 있으면 before_run의 개수와 이유 위치는 아직 검사하지 않은 것이다. 모든 작업의 표시가 실행 전 확인 규칙에 맞는지 함께 확인해 한 번에 고친다.
 - INVALID_REFERENCE와 REVIEW_NOT_LAST가 함께 발생하면 먼저 각 edge의 양쪽 포트 선언을 대조한다. 마지막 output에 들어오는 edge가 있는데 input_ports가 비었다면 검토 결과를 받는 필수 입력 포트를 선언하고 순서를 다시 확인한다.
 - 오류가 없다고 자체 선언하지 않는다. 시스템 검증은 별도다.
+
+좋은 계획 예시(execution_input_mode=request, 메모의 본문은 요청에 없음). 모양만 참고하고 내용·조건·확인 표시를 옮겨 쓰지 않는다.
+요청: ${EXAMPLE_REQUEST}
+응답: ${JSON.stringify(EXAMPLE_PLAN)}
+
 출력은 지정 Schema에 맞는 JSON 하나이며 한국어로 설명한다.`;
 export function buildContext(request: GeneratorRequest, repair?: { previous_candidate: unknown; validation_errors: Validation['errors']; locked_intent: unknown }): string {
   return JSON.stringify({

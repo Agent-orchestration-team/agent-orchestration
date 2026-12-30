@@ -154,9 +154,12 @@ npm.cmd run generate -- --input examples/generator/request.json --max-repairs 1 
 
 | 버전 | 바뀐 것 |
 |---|---|
+| `workflow-generator-0.6.0` (KAN-108) | 짧은 요청과 그 계획 전체를 좋은 예시로 넣고, 예시와 겹치는 마지막 연결 예시를 뺐다 |
 | `workflow-generator-0.5.0` (KAN-108) | 첫 채점에서 약했던 곳의 규칙을 고쳤다. 결과물(`deliverable`)은 계획이 아니라 사용자가 받을 것으로 적기, 요청에 본문이 있는 자료를 다시 요구하지 않기, `before_run`은 확인할 결과를 받아 쓰는 다음 작업에 붙이기, 도구가 필요한 일은 등록된 도구가 없어도 선행 조건으로 적기, 수량 조건은 계산해 보고 안 맞으면 묻기, 완료 조건은 결과물로 가릴 수 있게 적기, 포트는 `text`만 쓰기 |
 
 포트를 `text`만 쓰라는 것은 지시문의 규칙이다. 응답 Schema와 구조 검사는 지금처럼 `table`·`object`·`file_ref`도 받는다. 점수가 실제로 나아졌는지는 모델로 다시 재야 알 수 있다.
+
+예시 계획(`EXAMPLE_PLAN`)은 테스트에서 구조 검사를 통과하는지 확인한다. 예시를 바꿀 때는 `examples/generator/evaluation-cases.json`의 시험 요청 문장이나 주제를 쓰지 않는다. 시험 요청과 겹치면 점수가 규칙이 아니라 예시를 재게 된다.
 
 ## 검증 범위와 한계
 

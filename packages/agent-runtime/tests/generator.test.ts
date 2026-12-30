@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { DraftResponseSchema, GeneratorRequestSchema, responseJsonSchema, type DraftResponse } from '../src/generator/schema.js';
+import { DraftResponseSchema, GeneratedDraftSchema, GeneratorRequestSchema, responseJsonSchema, type DraftResponse } from '../src/generator/schema.js';
 import { validateDraft } from '../src/generator/validate.js';
 import { generateWorkflow } from '../src/generator/generate.js';
 import { DEMO_REQUEST, sampleDraft, demoProvider } from '../src/generator/demo.js';
 import { createOpenAIProvider, GenerationError, type GenerationProvider } from '../src/generator/provider.js';
+import { assessReadiness } from '../src/execution/readiness.js';
 import { runTask } from '../src/task/session.js';
-import { buildContext, PROMPT_VERSION, SYSTEM_PROMPT } from '../src/generator/prompt.js';
+import { buildContext, EXAMPLE_PLAN, EXAMPLE_REQUEST, PROMPT_VERSION, SYSTEM_PROMPT } from '../src/generator/prompt.js';
 const input = () => structuredClone(DEMO_REQUEST);
 const draft = () => sampleDraft();
 const node = (d: DraftResponse, id: string) => d.workflow!.nodes.find(n => n.id === id)!;
@@ -686,7 +687,7 @@ test('코드 보정: 여러 종류를 한 번에 고치고, 고칠 수 없는 �
 
 // KAN-108: the rules for the weak spots of the first scoring. Wording is checked only where a rule could silently vanish.
 test('지시문 버전이 올라가고 생성 기록에 남는다', async () => {
-  assert.equal(PROMPT_VERSION, 'workflow-generator-0.5.0');
+  assert.equal(PROMPT_VERSION, 'workflow-generator-0.6.0');
   assert.equal((await generateWorkflow(input(), sequence([draft()]))).prompt_version, PROMPT_VERSION);
 });
 test('지시문은 첫 채점의 약한 곳을 다루고 서로 어긋나는 옛 규칙을 남기지 않는다', () => {
@@ -699,4 +700,27 @@ test('지시문은 첫 채점의 약한 곳을 다루고 서로 어긋나는 옛
   assert.match(line('- completion_criteria는'), /예\/아니오.*final_review도 같다/);
   assert.match(line('- 모든 포트는 type=text'), /fields=\[\]/);
   assert.doesNotMatch(SYSTEM_PROMPT, /object\/table은|내부 필드 type은/); // the old rules that taught non-text ports
+});
+test('지시문의 예시 계획은 고칠 것 없이 구조 검사를 통과하고, 자료를 넣고 확인하면 앱에서 실행할 수 있다', async () => {
+  const request = GeneratorRequestSchema.parse({ request: EXAMPLE_REQUEST, execution_input_mode: 'request' });
+  const checked = validateDraft(EXAMPLE_PLAN, request, GeneratedDraftSchema);
+  assert.deepEqual(checked.validation.errors, []);
+  const record = await generateWorkflow(request, sequence([EXAMPLE_PLAN]), { maxRepairs: 0 });
+  assert.equal(record.outcome, 'draft'); assert.equal(record.attempts[0]!.normalization, undefined);
+  assert.ok(SYSTEM_PROMPT.includes(`요청: ${EXAMPLE_REQUEST}\n응답: ${JSON.stringify(EXAMPLE_PLAN)}\n`));
+  // The example has every field a reply must have, so it does not teach leaving one out.
+  const taskFields: string[][] = [];
+  (function visit(v: unknown): void {
+    if (!v || typeof v !== 'object') return;
+    const { required } = v as { required?: unknown };
+    if (Array.isArray(required) && required.includes('hitl_policy')) taskFields.push([...required].sort());
+    for (const x of Object.values(v)) visit(x);
+  })(responseJsonSchema());
+  assert.equal(taskFields.length, 1);
+  for (const n of EXAMPLE_PLAN.workflow.nodes) if (n.task) assert.deepEqual(Object.keys(n.task).sort(), taskFields[0]);
+  // It shows the rules it stands for: text ports, one port for the missing material, a confirmation on the step after the result.
+  const workflow = checked.response!.workflow!;
+  assert.deepEqual(assessReadiness(workflow, { user_request: EXAMPLE_REQUEST, plant_memo: '메모' }), { status: 'ready', issues: [] });
+  assert.deepEqual(assessReadiness(workflow, { user_request: EXAMPLE_REQUEST }).issues.map(i => i.code), ['MISSING_INPUT']);
+  assert.deepEqual(workflow.nodes.filter(n => n.task?.hitl_policy === 'before_run').map(n => n.id), ['write_card']);
 });
