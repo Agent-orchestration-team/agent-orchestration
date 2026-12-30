@@ -297,13 +297,28 @@ function ResultDocument({ run, taskId, runId, partial }: { partial: boolean; run
   );
 }
 
-/** The time of the run. A narrow window hides the year and the seconds of a Demo run, whose notice needs the room (`.demo-rest`). */
+/**
+ * A text that a narrow window shows shorter. It is read aloud whole, once, in both. The title is on the texts:
+ * on what holds them, a narrow window would read it as a description after the same text.
+ */
+function NarrowText({ full, short }: { full: string; short: string }) {
+  return (
+    <>
+      <span className="full-text" title={full}>{full}</span>
+      <span className="short-text" title={full} aria-hidden="true">{short}</span>
+    </>
+  );
+}
+
+const demoNotice = "Demo의 고정 응답이며 실제 AI 답변이 아닙니다";
+
+/** The time of the run. A narrow window shows that of a Demo run without year and seconds: its notice needs the room. */
 function RunTime({ run }: { run: Run }) {
   const time = formatTime(run.time);
-  const [, year, rest, seconds] = (run.mode === "demo" && /^(\d+\. )(.+)(:\d+)$/.exec(time)) || [];
+  const short = run.mode === "demo" && /^\d+\. (.+):\d+$/.exec(time)?.[1];
   return (
-    <time dateTime={run.time} title={time}>
-      {year ? <><span className="demo-rest">{year}</span>{rest}<span className="demo-rest">{seconds}</span></> : time}
+    <time dateTime={run.time} title={short ? undefined : time}>
+      {short ? <NarrowText full={time} short={short} /> : time}
     </time>
   );
 }
@@ -480,8 +495,8 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
               </span>
               <RunTime run={run} />
               {run.mode === "demo" && (
-                <small title="Demo의 고정 응답이며 실제 AI 답변이 아닙니다">
-                  Demo<span className="demo-rest">의</span> 고정 응답<span className="demo-rest">이며 실제 AI 답변이 아닙니다</span>
+                <small>
+                  <NarrowText full={demoNotice} short="Demo 고정 응답" />
                 </small>
               )}
             </div>

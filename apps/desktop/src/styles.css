@@ -2161,6 +2161,9 @@ code {
   border-top: 1px solid var(--line);
   margin: 28px 0;
 }
+.short-text {
+  display: none;
+}
 /* The files come before the document and the rest after it. */
 @container (max-width: 999px) {
   .result-columns {
@@ -2171,7 +2174,7 @@ code {
     padding-top: 18px;
     border-top: 1px solid var(--line);
   }
-  /* The status line stays one line: of the Demo notice only 「Demo 고정 응답」 is seen, and of its time no year and seconds. The rest is still read aloud and in the title. */
+  /* The status line stays one line: of the Demo notice only 「Demo 고정 응답」 is seen, and of its time no year and seconds. The whole texts are still read aloud and in the titles. */
   .result-metrics {
     column-gap: 10px;
   }
@@ -2182,7 +2185,10 @@ code {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .demo-rest {
+  .short-text {
+    display: inline;
+  }
+  .full-text {
     position: absolute;
     width: 1px;
     height: 1px;
