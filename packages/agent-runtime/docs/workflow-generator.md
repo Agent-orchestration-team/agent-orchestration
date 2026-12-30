@@ -119,17 +119,48 @@ Schema 원본은 `src/generator/schema.ts`, 자동 생성 JSON은 `schemas/workf
 | 문맥 길이 | Context JSON 60000자 | 라이브러리 `maxContextChars` |
 | HTTP 응답 크기 | 1MB | Provider 코드 설정 |
 
-기본값의 최대 API 시도 수는 최초 1 + 구조 보정 2 + API 재시도 1 = 4다. 408·429·5xx·연결 오류 등과, 출력 한도 등으로 끊긴 답(`INCOMPLETE_RESPONSE`)만 재시도한다(KAN-104). 둘은 같은 한도를 함께 쓴다. 연결 오류로 이미 재시도했으면 끊긴 답 때문에 더 부르지 않고, 구조 보정 중에 끊겨도 같다. 끊긴 답은 같은 요청을 그대로 다시 보내고 출력 한도는 늘리지 않는다. 다시 받은 답도 끊기면 `INCOMPLETE_RESPONSE`로 끝난다. 400·401·403·거절·안전 차단·빈 답은 재시도 또는 보정으로 감추지 않는다. JSON/Schema/그래프 오류는 구조 보정으로 처리한다. 전체 기한은 재시도 대기에도 적용된다.
+기본값의 최대 API 시도 수는 최초 1 + 구조 보정 2 + API 재시도 1 = 4다. 408·429·5xx·연결 오류 등과, 출력 한도 등으로 끊긴 답(`INCOMPLETE_RESPONSE`)만 재시도한다(KAN-104). 둘은 같은 한도를 함께 쓴다. 연결 오류로 이미 재시도했으면 끊긴 답 때문에 더 부르지 않고, 구조 보정 중에 끊겨도 같다. 끊긴 답은 같은 요청을 그대로 다시 보내고 출력 한도는 늘리지 않는다. 다시 받은 답도 끊기면 `INCOMPLETE_RESPONSE`로 끝난다. 400·401·403·거절·안전 차단·빈 답은 재시도 또는 보정으로 감추지 않는다. JSON/Schema/그래프 오류는 구조 보정으로 처리한다. 그 가운데 답이 하나뿐인 것은 [코드가 먼저 고친다](#코드가-고치는-구조-오류-kan-108). 전체 기한은 재시도 대기에도 적용된다.
 
 `record.json`의 `stats.api_retries`는 두 재시도를 합한 횟수다. 끊긴 답이 쓴 토큰도 `stats.usage`에 더한다. 끊긴 답의 내용은 저장하지 않는다. 다시 시도해서 실제로 성공하는 비율은 아직 모른다(Live 사용에서 확인 예정).
 
-보정 요청은 직전 후보(`repair.previous_candidate`)와 검증 오류를 함께 보낸다. 직전 후보는 `record.json`의 `attempts[].candidate`에 남기는 것과 같은, 모델이 돌려준 그대로의 응답이다. 예외로 빠진 Output 입력 포트를 시스템이 복원한 경우(`attempts[].normalization`)에는 복원한 계획을 저장 형식으로 보낸다. 이때 `null`인 `hitl_reason`은 빠져 있다.
+보정 요청은 직전 후보(`repair.previous_candidate`)와 검증 오류를 함께 보낸다. 직전 후보는 `record.json`의 `attempts[].candidate`에 남기는 것과 같은, 모델이 돌려준 그대로의 응답이다. 예외로 코드가 구조를 고친 경우(`attempts[].normalization`)에는 고친 계획을 저장 형식으로 보낸다. 이때 `null`인 `hitl_reason`은 빠져 있다.
+
+### 코드가 고치는 구조 오류 (KAN-108)
+
+답이 하나로 정해지는 구조 오류는 모델을 다시 부르지 않고 `src/generator/normalize.ts`가 고친다. `stats.repairs`에는 세지 않는다.
+
+| `repairs[].kind` | 고치는 것 | 고치지 않고 모델에 넘기는 경우 |
+|---|---|---|
+| `output_port_restored` | Output의 빠진 입력 포트 선언을 최종 검토에서 오는 연결로 복원 | 연결이 없거나 둘 이상, 출처가 최종 검토가 아님 |
+| `review_input_connected` | 최종 검토가 받지 않는 원본 입력을 같은 이름의 포트로 연결(포트가 없으면 함께 선언) | 그 이름의 포트가 이미 다른 출처를 받음, 타입이나 내부 필드가 다름 |
+| `review_input_declared` | 원본 연결은 있는데 최종 검토에 포트 선언이 없으면 원본과 같게 선언 | 그 포트로 오는 연결이 둘 이상 |
+| `review_input_required` | 필수 원본을 받는 검토 포트가 선택 입력이면 필수로 되돌림 | 타입이나 내부 필드가 다름 |
+| `duplicate_prerequisite_removed` | 앞 작업의 결과를 `kind=input` 선행 조건에 또 적은 항목만 제거. 포트와 연결은 유지 | 앞 작업에서 오는 연결이 없음, 이름이 Input 포트와 같음, 요청의 `materials`에 `not_provided` 자료가 하나라도 있음 |
+| `rationale_without_guidance` | `guidance`가 비었는데 참고 근거를 적었으면 `model_proposal`로 바꿈. 이유는 유지 | `guidance`가 있음 |
+
+사람(`human`)·도구(`tool`) 선행 조건과 아직 받지 못한 외부 자료는 어떤 경우에도 빼지 않는다. 자료의 ID와 포트 이름이 다를 수 있어 이름으로는 가려낼 수 없으므로, `not_provided` 자료가 있으면 `duplicate_prerequisite_removed`는 하지 않는다. 고친 계획이 모든 검사를 통과할 때만 쓴다. 고칠 수 없는 오류가 하나라도 남으면 아무것도 고치지 않고 원래 답과 오류를 모델에 보낸다.
+
+고친 기록은 `attempts[].normalization`에 남는다. `repairs`는 고친 곳의 목록이고 `original_errors`는 고치기 전의 검증 오류다. 모델의 원래 답은 `attempts[].candidate`에 그대로 있다. KAN-108 전의 기록은 `repairs` 대신 `node_id`와 `input_port`를 가진다(Output 포트 복원만 있었다).
 
 ```powershell
 npm.cmd run generate -- --input examples/generator/request.json --max-repairs 1 --max-api-retries 0 --timeout-ms 120000 --max-output-tokens 10000
 ```
 
 호출 횟수·입력 길이·출력 토큰·시간을 제한하지만 **원화/달러 비용의 강제 상한과 입력 토큰의 사전 정밀 계산은 아직 구현하지 않았다.** 사용량은 공급자가 반환한 값을 합산하고, 누락 응답이 있으면 `usage_complete=false`다. 알 수 없는 비용을 0으로 확정하지 않는다. 취소와 타임아웃은 이미 발생한 공급자 사용량을 되돌리지 않는다.
+
+## 지시문 버전
+
+`src/generator/prompt.ts`의 `PROMPT_VERSION`은 생성 기록의 `prompt_version`에 남는다. 지시문을 바꾸면 올린다.
+
+| 버전 | 바뀐 것 |
+|---|---|
+| `workflow-generator-0.7.0` (KAN-108) | 예시 계획의 소재를 시험 요청과 겹치지 않는 별자리 관측 카드로 바꿨다. 규칙은 그대로다 |
+| `workflow-generator-0.6.0` (KAN-108) | 짧은 요청과 그 계획 전체를 좋은 예시로 넣고, 예시와 겹치는 마지막 연결 예시를 뺐다 |
+| `workflow-generator-0.5.0` (KAN-108) | 첫 채점에서 약했던 곳의 규칙을 고쳤다. 결과물(`deliverable`)은 계획이 아니라 사용자가 받을 것으로 적기, 요청에 본문이 있는 자료를 다시 요구하지 않기, `before_run`은 확인할 결과를 받아 쓰는 다음 작업에 붙이기, 도구가 필요한 일은 등록된 도구가 없어도 선행 조건으로 적기, 수량 조건은 계산해 보고 안 맞으면 묻기, 완료 조건은 결과물로 가릴 수 있게 적기, 포트는 `text`만 쓰기 |
+
+포트를 `text`만 쓰라는 것은 지시문의 규칙이다. 응답 Schema와 구조 검사는 지금처럼 `table`·`object`·`file_ref`도 받는다. 점수가 실제로 나아졌는지는 모델로 다시 재야 알 수 있다.
+
+예시 계획(`EXAMPLE_PLAN`)은 테스트에서 구조 검사를 통과하는지 확인한다. 예시를 바꿀 때는 `examples/generator/evaluation-cases.json`의 시험 요청 문장이나 주제를 쓰지 않는다. 시험 요청과 겹치면 점수가 규칙이 아니라 예시를 재게 된다.
 
 ## 검증 범위와 한계
 
@@ -153,6 +184,7 @@ npm.cmd run generate -- --input examples/generator/request.json --max-repairs 1 
 | `src/generator/prompt.ts` | 생성 Prompt, Context Builder |
 | `src/generator/provider.ts` | OpenAI Responses의 Structured Outputs, 거절·잘림·HTTP 오류 분류 |
 | `src/generator/validate.ts` | 구조·명시 정책 검사 |
+| `src/generator/normalize.ts` | 답이 하나인 구조 오류를 코드로 고침 |
 | `src/generator/generate.ts` | 생성·보정·재시도·기한·기록 |
 | `src/generator/cli.ts` | 자연어/JSON 입력, 질문 답변 재개, 결과 저장 |
 | `src/generator/demo.ts` | 실제 모델을 쓰지 않는 고정 예시 |

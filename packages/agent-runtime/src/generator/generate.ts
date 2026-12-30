@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { GeneratorRequestSchema, withoutNoneMarks, type DraftResponse, type GeneratorRequest } from './schema.js';
 import type { Validation, Issue } from './validate.js';
-import { validateGeneratedCandidate, type OutputPortRepair } from './normalize.js';
+import { validateGeneratedCandidate, type Normalization } from './normalize.js';
 import { buildContext, PROMPT_VERSION, SYSTEM_PROMPT } from './prompt.js';
 import { GenerationError, type GenerationProvider, type Usage } from './provider.js';
 export const LimitsSchema = z.object({
@@ -24,7 +24,7 @@ export interface GenerationRecord {
   validation: Validation | null; human_review_required: boolean;
   error: { code: string; message: string } | null;
   stats: { model_calls: number; api_retries: number; repairs: number; usage: Usage; usage_complete: boolean };
-  attempts: { version: number; candidate: unknown; normalization?: OutputPortRepair; validation: Validation; changes: string[]; response_id: string | null }[];
+  attempts: { version: number; candidate: unknown; normalization?: Normalization; validation: Validation; changes: string[]; response_id: string | null }[];
 }
 function changes(previous: unknown, next: unknown, path = '$', result: string[] = []): string[] {
   if (JSON.stringify(previous) === JSON.stringify(next)) return result;

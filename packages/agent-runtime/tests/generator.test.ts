@@ -2,14 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { DraftResponseSchema, GeneratorRequestSchema, responseJsonSchema, type DraftResponse } from '../src/generator/schema.js';
+import { DraftResponseSchema, GeneratedDraftSchema, GeneratorRequestSchema, responseJsonSchema, type DraftResponse } from '../src/generator/schema.js';
 import { validateDraft } from '../src/generator/validate.js';
 import { generateWorkflow } from '../src/generator/generate.js';
 import { DEMO_REQUEST, sampleDraft, demoProvider } from '../src/generator/demo.js';
 import { createOpenAIProvider, GenerationError, type GenerationProvider } from '../src/generator/provider.js';
+import { assessReadiness } from '../src/execution/readiness.js';
 import { runTask } from '../src/task/session.js';
-import { buildContext, SYSTEM_PROMPT } from '../src/generator/prompt.js';
+import { buildContext, EXAMPLE_PLAN, EXAMPLE_REQUEST, PROMPT_VERSION, SYSTEM_PROMPT } from '../src/generator/prompt.js';
 const input = () => structuredClone(DEMO_REQUEST);
+/** The demo request with its materials already given: the code removes a duplicate prerequisite only then (KAN-108). */
+const materialsGiven = () => { const r = input(); for (const m of r.materials) m.availability = 'provided'; return r; };
 const draft = () => sampleDraft();
 const node = (d: DraftResponse, id: string) => d.workflow!.nodes.find(n => n.id === id)!;
 function blocked(edit: (d: DraftResponse) => void, code: string) {
@@ -48,7 +51,8 @@ test('실패 기록의 마지막 edge로 유일한 Output 입력 선언을 복�
   assert.equal(record.outcome, 'draft');
   assert.equal(record.stats.repairs, 0);
   assert.deepEqual(record.attempts[0]!.candidate, raw);
-  assert.deepEqual(record.attempts[0]!.normalization?.original_errors, first.validation.errors);
+  assert.deepEqual(record.attempts[0]!.normalization, { original_errors: first.validation.errors,
+    repairs: [{ kind: 'output_port_restored', node_id: 'output', port: raw.workflow!.edges.at(-1)!.target_port, source: `final_review.${raw.workflow!.edges.at(-1)!.source_port}` }] });
   const expected = structuredClone(raw);
   node(expected,'output').input_ports = [structuredClone(node(expected,'final_review').output_ports[0]!)];
   // The recorded response predates task.partial_input (KAN-48): it reads as false.
@@ -96,7 +100,7 @@ test('모호한 연결, 잘못된 참조, 형식 및 순서 오류는 로컬 복
   }
 });
 
-test('중간 결과를 input 선행 조건에 중복 선언하면 정확한 보정 위치와 출처를 모델에 전달한다', async () => {
+test('중복 선행 조건이 코드로 고칠 수 없는 오류와 함께 오면 답을 그대로 두고 정확한 보정 위치와 출처를 모델에 전달한다', async () => {
   const candidate = draft();
   const review = node(candidate, 'review');
   review.task!.prerequisites = [
@@ -105,9 +109,10 @@ test('중간 결과를 input 선행 조건에 중복 선언하면 정확한 보�
   ];
   const corrected = structuredClone(candidate);
   node(corrected, 'review').task!.prerequisites.pop();
+  node(candidate, 'review').task!.requirement_refs = [];
   const provider = sequence([candidate, corrected]);
   const contexts: string[] = [];
-  const result = await generateWorkflow(input(), { ...provider, generate(call) {
+  const result = await generateWorkflow(materialsGiven(), { ...provider, generate(call) {
     contexts.push(call.context);
     return provider.generate(call);
   } });
@@ -541,24 +546,205 @@ test('임의 Node 이름에서도 원본 전달 검사', () => {
   for (const e of d.workflow!.edges) if (e.source_node === 'input') e.source_node = 'materials';
   assert.equal(validateDraft(d, input()).validation.passed, true);
 });
-test('원본 누락 오류가 보정 요청에 전달되어 복구', async () => {
-  const broken = draft();
-  node(broken, 'review').input_ports = node(broken, 'review').input_ports.filter(p => p.name !== 'source');
-  broken.workflow!.edges = broken.workflow!.edges.filter(e => !(e.target_node === 'review' && e.target_port === 'source'));
+// The review asks for the original under its own name, but that port takes the summary: which one was meant is a choice.
+function originalReplacedBySummary() {
+  const d = draft();
+  node(d, 'review').input_ports.find(p => p.name === 'source')!.name = 'proposals';
+  Object.assign(d.workflow!.edges.find(e => e.target_node === 'review' && e.target_port === 'source')!, { source_node: 'summarize', source_port: 'result', target_port: 'proposals' });
+  return d;
+}
+test('답이 하나가 아닌 원본 누락은 보정 요청에 전달되어 복구', async () => {
+  const broken = originalReplacedBySummary();
   let calls = 0;
   const provider: GenerationProvider = { model: 'test', mode: 'test', async generate(args) {
-    if (calls++) assert.match(args.context, /REVIEW_ORIGINAL_INPUT_MISSING/);
+    if (calls++) {
+      assert.match(args.context, /REVIEW_ORIGINAL_INPUT_MISSING/);
+      assert.deepEqual(JSON.parse(args.context).repair.previous_candidate, broken);
+    }
     return { value: calls === 1 ? broken : draft(), usage: null, response_id: null };
   } };
   const result = await generateWorkflow(input(), provider);
   assert.equal(result.outcome, 'draft');
   assert.equal(result.stats.repairs, 1);
+  assert.equal(result.attempts[0]!.normalization, undefined);
 });
 test('원본 누락이 보정 한도까지 지속되면 draft로 승인하지 않음', async () => {
-  const broken = draft();
-  node(broken, 'review').input_ports = node(broken, 'review').input_ports.filter(p => p.name !== 'source');
-  broken.workflow!.edges = broken.workflow!.edges.filter(e => !(e.target_node === 'review' && e.target_port === 'source'));
-  const result = await generateWorkflow(input(), sequence([broken]), { maxRepairs: 1 });
+  const result = await generateWorkflow(input(), sequence([originalReplacedBySummary()]), { maxRepairs: 1 });
   assert.equal(result.outcome, 'failed');
   assert.equal(result.stats.repairs, 1);
+});
+
+// KAN-108: errors with a single possible answer are repaired without asking the model again.
+/** One call only. The raw reply stays in the record, next to the repairs and the errors they settled. */
+async function repairedByCode(raw: DraftResponse, request = input()) {
+  const before = structuredClone(raw);
+  const r = await generateWorkflow(request, sequence([raw]), { maxRepairs: 0 });
+  assert.equal(r.outcome, 'draft', JSON.stringify(r.validation?.errors));
+  assert.deepEqual([r.stats.model_calls, r.stats.repairs, r.attempts.length], [1, 0, 1]);
+  const [attempt] = r.attempts;
+  assert.deepEqual(attempt!.candidate, before);
+  assert.deepEqual(attempt!.normalization!.original_errors, validateDraft(before, request).validation.errors);
+  assert.equal(validateDraft(r.response, request).validation.passed, true);
+  return { plan: r.response!, repairs: attempt!.normalization!.repairs };
+}
+/** The code leaves the reply alone and the model is asked again with it. */
+async function leftToModel(raw: DraftResponse, code: string, request = input()) {
+  const before = structuredClone(raw), contexts: string[] = [], provider = sequence([raw, draft()]);
+  const r = await generateWorkflow(request, { ...provider, generate(call) { contexts.push(call.context); return provider.generate(call); } });
+  assert.equal(r.stats.model_calls, 2);
+  assert.equal(r.attempts[0]!.normalization, undefined);
+  const { repair } = JSON.parse(contexts[1]!);
+  assert.deepEqual(repair.previous_candidate, before);
+  assert.ok(repair.validation_errors.some((e: { code: string }) => e.code === code), JSON.stringify(repair.validation_errors));
+}
+const toReview = (d: DraftResponse, port: string) => d.workflow!.edges.filter(e => e.target_node === 'review' && e.target_port === port);
+const removeReviewLink = (d: DraftResponse, port: string) => { d.workflow!.edges = d.workflow!.edges.filter(e => !(e.target_node === 'review' && e.target_port === port)); };
+const removeReviewPort = (d: DraftResponse, port: string) => { node(d, 'review').input_ports = node(d, 'review').input_ports.filter(p => p.name !== port); };
+
+test('코드 보정: 최종 검토에 빠진 원본 입력의 포트와 연결을 코드가 더한다', async () => {
+  const raw = draft(); removeReviewPort(raw, 'source'); removeReviewLink(raw, 'source');
+  const { plan, repairs } = await repairedByCode(raw);
+  assert.deepEqual(repairs, [{ kind: 'review_input_connected', node_id: 'review', port: 'proposals', source: 'input.proposals' }]);
+  assert.deepEqual(node(plan, 'review').input_ports.at(-1), node(plan, 'input').output_ports[0]);
+  assert.deepEqual(plan.workflow!.edges, [...raw.workflow!.edges, { source_node: 'input', source_port: 'proposals', target_node: 'review', target_port: 'proposals' }]);
+});
+test('코드 보정: 원본과 같은 이름의 포트가 비어 있으면 그 포트에 잇고, 여러 원본이 빠져도 이름으로 각각 잇는다', async () => {
+  const raw = draft();
+  removeReviewLink(raw, 'requirements'); // declared, not connected
+  removeReviewPort(raw, 'source'); removeReviewLink(raw, 'source'); // neither
+  const { plan, repairs } = await repairedByCode(raw);
+  assert.deepEqual(repairs.map(r => r.kind === 'review_input_connected' && r.source), ['input.proposals', 'input.requirements']);
+  assert.equal(node(plan, 'review').input_ports.filter(p => p.name === 'requirements').length, 1);
+  assert.equal(toReview(plan, 'requirements').length, 1);
+});
+test('코드 보정: 이미 있는 원본 연결은 바꾸지 않고 빠진 포트 선언과 낮춘 필수 여부만 되돌린다', async () => {
+  const undeclared = draft(); removeReviewPort(undeclared, 'source');
+  const first = await repairedByCode(undeclared);
+  assert.deepEqual(first.repairs, [{ kind: 'review_input_declared', node_id: 'review', port: 'source', source: 'input.proposals' }]);
+  const lowered = draft(); node(lowered, 'review').input_ports.find(p => p.name === 'source')!.required = false;
+  const second = await repairedByCode(lowered);
+  assert.deepEqual(second.repairs, [{ kind: 'review_input_required', node_id: 'review', port: 'source', source: 'input.proposals' }]);
+  for (const { plan } of [first, second]) assert.deepEqual(plan.workflow!.edges, draft().workflow!.edges);
+});
+test('코드 보정 제외: 원본 자리에 다른 출처가 있거나, 포트 이름이나 형식이 달라 고를 것이 남으면 모델에게 넘긴다', async () => {
+  await leftToModel(originalReplacedBySummary(), 'REVIEW_ORIGINAL_INPUT_MISSING');
+  const otherName = draft(); removeReviewLink(otherName, 'source');
+  await leftToModel(otherName, 'UNCONNECTED_INPUT');
+  const twoSources = draft(); twoSources.workflow!.edges.push({ source_node: 'summarize', source_port: 'result', target_node: 'review', target_port: 'source' });
+  await leftToModel(twoSources, 'MULTIPLE_INPUT_SOURCES');
+  const otherType = draft(); node(otherType, 'review').input_ports.find(p => p.name === 'source')!.type = 'file_ref';
+  await leftToModel(otherType, 'PORT_TYPE_MISMATCH');
+});
+test('코드 보정: 앞 단계 결과를 중복 선언한 선행 조건만 빼고 포트와 연결, 나머지 선행 조건은 그대로 둔다', async () => {
+  const raw = draft();
+  const kept = [
+    { kind: 'input' as const, input_port: 'requirements', description: '사용자 조건' },
+    { kind: 'human' as const, input_port: null, description: '담당자 면담' },
+    { kind: 'tool' as const, input_port: null, description: 'PDF 저장' },
+  ];
+  node(raw, 'review').task!.prerequisites = [kept[0]!, { kind: 'input', input_port: 'data', description: '직전 작업의 초안' }, kept[1]!, kept[2]!];
+  const { plan, repairs } = await repairedByCode(raw, materialsGiven());
+  assert.deepEqual(repairs, [{ kind: 'duplicate_prerequisite_removed', node_id: 'review', port: 'data', source: 'write.result' }]);
+  assert.deepEqual(node(plan, 'review').task!.prerequisites, kept);
+  assert.deepEqual(node(plan, 'review').input_ports, node(raw, 'review').input_ports);
+  assert.deepEqual(plan.workflow!.edges, raw.workflow!.edges);
+});
+test('코드 보정 제외: 사람·도구 선행 조건과 아직 받지 못한 외부 자료는 빼지 않고 모델에게 넘긴다', async () => {
+  const withPrerequisite = (pre: { kind: 'input' | 'human' | 'tool'; input_port: string | null }) => {
+    const d = draft(); node(d, 'review').task!.prerequisites = [{ ...pre, description: '필요한 것' }]; return d;
+  };
+  for (const pre of [
+    { kind: 'human', input_port: 'data' }, { kind: 'tool', input_port: 'data' }, // even when they name an earlier step's result
+    { kind: 'input', input_port: 'field_notes' }, { kind: 'input', input_port: null }, // nothing supplies it
+  ] as const) await leftToModel(withPrerequisite(pre), 'INVALID_PREREQUISITE', materialsGiven());
+  // The request itself says this material has not arrived, although an earlier step feeds a port of that name.
+  const request = materialsGiven(); request.materials.push({ id: 'data', name: '설문 원본', availability: 'not_provided', description: '아직 받지 못함' });
+  await leftToModel(withPrerequisite({ kind: 'input', input_port: 'data' }), 'INVALID_PREREQUISITE', request);
+});
+test('코드 보정 제외: 받지 못한 자료의 ID와 선행 조건의 포트 이름이 달라도 빼지 않고 모델에게 넘긴다', async () => {
+  // The step asks for the interviews as interview_notes, a port that an earlier step feeds.
+  const raw = draft(), compare = node(raw, 'compare');
+  compare.input_ports.find(p => p.name === 'data')!.name = 'interview_notes';
+  raw.workflow!.edges.find(e => e.target_node === 'compare' && e.target_port === 'data')!.target_port = 'interview_notes';
+  compare.task!.prerequisites = [{ kind: 'input', input_port: 'interview_notes', description: '인터뷰 기록' }];
+  const withInterviews = (availability: 'provided' | 'not_provided') => {
+    const r = materialsGiven(); r.materials.push({ id: 'interviews', name: '인터뷰 기록', availability, description: '사용자 인터뷰' }); return r;
+  };
+  await leftToModel(raw, 'INVALID_PREREQUISITE', withInterviews('not_provided'));
+  // Only the missing material holds the repair back: the same reply is repaired once the material is there.
+  const { repairs } = await repairedByCode(raw, withInterviews('provided'));
+  assert.deepEqual(repairs, [{ kind: 'duplicate_prerequisite_removed', node_id: 'compare', port: 'interview_notes', source: 'summarize.result' }]);
+});
+test('코드 보정: guidance가 비었으면 참고 근거를 모델 제안으로 바꾸고 이유는 남긴다', async () => {
+  const raw = draft(), reason = '목적에 맞춰 기준을 수정했다.';
+  node(raw, 'compare').task!.rationale = { kind: 'reference_adapted', reference_id: 'guide', location: 'section-2', reason };
+  node(raw, 'write').task!.rationale.reference_id = 'guide';
+  const { plan, repairs } = await repairedByCode(raw);
+  assert.deepEqual(repairs, [
+    { kind: 'rationale_without_guidance', node_id: 'compare', reference_id: 'guide', location: 'section-2' },
+    { kind: 'rationale_without_guidance', node_id: 'write', reference_id: 'guide', location: null },
+  ]);
+  assert.deepEqual(node(plan, 'compare').task!.rationale, { kind: 'model_proposal', reference_id: null, location: null, reason });
+  // With guidance, which reference was meant is a choice.
+  const request = input(); request.guidance = [{ id: 'other', location: '1', content: '동일 기준으로 비교한다.' }];
+  await leftToModel(raw, 'UNKNOWN_REFERENCE', request);
+});
+test('코드 보정: 여러 종류를 한 번에 고치고, 고칠 수 없는 오류가 하나라도 있으면 아무것도 고치지 않는다', async () => {
+  const raw = draft();
+  removeReviewPort(raw, 'source'); removeReviewLink(raw, 'source');
+  node(raw, 'output').input_ports = [];
+  node(raw, 'write').task!.prerequisites = [{ kind: 'input', input_port: 'comparison', description: '비교표' }];
+  node(raw, 'compare').task!.rationale.location = '1쪽';
+  const { repairs } = await repairedByCode(structuredClone(raw), materialsGiven());
+  assert.deepEqual(repairs.map(r => r.kind), ['output_port_restored', 'review_input_connected', 'duplicate_prerequisite_removed', 'rationale_without_guidance']);
+  node(raw, 'review').task!.requirement_refs = [];
+  await leftToModel(raw, 'REVIEW_REQUIREMENT_GAP', materialsGiven());
+});
+
+// KAN-108: the rules for the weak spots of the first scoring. Wording is checked only where a rule could silently vanish.
+test('지시문 버전이 올라가고 생성 기록에 남는다', async () => {
+  assert.equal(PROMPT_VERSION, 'workflow-generator-0.7.0');
+  assert.equal((await generateWorkflow(input(), sequence([draft()]))).prompt_version, PROMPT_VERSION);
+});
+test('지시문은 첫 채점의 약한 곳을 다루고 서로 어긋나는 옛 규칙을 남기지 않는다', () => {
+  const line = (start: string) => SYSTEM_PROMPT.split('\n').find(l => l.startsWith(start)) ?? assert.fail(start);
+  assert.match(line('- draft이면'), /intent\.deliverable에는 이 계획이 아니라 .*받을 결과물/);
+  assert.match(line('- user_request에 본문이 있는 자료'), /\[첨부 자료: 이름\].*Input 포트를 또 만들지 말고/);
+  assert.match(line('- before_run은 그 작업이 시작되기 전에'), /결과를 입력으로 받는 바로 다음 작업에 붙인다/);
+  assert.match(line('- AI 단계는 글만 쓴다'), /웹 검색.*kind=tool.*반드시 적는다/);
+  assert.match(line('- 시간·개수·분량·금액'), /계산.*needs_clarification/);
+  assert.match(line('- completion_criteria는'), /예\/아니오.*final_review도 같다/);
+  assert.match(line('- 모든 포트는 type=text'), /fields=\[\]/);
+  assert.doesNotMatch(SYSTEM_PROMPT, /object\/table은|내부 필드 type은/); // the old rules that taught non-text ports
+});
+test('지시문의 예시 계획은 고칠 것 없이 구조 검사를 통과하고, 자료를 넣고 확인하면 앱에서 실행할 수 있다', async () => {
+  const request = GeneratorRequestSchema.parse({ request: EXAMPLE_REQUEST, execution_input_mode: 'request' });
+  const checked = validateDraft(EXAMPLE_PLAN, request, GeneratedDraftSchema);
+  assert.deepEqual(checked.validation.errors, []);
+  const record = await generateWorkflow(request, sequence([EXAMPLE_PLAN]), { maxRepairs: 0 });
+  assert.equal(record.outcome, 'draft'); assert.equal(record.attempts[0]!.normalization, undefined);
+  assert.ok(SYSTEM_PROMPT.includes(`요청: ${EXAMPLE_REQUEST}\n응답: ${JSON.stringify(EXAMPLE_PLAN)}\n`));
+  // The example has every field a reply must have, so it does not teach leaving one out.
+  const taskFields: string[][] = [];
+  (function visit(v: unknown): void {
+    if (!v || typeof v !== 'object') return;
+    const { required } = v as { required?: unknown };
+    if (Array.isArray(required) && required.includes('hitl_policy')) taskFields.push([...required].sort());
+    for (const x of Object.values(v)) visit(x);
+  })(responseJsonSchema());
+  assert.equal(taskFields.length, 1);
+  for (const n of EXAMPLE_PLAN.workflow.nodes) if (n.task) assert.deepEqual(Object.keys(n.task).sort(), taskFields[0]);
+  // It shows the rules it stands for: text ports, one port for the missing material, a confirmation on the step after the result.
+  const workflow = checked.response!.workflow!;
+  assert.deepEqual(assessReadiness(workflow, { user_request: EXAMPLE_REQUEST, star_memo: '메모' }), { status: 'ready', issues: [] });
+  assert.deepEqual(assessReadiness(workflow, { user_request: EXAMPLE_REQUEST }).issues.map(i => i.code), ['MISSING_INPUT']);
+  assert.deepEqual(workflow.nodes.filter(n => n.task?.hitl_policy === 'before_run').map(n => n.id), ['write_card']);
+});
+test('지시문의 예시 계획은 시험 요청과 소재가 겹치지 않는다', async () => {
+  const cases = JSON.parse(await readFile(new URL('../examples/generator/evaluation-cases.json', import.meta.url), 'utf8')) as { id: string; input: { request: string } }[];
+  assert.ok(cases.length > 0);
+  for (const word of ['별자리', '관측', '밤하늘', '조카']) {
+    assert.ok(EXAMPLE_REQUEST.includes(word), word); // a new example needs its own words here
+    assert.deepEqual(cases.filter(c => JSON.stringify(c).includes(word)).map(c => c.id), [], word);
+  }
 });
