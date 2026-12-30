@@ -78,7 +78,7 @@ it("renders partial output and exposes reuse, exclusion and actual missing ports
   expect(screen.getByText(/결과를 다시 쓴 단계 1개/)).toHaveTextContent("Run 12345678에서 실패한 단계를 빼고 계속했습니다");
   fireEvent.click(screen.getByText("실행 흐름 보기"));
   expect(view.container.querySelector(".graph-step[data-status='Skipped']")).toHaveTextContent("건너뜀");
-  expect(screen.getByText("시도 1 · 재사용")).toBeVisible();
+  expect(screen.getByRole("button", { name: /시도 1 · 재사용/ })).toBeVisible();
   fireEvent.click(screen.getByText("Steps"));
   fireEvent.click(screen.getByRole("button", { name: /정리.*완료 · 재사용됨/ }));
   expect(screen.getByText(/이 실행에서는 모델을/)).toHaveTextContent("Run 12345678");
@@ -103,7 +103,7 @@ it("keeps reuse in history only after failed revision and counts failed blockers
   expect(stepNotes(graph, record)["분석"].summary).toContain("앞 단계 ‘정리’ 외 1개");
   show(record);
   fireEvent.click(await screen.findByText("실행 흐름 보기"));
-  fireEvent.click(screen.getByText("시도 1 · 재사용"));
+  fireEvent.click(screen.getByRole("button", { name: /시도 1 · 재사용/ }));
   expect(screen.queryByText(/모델을 부르지/)).toBeNull();
   expect(screen.queryByText(/재사용됨/)).toBeNull();
   expect(screen.getByText("Run 12345678의 결과")).toBeVisible();
@@ -137,10 +137,10 @@ it("uses summary flags in Runs and never shows the source ID there", async () =>
     { ...run, partial: undefined, resumed_from: undefined },
     { ...run, runId: crypto.randomUUID(), files: [], status: "failed" },
   ], warnings: [] });
-  render(<RunsPage />);
-  expect(await screen.findAllByText(/이어한 실행/)).toHaveLength(2);
-  expect(screen.getAllByText(/부분 결과/)).toHaveLength(1);
-  expect(screen.queryByText(/12345678/)).toBeNull();
+  const { container } = render(<RunsPage />);
+  expect(await screen.findAllByRole("button", { name: /이어한 실행/ })).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: /부분 결과/ })).toHaveLength(1);
+  expect(container).not.toHaveTextContent("12345678");
 });
 
 it("asks for a run that an app closing cut off once its record can be told apart", async () => {

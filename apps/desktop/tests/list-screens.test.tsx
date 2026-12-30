@@ -47,7 +47,7 @@ function open(path: string) {
 }
 const main = () => within(screen.getByRole("main"));
 /** The texts of a row, column by column. */
-const row = (name: RegExp) => Array.from(main().getByRole("button", { name }).querySelectorAll("strong, small, .status"), part => part.textContent!.replace(/\u00a0/g, " "));
+const row = (name: RegExp) => Array.from(main().getByRole("button", { name }).querySelectorAll("strong, small, .status"), part => part.textContent);
 
 it("writes days without seconds and keeps unreadable times in one group", () => {
   const times = [at(2026, 11, 29, 0, 1), at(2026, 11, 28, 23, 59), at(2026, 11, 27, 9, 0), at(2025, 11, 27, 9, 0), "언제인지 모름", ""];
@@ -58,7 +58,7 @@ it("writes days without seconds and keeps unreadable times in one group", () => 
 
 it("tells each plan's runs, its last state and what stopped it", async () => {
   open("/workflows");
-  await main().findByText(/실행 3번/);
+  await main().findByRole("button", { name: /실행 3번/ });
   expect(main().getByRole("heading", { level: 1 })).toHaveTextContent("Workflows 5");
   expect(row(/비교 보고서/)).toEqual(["비교 보고서", "실행 3번 · 마지막 실행 승인 대기 · 결정함", "오늘 오후 2:42"]);
   expect(row(/회의록 정리본/)).toEqual(["회의록 정리본", "아직 실행하지 않음", "오늘 오후 2:42"]);
@@ -87,7 +87,7 @@ it("keeps the plans when the runs cannot be read, and reads them again", async (
   open("/workflows");
   expect(await main().findByText(/저장 기록을 조회하지 못했습니다/)).toBeVisible();
   expect(row(/비교 보고서/)).toEqual(["비교 보고서", "오늘 오후 2:42"]);
-  expect(main().queryByText(/아직 실행하지 않음/)).toBeNull();
+  expect(screen.getByRole("main")).not.toHaveTextContent("아직 실행하지 않음");
   lists.list_runs = good;
   fireEvent.click(main().getByRole("button", { name: "다시 조회" }));
   expect(await main().findByText("아직 실행하지 않음")).toBeVisible();
@@ -199,7 +199,7 @@ async function openRuns(items = history_, warnings: unknown[] = []) {
 }
 /** The rows inside a named part, each as its texts. */
 const rows = (part: HTMLElement) =>
-  Array.from(part.querySelectorAll(".record-row"), item => Array.from(item.querySelectorAll(".status, strong, small, .run-action"), text => text.textContent!.replace(/\u00a0/g, " ")).filter(Boolean));
+  Array.from(part.querySelectorAll(".record-row"), item => Array.from(item.querySelectorAll(".status, strong, small, .run-action"), text => text.textContent).filter(Boolean));
 
 it("puts the runs that ask for something first and says where each leads", async () => {
   await openRuns();
@@ -240,8 +240,8 @@ it("does not say a decided run was run again, though its task goes on in a next 
 
 it("numbers no run when some records were not read", async () => {
   await openRuns(history_, [warning]);
-  expect(main().queryByText(/번째 실행/)).toBeNull();
-  expect(main().getByText(/^그 뒤 다시 실행함/)).toBeVisible();
+  expect(screen.getByRole("main")).toHaveTextContent("그 뒤 다시 실행함");
+  expect(screen.getByRole("main")).not.toHaveTextContent("번째 실행");
 });
 
 it("finds runs by title, number and state, and keeps the place each has in its task", async () => {
