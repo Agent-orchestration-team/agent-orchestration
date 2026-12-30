@@ -79,10 +79,12 @@ function connectOriginalsToReview({ nodes, edges }: Workflow): StructureRepair[]
 function removeDuplicatePrerequisites({ nodes, edges }: Workflow, request: GeneratorRequest): StructureRepair[] {
   const steps = new Set(nodes.filter(n => n.type === 'work_step').map(n => n.id)), repairs: StructureRepair[] = [];
   const inputPorts = new Set(nodes.filter(n => n.type === 'input').flatMap(n => n.output_ports.map(p => p.name)));
-  const notArrived = new Set(request.materials.filter(m => m.availability === 'not_provided').map(m => m.id));
+  // A port may be named differently from the material it stands for, so names cannot tell which prerequisite means material
+  // that has not arrived. With any such material in the request, every input prerequisite is left to the model.
+  if (request.materials.some(m => m.availability === 'not_provided')) return repairs;
   for (const n of nodes) if (n.task) n.task.prerequisites = n.task.prerequisites.filter(pre => {
-    // A name of an Input port or of missing material may mean the user's material, not the earlier step's result.
-    if (pre.kind !== 'input' || !pre.input_port || inputPorts.has(pre.input_port) || notArrived.has(pre.input_port)) return true;
+    // A name of an Input port may mean the user's material, not the earlier step's result.
+    if (pre.kind !== 'input' || !pre.input_port || inputPorts.has(pre.input_port)) return true;
     const edge = only(edges.filter(e => e.target_node === n.id && e.target_port === pre.input_port));
     if (!edge || !steps.has(edge.source_node) || !n.input_ports.some(p => p.name === pre.input_port)) return true;
     repairs.push({ kind: 'duplicate_prerequisite_removed', node_id: n.id, port: pre.input_port, source: `${edge.source_node}.${edge.source_port}` });

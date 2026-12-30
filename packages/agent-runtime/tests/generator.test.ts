@@ -11,6 +11,8 @@ import { assessReadiness } from '../src/execution/readiness.js';
 import { runTask } from '../src/task/session.js';
 import { buildContext, EXAMPLE_PLAN, EXAMPLE_REQUEST, PROMPT_VERSION, SYSTEM_PROMPT } from '../src/generator/prompt.js';
 const input = () => structuredClone(DEMO_REQUEST);
+/** The demo request with its materials already given: the code removes a duplicate prerequisite only then (KAN-108). */
+const materialsGiven = () => { const r = input(); for (const m of r.materials) m.availability = 'provided'; return r; };
 const draft = () => sampleDraft();
 const node = (d: DraftResponse, id: string) => d.workflow!.nodes.find(n => n.id === id)!;
 function blocked(edit: (d: DraftResponse) => void, code: string) {
@@ -110,7 +112,7 @@ test('중복 선행 조건이 코드로 고칠 수 없는 오류와 함께 오�
   node(candidate, 'review').task!.requirement_refs = [];
   const provider = sequence([candidate, corrected]);
   const contexts: string[] = [];
-  const result = await generateWorkflow(input(), { ...provider, generate(call) {
+  const result = await generateWorkflow(materialsGiven(), { ...provider, generate(call) {
     contexts.push(call.context);
     return provider.generate(call);
   } });
@@ -641,7 +643,7 @@ test('코드 보정: 앞 단계 결과를 중복 선언한 선행 조건만 빼�
     { kind: 'tool' as const, input_port: null, description: 'PDF 저장' },
   ];
   node(raw, 'review').task!.prerequisites = [kept[0]!, { kind: 'input', input_port: 'data', description: '직전 작업의 초안' }, kept[1]!, kept[2]!];
-  const { plan, repairs } = await repairedByCode(raw);
+  const { plan, repairs } = await repairedByCode(raw, materialsGiven());
   assert.deepEqual(repairs, [{ kind: 'duplicate_prerequisite_removed', node_id: 'review', port: 'data', source: 'write.result' }]);
   assert.deepEqual(node(plan, 'review').task!.prerequisites, kept);
   assert.deepEqual(node(plan, 'review').input_ports, node(raw, 'review').input_ports);
@@ -654,10 +656,24 @@ test('코드 보정 제외: 사람·도구 선행 조건과 아직 받지 못한
   for (const pre of [
     { kind: 'human', input_port: 'data' }, { kind: 'tool', input_port: 'data' }, // even when they name an earlier step's result
     { kind: 'input', input_port: 'field_notes' }, { kind: 'input', input_port: null }, // nothing supplies it
-  ] as const) await leftToModel(withPrerequisite(pre), 'INVALID_PREREQUISITE');
+  ] as const) await leftToModel(withPrerequisite(pre), 'INVALID_PREREQUISITE', materialsGiven());
   // The request itself says this material has not arrived, although an earlier step feeds a port of that name.
-  const request = input(); request.materials.push({ id: 'data', name: '설문 원본', availability: 'not_provided', description: '아직 받지 못함' });
+  const request = materialsGiven(); request.materials.push({ id: 'data', name: '설문 원본', availability: 'not_provided', description: '아직 받지 못함' });
   await leftToModel(withPrerequisite({ kind: 'input', input_port: 'data' }), 'INVALID_PREREQUISITE', request);
+});
+test('코드 보정 제외: 받지 못한 자료의 ID와 선행 조건의 포트 이름이 달라도 빼지 않고 모델에게 넘긴다', async () => {
+  // The step asks for the interviews as interview_notes, a port that an earlier step feeds.
+  const raw = draft(), compare = node(raw, 'compare');
+  compare.input_ports.find(p => p.name === 'data')!.name = 'interview_notes';
+  raw.workflow!.edges.find(e => e.target_node === 'compare' && e.target_port === 'data')!.target_port = 'interview_notes';
+  compare.task!.prerequisites = [{ kind: 'input', input_port: 'interview_notes', description: '인터뷰 기록' }];
+  const withInterviews = (availability: 'provided' | 'not_provided') => {
+    const r = materialsGiven(); r.materials.push({ id: 'interviews', name: '인터뷰 기록', availability, description: '사용자 인터뷰' }); return r;
+  };
+  await leftToModel(raw, 'INVALID_PREREQUISITE', withInterviews('not_provided'));
+  // Only the missing material holds the repair back: the same reply is repaired once the material is there.
+  const { repairs } = await repairedByCode(raw, withInterviews('provided'));
+  assert.deepEqual(repairs, [{ kind: 'duplicate_prerequisite_removed', node_id: 'compare', port: 'interview_notes', source: 'summarize.result' }]);
 });
 test('코드 보정: guidance가 비었으면 참고 근거를 모델 제안으로 바꾸고 이유는 남긴다', async () => {
   const raw = draft(), reason = '목적에 맞춰 기준을 수정했다.';
@@ -679,15 +695,15 @@ test('코드 보정: 여러 종류를 한 번에 고치고, 고칠 수 없는 �
   node(raw, 'output').input_ports = [];
   node(raw, 'write').task!.prerequisites = [{ kind: 'input', input_port: 'comparison', description: '비교표' }];
   node(raw, 'compare').task!.rationale.location = '1쪽';
-  const { repairs } = await repairedByCode(structuredClone(raw));
+  const { repairs } = await repairedByCode(structuredClone(raw), materialsGiven());
   assert.deepEqual(repairs.map(r => r.kind), ['output_port_restored', 'review_input_connected', 'duplicate_prerequisite_removed', 'rationale_without_guidance']);
   node(raw, 'review').task!.requirement_refs = [];
-  await leftToModel(raw, 'REVIEW_REQUIREMENT_GAP');
+  await leftToModel(raw, 'REVIEW_REQUIREMENT_GAP', materialsGiven());
 });
 
 // KAN-108: the rules for the weak spots of the first scoring. Wording is checked only where a rule could silently vanish.
 test('지시문 버전이 올라가고 생성 기록에 남는다', async () => {
-  assert.equal(PROMPT_VERSION, 'workflow-generator-0.6.0');
+  assert.equal(PROMPT_VERSION, 'workflow-generator-0.7.0');
   assert.equal((await generateWorkflow(input(), sequence([draft()]))).prompt_version, PROMPT_VERSION);
 });
 test('지시문은 첫 채점의 약한 곳을 다루고 서로 어긋나는 옛 규칙을 남기지 않는다', () => {
@@ -720,7 +736,15 @@ test('지시문의 예시 계획은 고칠 것 없이 구조 검사를 통과하
   for (const n of EXAMPLE_PLAN.workflow.nodes) if (n.task) assert.deepEqual(Object.keys(n.task).sort(), taskFields[0]);
   // It shows the rules it stands for: text ports, one port for the missing material, a confirmation on the step after the result.
   const workflow = checked.response!.workflow!;
-  assert.deepEqual(assessReadiness(workflow, { user_request: EXAMPLE_REQUEST, plant_memo: '메모' }), { status: 'ready', issues: [] });
+  assert.deepEqual(assessReadiness(workflow, { user_request: EXAMPLE_REQUEST, star_memo: '메모' }), { status: 'ready', issues: [] });
   assert.deepEqual(assessReadiness(workflow, { user_request: EXAMPLE_REQUEST }).issues.map(i => i.code), ['MISSING_INPUT']);
   assert.deepEqual(workflow.nodes.filter(n => n.task?.hitl_policy === 'before_run').map(n => n.id), ['write_card']);
+});
+test('지시문의 예시 계획은 시험 요청과 소재가 겹치지 않는다', async () => {
+  const cases = JSON.parse(await readFile(new URL('../examples/generator/evaluation-cases.json', import.meta.url), 'utf8')) as { id: string; input: { request: string } }[];
+  assert.ok(cases.length > 0);
+  for (const word of ['별자리', '관측', '밤하늘', '조카']) {
+    assert.ok(EXAMPLE_REQUEST.includes(word), word); // a new example needs its own words here
+    assert.deepEqual(cases.filter(c => JSON.stringify(c).includes(word)).map(c => c.id), [], word);
+  }
 });

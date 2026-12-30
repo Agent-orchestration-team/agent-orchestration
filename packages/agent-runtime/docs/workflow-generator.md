@@ -135,10 +135,10 @@ Schema 원본은 `src/generator/schema.ts`, 자동 생성 JSON은 `schemas/workf
 | `review_input_connected` | 최종 검토가 받지 않는 원본 입력을 같은 이름의 포트로 연결(포트가 없으면 함께 선언) | 그 이름의 포트가 이미 다른 출처를 받음, 타입이나 내부 필드가 다름 |
 | `review_input_declared` | 원본 연결은 있는데 최종 검토에 포트 선언이 없으면 원본과 같게 선언 | 그 포트로 오는 연결이 둘 이상 |
 | `review_input_required` | 필수 원본을 받는 검토 포트가 선택 입력이면 필수로 되돌림 | 타입이나 내부 필드가 다름 |
-| `duplicate_prerequisite_removed` | 앞 작업의 결과를 `kind=input` 선행 조건에 또 적은 항목만 제거. 포트와 연결은 유지 | 앞 작업에서 오는 연결이 없음, 이름이 Input 포트나 `not_provided` 자료의 ID와 같음 |
+| `duplicate_prerequisite_removed` | 앞 작업의 결과를 `kind=input` 선행 조건에 또 적은 항목만 제거. 포트와 연결은 유지 | 앞 작업에서 오는 연결이 없음, 이름이 Input 포트와 같음, 요청의 `materials`에 `not_provided` 자료가 하나라도 있음 |
 | `rationale_without_guidance` | `guidance`가 비었는데 참고 근거를 적었으면 `model_proposal`로 바꿈. 이유는 유지 | `guidance`가 있음 |
 
-사람(`human`)·도구(`tool`) 선행 조건과 아직 받지 못한 외부 자료는 어떤 경우에도 빼지 않는다. 고친 계획이 모든 검사를 통과할 때만 쓴다. 고칠 수 없는 오류가 하나라도 남으면 아무것도 고치지 않고 원래 답과 오류를 모델에 보낸다.
+사람(`human`)·도구(`tool`) 선행 조건과 아직 받지 못한 외부 자료는 어떤 경우에도 빼지 않는다. 자료의 ID와 포트 이름이 다를 수 있어 이름으로는 가려낼 수 없으므로, `not_provided` 자료가 있으면 `duplicate_prerequisite_removed`는 하지 않는다. 고친 계획이 모든 검사를 통과할 때만 쓴다. 고칠 수 없는 오류가 하나라도 남으면 아무것도 고치지 않고 원래 답과 오류를 모델에 보낸다.
 
 고친 기록은 `attempts[].normalization`에 남는다. `repairs`는 고친 곳의 목록이고 `original_errors`는 고치기 전의 검증 오류다. 모델의 원래 답은 `attempts[].candidate`에 그대로 있다. KAN-108 전의 기록은 `repairs` 대신 `node_id`와 `input_port`를 가진다(Output 포트 복원만 있었다).
 
@@ -154,6 +154,7 @@ npm.cmd run generate -- --input examples/generator/request.json --max-repairs 1 
 
 | 버전 | 바뀐 것 |
 |---|---|
+| `workflow-generator-0.7.0` (KAN-108) | 예시 계획의 소재를 시험 요청과 겹치지 않는 별자리 관측 카드로 바꿨다. 규칙은 그대로다 |
 | `workflow-generator-0.6.0` (KAN-108) | 짧은 요청과 그 계획 전체를 좋은 예시로 넣고, 예시와 겹치는 마지막 연결 예시를 뺐다 |
 | `workflow-generator-0.5.0` (KAN-108) | 첫 채점에서 약했던 곳의 규칙을 고쳤다. 결과물(`deliverable`)은 계획이 아니라 사용자가 받을 것으로 적기, 요청에 본문이 있는 자료를 다시 요구하지 않기, `before_run`은 확인할 결과를 받아 쓰는 다음 작업에 붙이기, 도구가 필요한 일은 등록된 도구가 없어도 선행 조건으로 적기, 수량 조건은 계산해 보고 안 맞으면 묻기, 완료 조건은 결과물로 가릴 수 있게 적기, 포트는 `text`만 쓰기 |
 

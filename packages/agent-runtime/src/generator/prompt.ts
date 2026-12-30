@@ -1,16 +1,16 @@
 import type { GeneratorRequest } from './schema.js';
 import type { Validation } from './validate.js';
-export const PROMPT_VERSION = 'workflow-generator-0.6.0';
+export const PROMPT_VERSION = 'workflow-generator-0.7.0';
 
 // The example plan in the prompt, in the form a reply must have (hitl_reason is null when absent). The tests run it through the
 // structure check. Its topic must stay away from the evaluation requests (examples/generator/evaluation-cases.json), or the
 // score would measure the example instead of the rules.
-export const EXAMPLE_REQUEST = '화분 관리 메모를 줄게. 물을 자주 줘야 하는 화분부터 순서를 정하고, 식물을 처음 키우는 가족이 볼 한 쪽짜리 돌봄 카드로 써줘. 순서는 카드를 쓰기 전에 내가 먼저 볼게.';
-const REQUIREMENTS = ['물을 자주 줘야 하는 화분부터 배열', '식물을 처음 키우는 가족이 볼 한 쪽 분량', '카드를 쓰기 전에 사용자가 순서를 확인'];
+export const EXAMPLE_REQUEST = '별자리 관측 메모를 줄게. 일찍 지는 별자리부터 순서를 정하고, 밤하늘을 처음 보는 조카가 볼 한 쪽짜리 관측 카드로 써줘. 순서는 카드를 쓰기 전에 내가 먼저 볼게.';
+const REQUIREMENTS = ['일찍 지는 별자리부터 배열', '밤하늘을 처음 보는 조카가 볼 한 쪽 분량', '카드를 쓰기 전에 사용자가 순서를 확인'];
 const textPort = (name: string, description: string) => ({ name, type: 'text', description, required: true, fields: [] });
-const request = textPort('user_request', '사용자의 요청'), memo = textPort('plant_memo', '화분별 이름, 물 주는 간격, 놓인 자리를 적은 메모');
-const order = textPort('watering_order', '물 주는 순서 표'), card = textPort('care_card', '돌봄 카드 전체');
-const needsMemo = { kind: 'input', description: '화분 관리 메모의 내용', input_port: 'plant_memo' };
+const request = textPort('user_request', '사용자의 요청'), memo = textPort('star_memo', '별자리별 이름, 지는 시각, 보이는 방향을 적은 메모');
+const order = textPort('viewing_order', '관측 순서 표'), card = textPort('star_card', '관측 카드 전체');
+const needsMemo = { kind: 'input', description: '별자리 관측 메모의 내용', input_port: 'star_memo' };
 const step = (id: string, name: string, input_ports: object[], output: object, task: { kind: string; purpose: string; instructions: string; completion_criteria: string[]; reason: string; prerequisites?: object[]; confirm?: string }) => ({
   id, type: 'work_step', name, input_ports, output_ports: [output],
   task: { kind: task.kind, purpose: task.purpose, instructions: task.instructions, completion_criteria: task.completion_criteria,
@@ -21,26 +21,26 @@ const step = (id: string, name: string, input_ports: object[], output: object, t
 const edge = (source_node: string, source_port: string, target_node: string, target_port = source_port) => ({ source_node, source_port, target_node, target_port });
 export const EXAMPLE_PLAN = {
   schema_version: '0.1', status: 'draft',
-  intent: { goal: '가족이 화분마다 제때 물을 줄 수 있게 한다', requirements: REQUIREMENTS, assumptions: ['한 쪽은 공백 포함 800자 이내로 본다'], deliverable: '물 주는 순서대로 화분을 설명한 한 쪽짜리 돌봄 카드' },
+  intent: { goal: '조카가 별자리가 지기 전에 차례로 찾을 수 있게 한다', requirements: REQUIREMENTS, assumptions: ['한 쪽은 공백 포함 800자 이내로 본다'], deliverable: '관측 순서대로 별자리를 설명한 한 쪽짜리 관측 카드' },
   questions: [],
   workflow: {
-    name: '화분 돌봄 카드 쓰기',
+    name: '별자리 관측 카드 쓰기',
     nodes: [
       { id: 'input', type: 'input', name: '요청과 메모', input_ports: [], output_ports: [request, memo], task: null },
-      step('sort_plants', '물 주는 순서 정하기', [request, memo], order, { kind: 'work', purpose: '먼저 돌볼 화분을 정한다',
-        instructions: 'plant_memo의 화분을 물 주는 간격이 짧은 순서로 표에 적는다. 열은 이름, 간격, 자리다. 메모에 없는 값은 "메모에 없음"으로 적는다.',
-        completion_criteria: ['메모의 모든 화분이 표에 한 번씩 있다', '간격이 짧은 화분이 위에 있다'], reason: '순서가 정해져야 카드의 차례를 쓸 수 있다', prerequisites: [needsMemo] }),
-      step('write_card', '돌봄 카드 쓰기', [request, order], card, { kind: 'work', purpose: '처음 키우는 가족이 따라 할 카드를 쓴다',
-        instructions: 'watering_order의 순서대로 화분마다 물 줄 때와 놓을 자리를 두 문장 이내의 쉬운 말로 쓴다.',
-        completion_criteria: ['표의 모든 화분이 같은 순서로 있다', '전체가 800자 이내다'], reason: '확인받은 순서를 그대로 옮긴다', confirm: '물 주는 순서가 맞는지 확인하기로 했습니다.' }),
-      step('review', '최종 검토', [request, memo, card], textPort('answer', '검토를 마친 돌봄 카드 전체'), { kind: 'final_review', purpose: '카드가 메모와 조건에 맞는지 본다',
-        instructions: 'care_card를 plant_memo와 대조해 다른 값을 고치고, 카드 전체를 Markdown으로 낸다.',
-        completion_criteria: ['답에 카드 전체가 있고 800자 이내다', '화분 이름과 간격이 메모와 같다'], reason: '원본과 대조해 틀린 값을 막는다' }),
-      { id: 'output', type: 'output', name: '결과 전달', input_ports: [textPort('answer', '검토를 마친 돌봄 카드 전체')], output_ports: [], task: null },
+      step('sort_stars', '관측 순서 정하기', [request, memo], order, { kind: 'work', purpose: '먼저 볼 별자리를 정한다',
+        instructions: 'star_memo의 별자리를 지는 시각이 이른 순서로 표에 적는다. 열은 이름, 지는 시각, 방향이다. 메모에 없는 값은 "메모에 없음"으로 적는다.',
+        completion_criteria: ['메모의 모든 별자리가 표에 한 번씩 있다', '일찍 지는 별자리가 위에 있다'], reason: '순서가 정해져야 카드의 차례를 쓸 수 있다', prerequisites: [needsMemo] }),
+      step('write_card', '관측 카드 쓰기', [request, order], card, { kind: 'work', purpose: '처음 보는 조카가 따라 할 카드를 쓴다',
+        instructions: 'viewing_order의 순서대로 별자리마다 볼 시각과 방향을 두 문장 이내의 쉬운 말로 쓴다.',
+        completion_criteria: ['표의 모든 별자리가 같은 순서로 있다', '전체가 800자 이내다'], reason: '확인받은 순서를 그대로 옮긴다', confirm: '관측 순서가 맞는지 확인하기로 했습니다.' }),
+      step('review', '최종 검토', [request, memo, card], textPort('answer', '검토를 마친 관측 카드 전체'), { kind: 'final_review', purpose: '카드가 메모와 조건에 맞는지 본다',
+        instructions: 'star_card를 star_memo와 대조해 다른 값을 고치고, 카드 전체를 Markdown으로 낸다.',
+        completion_criteria: ['답에 카드 전체가 있고 800자 이내다', '별자리 이름과 지는 시각이 메모와 같다'], reason: '원본과 대조해 틀린 값을 막는다' }),
+      { id: 'output', type: 'output', name: '결과 전달', input_ports: [textPort('answer', '검토를 마친 관측 카드 전체')], output_ports: [], task: null },
     ],
-    edges: [edge('input', 'user_request', 'sort_plants'), edge('input', 'plant_memo', 'sort_plants'),
-      edge('input', 'user_request', 'write_card'), edge('sort_plants', 'watering_order', 'write_card'),
-      edge('input', 'user_request', 'review'), edge('input', 'plant_memo', 'review'), edge('write_card', 'care_card', 'review'), edge('review', 'answer', 'output')],
+    edges: [edge('input', 'user_request', 'sort_stars'), edge('input', 'star_memo', 'sort_stars'),
+      edge('input', 'user_request', 'write_card'), edge('sort_stars', 'viewing_order', 'write_card'),
+      edge('input', 'user_request', 'review'), edge('input', 'star_memo', 'review'), edge('write_card', 'star_card', 'review'), edge('review', 'answer', 'output')],
   },
 };
 export const SYSTEM_PROMPT = `너는 캡디 Workflow 초안 설계자다. 사용자 작업을 실행하지 말고 실행 가능한 계획을 JSON으로 반환한다.
