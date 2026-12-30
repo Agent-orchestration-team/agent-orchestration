@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { finalOutput, judgeAnswer, pieces, MIN_PIECES } from '../src/execution/final-output.js';
+import { APPENDED_NOTICE, finalOutput, judgeAnswer, pieces, MIN_PIECES } from '../src/execution/final-output.js';
 import { executeDraft, type ExecutionRecord } from '../src/execution/run.js';
 import { resumeExecution } from '../src/execution/resume.js';
 import { reportMarkdown } from '../src/execution/report.js';
@@ -108,11 +108,60 @@ test('초안의 낱말을 많이 옮겨 적은 의견도 결과물로 보지 않
 });
 test('결과물 하나를 통째로 빼면 검토의 답 뒤에 붙이고, 조금이라도 줄여 넣었으면 붙이지 않는다', async () => {
   const lost = await start(TWO(), model({ talk: [TALK], slides: [SLIDES], review: [edit(TALK)] }));
-  assert.equal(text(lost), `${edit(TALK)}\n\n## 슬라이드 구성\n\n${SLIDES}`);
+  assert.equal(text(lost), `${edit(TALK)}\n\n${APPENDED_NOTICE}\n\n## 슬라이드 구성\n\n${SLIDES}`);
   assert.deepEqual(lost.output_from, { kind: 'review_and_drafts', nodes: ['slides'] });
   const short = `${edit(TALK)}\n\n발표 화면에는 원형 그래프 하나로 응답 비율을, 막대그래프로 예산 항목을 보여 줍니다.`;
   const kept = await start(TWO(), model({ talk: [TALK], slides: [SLIDES], review: [short] }));
   assert.equal(text(kept), short); assert.equal(kept.output_from, undefined);
+});
+/** Share of the pieces of `part` that are in `whole`. */
+const kept = (part: string, whole: string) => { const all = pieces(whole), own = [...pieces(part)]; return own.filter(p => all.has(p)).length / own.length; };
+const between = (value: number, low: number, high: number) => assert.ok(value > low && value < high, `${low} < ${value.toFixed(3)} < ${high}`);
+
+const CHECKS = `| 문장 | 근거 | 판정 |
+| --- | --- | --- |
+| 응답자 212명 | 설문지 묶음 1쪽 | 일치 |
+| 인건비 단가 | 구청 고시 별표 2 | 일치 |
+| 폐관 시각 | 누리집 이용 안내 | 일치 |
+| 봉사자 인원 | 신청 명단 | 이름 하나가 겹쳐 재확인 필요 |`;
+const OPTION = `# 새벽 무인 대출함 제안
+건물 바깥에 대출함 네 칸을 두고, 앱으로 예약한 책을 넣어 둡니다. 이용자는 문자로 받은 번호를 눌러 언제든 꺼냅니다.
+설치비는 한 번에 1,900만 원이 들지만 근무자를 늘리지 않아도 됩니다. 겨울에는 기기가 얼 수 있어 덮개와 난방선이 필요합니다.`;
+test('결과물이 아닌 끝 작업(점검 목록, 고르지 않은 안)의 글도 붙지만, 검토의 답이 그대로 앞에 오고 덧붙인 것임을 알린다', async () => {
+  const checked = plan({ talk: {}, check: { name: '사실 확인', from: ['talk'] }, review: { from: ['talk', 'check'] } });
+  const chosen = plan({ talk: { name: '1안' }, option: { name: '2안' }, review: { from: ['talk', 'option'] } });
+  for (const [saved, id, name, extra] of [[checked, 'check', '사실 확인', CHECKS], [chosen, 'option', '2안', OPTION]] as const) {
+    const r = await start(saved, model({ talk: [TALK], [id]: [extra], review: [edit(TALK)] }));
+    assert.equal(text(r), `${edit(TALK)}\n\n> 아래는 최종 검토의 답에 없어서 덧붙인 단계의 결과입니다.\n\n## ${name}\n\n${extra}`);
+    assert.deepEqual(r.output_from, { kind: 'review_and_drafts', nodes: [id] });
+  }
+});
+test('놓치는 경우(문서의 한계): 한 문장으로 언급한 결과물과 아주 짧은 결과물은 빠져도 붙이지 않는다', async () => {
+  const mention = '슬라이드는 표지부터 예산, 마무리까지 순서가 좋고 표와 막대그래프도 알맞습니다.', short = '불 켜진 도서관에서 저녁에 만나요';
+  between(kept(SLIDES, `${edit(TALK)}\n${mention}`), 0.05, 0.5); assert.ok(pieces(short).size < MIN_PIECES);
+  for (const [slides, answer] of [[SLIDES, `${edit(TALK)}\n\n${mention}`], [short, edit(TALK)]] as const) {
+    const r = await start(TWO(), model({ talk: [TALK], slides: [slides], review: [answer] }));
+    assert.equal(text(r), answer); assert.equal(r.output_from, undefined);
+  }
+});
+test('중간 작업의 결과물만 빼면 붙이지 않는다', async () => {
+  const r = await start(plan({ talk: {}, slides: { from: ['talk'] }, review: { from: ['talk', 'slides'] } }), model({ talk: [TALK], slides: [SLIDES], review: [edit(SLIDES)] }));
+  assert.equal(text(r), edit(SLIDES)); assert.equal(r.output_from, undefined);
+});
+const [HEAD, SURVEY, DAYS, COST] = TALK.split('\n') as [string, string, string, string];
+test('다른 결과물이 온전하지 않으면(절반 남짓만 남음) 빠진 결과물이 있어도 붙이지 않는다', async () => {
+  const answer = `${HEAD}\n${SURVEY}\n${DAYS.slice(0, 40)}`;
+  between(kept(TALK, answer), 0.5, 0.7); assert.ok(kept(SLIDES, answer) < 0.05 + kept(SLIDES, TALK));
+  const r = await start(TWO(), model({ talk: [TALK], slides: [SLIDES], review: [answer] }));
+  assert.equal(text(r), answer); assert.equal(r.output_from, undefined);
+});
+test('많이 고친 답은 결과물의 절반 넘게 남아 있으면 그대로 쓰고, 절반에 못 미치면 결과물로 바꾼다', async () => {
+  const saved = plan({ talk: {}, review: { from: ['talk'] } });
+  for (const [answer, low, high, used] of [[`${HEAD}\n${SURVEY}\n${DAYS.slice(0, 40)}\n\n${OPINION}`, 0.5, 0.7, true], [`${HEAD}\n${DAYS}\n\n${OPINION}`, 0.35, 0.5, false]] as const) {
+    between(kept(TALK, answer), low, high); assert.ok(kept(answer, TALK) < 0.7, '줄인 글은 아니다');
+    const r = await start(saved, model({ talk: [TALK], review: [answer] }));
+    assert.equal(text(r), used ? answer : TALK); assert.equal(r.output_from?.kind, used ? undefined : 'drafts');
+  }
 });
 test('갈래 둘을 하나로 합쳐 줄인 답은 원본마다 조금만 남아도 그대로 쓴다', async () => {
   const merged = `화요일과 목요일 이틀만 먼저 밤 아홉 시까지 열어 봅니다. 석 달 동안 드는 비용은 약 420만 원입니다.
@@ -183,6 +232,12 @@ test('확보된 결과로 계속한 실행도 검사하고, 의견 대신 결과
   assert.equal(text(r), `> 빠진 단계: 슬라이드 구성. 이 결과에는 그 단계의 내용이 들어 있지 않습니다.\n\n${TALK}`);
   const answer = `${edit(TALK)}\n\n슬라이드 구성은 빠졌습니다.`;
   assert.equal(text(await resume(old, model({ review: [answer] }), { exclude: ['slides'] })), answer);
+});
+test('제외한 단계 때문에 막힌 단계의 이름도 맨 위 안내에 나온다', async () => {
+  const saved = plan({ facts: { name: '자료 조사' }, slides: { name: '슬라이드', from: ['facts'] }, talk: { name: '발표 글' }, review: { from: ['slides', 'talk'], partial: true } });
+  const old = await start(saved, model({ facts: [null], talk: [TALK] })), r = await resume(old, model({ review: [OPINION] }), { exclude: ['facts'] });
+  assert.equal(r.node_runs!.find(n => n.node_id === 'slides')!.status, 'blocked');
+  assert.equal(text(r), `> 빠진 단계: 자료 조사, 슬라이드. 이 결과에는 그 단계의 내용이 들어 있지 않습니다.\n\n${TALK}`);
 });
 test('이어하기와 이 단계부터 다시로 만든 실행의 최종 결과에도 같은 검사가 된다', async () => {
   const old = await start(TWO(), model({ talk: [TALK], slides: [SLIDES], review: [null] }));

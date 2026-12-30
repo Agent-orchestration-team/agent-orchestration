@@ -70,6 +70,8 @@ export function judgeAnswer(answer: string, drafts: Draft[]): { kind: 'review' }
   return { kind: 'drafts' };
 }
 
+/** Before the appended drafts: the plan does not tell a deliverable from a check list or an option not chosen, so the reader is told. */
+export const APPENDED_NOTICE = '> 아래는 최종 검토의 답에 없어서 덧붙인 단계의 결과입니다.';
 const oneLine = (name: string) => name.replace(/\s+/g, ' ').trim();
 /** Drafts under their step names, in plan order; the drafts of one step share its heading. */
 function sections(drafts: Draft[]): string {
@@ -95,7 +97,7 @@ export function finalOutput(workflow: Workflow, routed: Record<string, string>, 
   const output_from: OutputFrom = { kind: judged.kind, nodes: [...new Set(used.map(d => d.node))] };
   if (judged.kind === 'review_and_drafts') {
     const last = ports.at(-1)!;
-    return { output: { ...routed, [last]: `${routed[last]}\n\n${sections(used)}` }, output_from };
+    return { output: { ...routed, [last]: `${routed[last]}\n\n${APPENDED_NOTICE}\n\n${sections(used)}` }, output_from };
   }
   // The review's answer named the missing branches (MISSING_RULES); without it the result has to.
   const names = workflow.nodes.filter(n => gone.has(n.id)).map(n => oneLine(n.name));
