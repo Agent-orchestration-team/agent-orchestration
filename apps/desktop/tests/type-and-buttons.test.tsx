@@ -30,6 +30,9 @@ beforeEach(() => {
 
 it("keeps one primary button on the run flow: the decision while it can be made, the result otherwise", async () => {
   await openFlow(item(waitingReplies, 1));
+  // No step is chosen yet: there is no primary button, and the button above does not change when one is chosen.
+  expect(primary()).toEqual([]);
+  expect(screen.getByRole("button", { name: "결과 보기" }).className).toBe("button secondary");
   act(() => useWorkspace.getState().select("review"));
   expect(primary()).toEqual(["승인 제출 · 0개"]);
   expect(screen.getByRole("button", { name: "결과 보기" }).className).toBe("button secondary");
@@ -44,4 +47,19 @@ it("gives every icon button a name and a title", async () => {
   const icons = Array.from(document.querySelectorAll<HTMLElement>("main .icon-button"));
   expect(icons.length).toBeGreaterThan(0);
   for (const icon of icons) expect([icon.getAttribute("aria-label"), icon.title]).toEqual([expect.stringMatching(/./), expect.stringMatching(/./)]);
+});
+
+it("shows a title as written: its text, its name and what is copied", async () => {
+  const title = "시장성·개발 검토 · 작성";
+  const run = { ...item(waitingReplies, 1), title };
+  history.replaceState(null, "", `/runs/${run.taskId}/${run.runId}`);
+  vi.mocked(invoke).mockImplementation(async (_command, args) => {
+    const { action } = (args as { request: { action: string } }).request;
+    return { items: action === "get_run" ? [run] : [], warnings: [] };
+  });
+  render(<App />);
+  const heading = await screen.findByRole("heading", { name: title, level: 1 });
+  expect(heading.textContent).toBe(title);
+  getSelection()!.selectAllChildren(heading);
+  expect(getSelection()!.toString()).toBe(title);
 });

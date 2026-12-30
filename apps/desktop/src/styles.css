@@ -129,6 +129,10 @@ textarea:focus,
 textarea {
   resize: vertical;
 }
+/* keepDots.tsx */
+.keep-dot {
+  white-space: nowrap;
+}
 h1,
 h2,
 h3,
@@ -312,6 +316,7 @@ code {
 .icon-button {
   width: 28px;
   height: 28px;
+  flex-shrink: 0;
   padding: 0;
   display: inline-grid;
   place-items: center;
