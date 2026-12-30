@@ -798,34 +798,133 @@ it("lists saved records, opens them, and restores deep links and history", async
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-it("shows the pressed menu's own panel while the sidebar stays expanded", async () => {
+it("shows the pressed menu's own recent list while the sidebar stays expanded", async () => {
   history.replaceState(null, "", `/runs/${taskId}/${runId}`);
   render(<App />);
-  const rail = within(screen.getByRole("navigation", { name: "주요 메뉴" }));
-  const panel = () => document.querySelector<HTMLElement>("#sidebar-options")!;
+  const menu = within(screen.getByRole("navigation", { name: "주요 메뉴" }));
   const savedRun = /완료$/;
+  // Collapsed, there is no list, not even under the pointer or the focus; every menu still has its name.
+  for (const name of ["새 업무 시작", "Home", "Workflows", "Runs", "Artifacts", "Settings"]) {
+    const button = menu.getByRole("button", { name });
+    fireEvent.mouseEnter(button);
+    fireEvent.focus(button);
+  }
+  expect(menu.getAllByRole("button")).toHaveLength(6);
+  expect(menu.queryByRole("region")).toBeNull();
   clickButton("사이드바 표시 또는 숨김");
   // A run belongs to Runs, so expanding there starts with the recent runs.
-  expect(await within(panel()).findByRole("button", { name: savedRun })).toBeVisible();
-  for (const [menu, path, item] of [
-    ["Home", "/", "새 업무 시작"],
-    ["Workflows", "/workflows", graph.name],
-    ["Runs", "/runs", savedRun],
-    ["Artifacts", "/artifacts", `answer.md · ${graph.name}`],
-    ["Settings", "/settings", "설정 열기"],
+  expect(await within(menu.getByRole("region", { name: "최근 실행" })).findByRole("button", { name: savedRun })).toBeVisible();
+  for (const [name, path, list, item] of [
+    ["Home", "/", "최근 계획", graph.name],
+    ["Workflows", "/workflows", "최근 계획", graph.name],
+    ["Runs", "/runs", "최근 실행", savedRun],
+    ["Artifacts", "/artifacts", "최근 결과물", new RegExp(`^${graph.name}.+`)],
+    ["Settings", "/settings", "최근 계획", graph.name],
   ] as const) {
-    fireEvent.click(rail.getByRole("button", { name: menu }));
+    fireEvent.click(menu.getByRole("button", { name }));
     expect(location.pathname).toBe(path);
-    expect(rail.getByRole("button", { current: "page" })).toBe(rail.getByRole("button", { name: menu }));
-    expect(within(panel()).getByRole("heading", { level: 2 })).toHaveTextContent(menu);
-    expect(await within(panel()).findByRole("button", { name: item })).toBeVisible();
+    expect(menu.getByRole("button", { current: "page" })).toBe(menu.getByRole("button", { name }));
+    expect(menu.getAllByRole("region")).toHaveLength(1);
+    expect(await within(menu.getByRole("region", { name: list })).findByRole("button", { name: item })).toBeVisible();
+    // The list sits between Artifacts and Settings, also for the Tab key.
+    expect(menu.getAllByRole("button").map(button => button.getAttribute("aria-label")).filter(Boolean)).toEqual(
+      ["새 업무 시작", "Home", "Workflows", "Runs", "Artifacts", "Settings"]);
+    expect(menu.getAllByRole("button").pop()).toHaveAccessibleName("Settings");
   }
-  // Moving inside the panel follows too, and collapsing still works from any menu.
-  fireEvent.click(rail.getByRole("button", { name: "Home" }));
-  fireEvent.click(within(panel()).getByRole("button", { name: "최근 실행" }));
-  expect(within(panel()).getByRole("heading", { level: 2 })).toHaveTextContent("Runs");
-  clickButton("사이드 패널 접기");
-  expect(panel()).toBeNull();
+  // Opening a recent record follows its menu too, and collapsing removes the list.
+  fireEvent.click(menu.getByRole("button", { name: "Runs" }));
+  fireEvent.click(await menu.findByRole("button", { name: savedRun }));
+  expect(location.pathname).toBe(`/runs/${taskId}/${runId}`);
+  expect(menu.getByRole("button", { current: "page" })).toHaveAccessibleName("Runs");
+  clickButton("사이드바 표시 또는 숨김");
+  expect(menu.queryByRole("region")).toBeNull();
+});
+
+it("tells an empty recent list from one that could not be read", async () => {
+  let reply = async (): Promise<unknown> => ({ items: [], warnings: [] });
+  routes = call => (call.command === "workspace_query" ? reply() : backend(call));
+  history.replaceState(null, "", "/settings");
+  render(<App />);
+  clickButton("사이드바 표시 또는 숨김");
+  const menu = within(screen.getByRole("navigation", { name: "주요 메뉴" }));
+  expect(await menu.findByText("생성한 계획이 여기에 표시됩니다.")).toBeVisible();
+  for (const [name, empty] of [["Runs", "아직 실행 이력이 없습니다."], ["Artifacts", "저장된 결과물이 없습니다."]]) {
+    fireEvent.click(menu.getByRole("button", { name }));
+    expect(await menu.findByText(empty)).toBeVisible();
+  }
+  const unread = "저장 기록을 불러오지 못했습니다.";
+  expect(menu.queryByText(unread)).toBeNull();
+  // Every record was skipped: that is not an empty list.
+  reply = async () => ({ items: [], warnings: [{ code: "INVALID_RECORD", taskId, runId: null, file: "record.json" }] });
+  act(() => useWorkspace.getState().refresh());
+  expect(await menu.findByText(unread)).toBeVisible();
+  expect(menu.queryByText("저장된 결과물이 없습니다.")).toBeNull();
+  reply = async () => { throw "UNREADABLE"; };
+  fireEvent.click(menu.getByRole("button", { name: "Runs" }));
+  expect(await menu.findByText(unread)).toBeVisible();
+  expect(menu.queryByText("아직 실행 이력이 없습니다.")).toBeNull();
+});
+
+it("lists six recent results with a time for today and a day for older ones", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 29, 15) });
+  try {
+    const times = [new Date(2026, 11, 29, 14, 44), new Date(2026, 11, 28, 23, 59), new Date(2026, 11, 27, 9), new Date(2025, 11, 27, 9), "?", new Date(2026, 0, 1), new Date(2026, 0, 1)];
+    const items = times.map((time, i) => ({
+      kind: "artifact", taskId, runId: `00000000-0000-4000-8000-00000000010${i}`, title: `결과 ${i}`, status: "completed", mode: "demo",
+      name: "answer.md", time: typeof time === "string" ? time : time.toISOString(),
+    }));
+    routes = call => (call.command === "workspace_query" ? { items, warnings: [] } : backend(call));
+    history.replaceState(null, "", "/artifacts");
+    render(<App />);
+    clickButton("사이드바 표시 또는 숨김");
+    const list = within(screen.getByRole("region", { name: "최근 결과물" }));
+    await list.findByText("결과 0");
+    expect(list.getAllByRole("button").map(row => row.querySelector("small")!.textContent)).toEqual(
+      ["오후 2:44", "어제", "12월 27일", "2025년 12월 27일", "시각 미확인", "1월 1일"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("tells a run's draft and review apart in the recent results", async () => {
+  const time = new Date();
+  time.setDate(time.getDate() - 1);
+  const items = ["draft.md", "review.md", "answer.md"].map(name => ({
+    kind: "artifact", taskId, runId, title: "비교 보고서", status: "needs_review", mode: "demo", name, time: time.toISOString(),
+  }));
+  routes = call => (call.command === "workspace_query" ? { items, warnings: [] } : backend(call));
+  history.replaceState(null, "", "/artifacts");
+  render(<App />);
+  clickButton("사이드바 표시 또는 숨김");
+  const list = within(screen.getByRole("region", { name: "최근 결과물" }));
+  await list.findAllByText("비교 보고서");
+  // The kind is part of the visible text and of the name a screen reader says. A final answer has only its time.
+  expect(list.getAllByRole("button").map(row => row.querySelector("small")!.textContent)).toEqual(["초안 · 어제", "검토 의견 · 어제", "어제"]);
+  expect(list.getByRole("button", { name: /초안 · 어제$/ })).toBeVisible();
+  expect(list.getByRole("button", { name: /검토 의견 · 어제$/ })).toBeVisible();
+});
+
+it.each([
+  ["runs", "최근 실행", { kind: "run", hasWorkflow: true, files: ["answer.md"] }],
+  ["artifacts", "최근 결과물", { kind: "artifact", name: "answer.md" }],
+])("drops removed records from the recent %s even when two plans share a run ID", async (path, title, kind) => {
+  const row = (plan: number, run: number, name: string) => ({
+    ...kind, taskId: `00000000-0000-4000-8000-00000000000${plan}`, runId: `00000000-0000-4000-8000-00000000010${run}`,
+    title: name, status: "completed", mode: "demo", time: "2026-12-15T07:05:00Z",
+  });
+  const kept = [row(3, 1, "남은 기록 1"), row(4, 2, "남은 기록 2")];
+  let items = [row(1, 0, "지운 기록 1"), row(2, 0, "지운 기록 2"), ...kept];
+  routes = call => (call.command === "workspace_query" ? { items, warnings: [] } : backend(call));
+  history.replaceState(null, "", `/${path}`);
+  render(<App />);
+  clickButton("사이드바 표시 또는 숨김");
+  const list = within(screen.getByRole("region", { name: title }));
+  const titles = () => list.getAllByRole("button").map(button => button.querySelector("span")!.textContent);
+  await waitFor(() => expect(titles()).toEqual(["지운 기록 1", "지운 기록 2", "남은 기록 1", "남은 기록 2"]));
+  items = kept;
+  act(() => useWorkspace.getState().refresh());
+  await waitFor(() => expect(titles()).not.toContain("지운 기록 2"));
+  expect(titles()).toEqual(["남은 기록 1", "남은 기록 2"]);
 });
 
 it("shows a retryable error when the stored record cannot be read", async () => {
@@ -898,11 +997,9 @@ it("clears request and attachments on a new task, but not while a job runs", asy
   const file = new File(["메모"], "notes.md", { type: "text/markdown" });
   fireEvent.change(screen.getByLabelText("첨부 파일"), { target: { files: [file] } });
   expect(await screen.findByText("notes.md")).toBeVisible();
-  const newTask = () => {
-    // The collapsed sidebar shows the Home panel, with 새 업무 시작, when the Home icon gets focus.
-    fireEvent.focus(within(screen.getByRole("navigation", { name: "주요 메뉴" })).getByRole("button", { name: "Home" }));
-    fireEvent.click(screen.getByRole("button", { name: /새 업무 시작/ }));
-  };
+  // 새 업무 시작 is in the sidebar on every screen, collapsed or not.
+  const newTask = () =>
+    fireEvent.click(within(screen.getByRole("navigation", { name: "주요 메뉴" })).getByRole("button", { name: "새 업무 시작" }));
   newTask();
   expect(request().value).toBe("");
   expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
