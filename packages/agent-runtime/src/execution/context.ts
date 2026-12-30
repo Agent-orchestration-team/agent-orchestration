@@ -1,5 +1,6 @@
 import type { DraftResponse, WorkflowNode } from '../generator/schema.js';
 import type { MissingInput } from './partial.js';
+import { REQUEST_UPDATES_RULES, type IntentChanges } from './request-updates.js';
 import { PORT_OUTPUT_CHARS } from './schema.js';
 
 // Whole step prompt (UTF-16, after JSON escaping). Sized so one 20,000-character input fits
@@ -33,6 +34,8 @@ export interface StepContextInput {
   missing?: MissingInput[];
   /** Some of those inputs are missing because the person rejected a step (KAN-72): the source itself, or one behind a blocked source. */
   rejection?: boolean;
+  /** What an edited plan changed since the first one (KAN-103). Absent for a plan whose intent did not change: the prompt is then as before. */
+  requestUpdates?: IntentChanges | undefined;
   /** Target characters per output port (`outputLengthTargets`). */
   outputChars: Record<string, number>;
   /** Where the values came from, for the CONTEXT_LIMIT report only. Never part of the prompt. */
@@ -97,6 +100,7 @@ export function buildStepContext(input: StepContextInput, limit = STEP_CONTEXT_C
     revision,
     review_round: input.reviewRound,
     ...(input.missing?.length ? { missing_inputs: input.missing, missing_rules: input.rejection ? MISSING_RULES_REJECTED : MISSING_RULES } : {}),
+    ...(input.requestUpdates ? { request_updates: input.requestUpdates, request_updates_rules: REQUEST_UPDATES_RULES } : {}),
     revision_rules: REVISION_RULES,
     output_ports: node.output_ports,
     ...(Object.keys(targets).length ? { target_output_chars: targets, length_guidance: LENGTH_GUIDANCE } : {}),

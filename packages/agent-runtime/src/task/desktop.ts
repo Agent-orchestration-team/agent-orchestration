@@ -3,6 +3,7 @@ import {link,mkdir,open,readdir,readFile,rename,rm,stat} from 'node:fs/promises'
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {planTask,runTask} from './session.js';
+import {readSavedPlan} from './saved-plan.js';
 import {resumeExecution,resumePlan,ResumeError} from '../execution/resume.js';
 export {ApprovalError} from '../execution/resume.js';
 import type {ExecutionRecord,StepCall} from '../execution/run.js';
@@ -122,10 +123,8 @@ export async function desktopTask(raw:unknown,options:{root?:string;env?:NodeJS.
    throw e;
   }
  }else{
-  const recordPath=resolve(dir,'record.json');
-  if((await stat(recordPath)).size>2_000_000)throw Error('RECORD_LIMIT');
-  const saved=JSON.parse(await readFile(recordPath,'utf8'));
-  result=await runTask(saved,req.inputs,call,signal,hooks,{concurrency:envConcurrency(env)});
+  const {generation}=await readSavedPlan(dir,req.taskId);
+  result=await runTask(generation,req.inputs,call,signal,hooks,{concurrency:envConcurrency(env)});
  }
  const runId=result.id;
  const runDir=resolve(dir,'runs',runId);

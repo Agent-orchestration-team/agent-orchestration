@@ -7,8 +7,9 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 - 규격을 바꿔야 하는 점은 코드를 고치지 않고 [열린 문제](#열린-문제)에 모았습니다.
 - 개발 중에 쓰던 상세 메모는 [Runtime IPC 계약 초안](../../packages/agent-runtime/docs/ipc-contract.md)에 있습니다. 두 문서가 다르면 코드가 기준이고, 이 문서를 고칩니다.
 - 앱의 현재 실행 경로(`desktop-cli`)와 이 경로의 차이, 그리고 두 경로를 합치는 방안은 [Runtime 실행 경로 비교와 통합 방안](runtime-execution-paths.md)에 있습니다.
-- **고친 계획의 실행(KAN-95, 2026-12-30):** `task.run`에 선택 params `planRevision`과 오류 `PLAN_CHANGED`·`PLAN_UNREADABLE`을 코드보다 먼저 정합니다([3.9](#39-taskrun-kan-28)). KAN-98부터이고, 저장 형식은 [계획 관리](plan-management.md)에 있습니다.
-- **말로 계획 고치기(KAN-96, 2026-12-30):** 새 메서드 `task.revise`와 `agent_task`의 `revise`, 저장된 계획으로 빈 곳을 채우는 규칙, 고친 계획을 실행이 최신 기준으로 읽는 `request_updates`를 코드보다 먼저 정합니다([3.13](#313-taskrevise-kan-96)). KAN-101이 구현하기 전에는 코드에 없습니다. 있는 메서드의 규칙은 바꾸지 않습니다.
+- **고친 계획의 실행 바탕(KAN-103, 2026-12-30):** `task.run`과 `agent_task`의 `run`이 `plan.json`이 있으면 그 계획으로 돌고, 읽지 못하면 `PLAN_UNREADABLE`로 거부합니다([3.9](#39-taskrun-kan-28)). `request_updates`를 실행 기록과 단계 문맥에 넣고, 빈 곳 채우기 함수를 더했습니다([3.13](#313-taskrevise-kan-96)). `plan.json`을 쓰는 기능은 아직 없습니다(KAN-98).
+- **고친 계획의 실행(KAN-95, 2026-12-30):** `task.run`에 선택 params `planRevision`과 오류 `PLAN_CHANGED`·`PLAN_UNREADABLE`을 코드보다 먼저 정합니다([3.9](#39-taskrun-kan-28)). `PLAN_UNREADABLE`은 KAN-103이 구현했고, `planRevision`과 `PLAN_CHANGED`는 KAN-98부터입니다. 저장 형식은 [계획 관리](plan-management.md)에 있습니다.
+- **말로 계획 고치기(KAN-96, 2026-12-30):** 새 메서드 `task.revise`와 `agent_task`의 `revise`, 저장된 계획으로 빈 곳을 채우는 규칙, 고친 계획을 실행이 최신 기준으로 읽는 `request_updates`를 코드보다 먼저 정합니다([3.13](#313-taskrevise-kan-96)). 빈 곳 채우기 함수와 `request_updates`는 KAN-103이 구현했습니다. `task.revise`와 `agent_task`의 `revise`는 KAN-101이 구현하기 전에는 코드에 없습니다. 있는 메서드의 규칙은 바꾸지 않습니다.
 - **승인 거절(KAN-72, 2026-12-22):** `task.approve`의 `reject`가 동작합니다([3.12](#312-taskapprove-kan-64)). 거절한 단계를 빼고 확보된 결과로 새 실행을 잇고, 최종 검토까지 막히면 모델 호출 없이 `cancelled` + `APPROVAL_REJECTED`로 끝냅니다. 기록 `skip_reason: "rejected"`·`approvals[].decision: "rejected"`·`resume.rejected`·`partial.rejected`·`approval_request.reject_impact`, 이벤트 `Skipped` + `reason: "rejected"`, 조회 값 `approvalDecided`를 더합니다([3.10](#310-taskrun의-실행-기록-executionjson-kan-29)).
 - **실행 중 승인(KAN-64, 2026-12-18):** 계획의 `task.hitl_policy: "before_run"` 단계 앞에서 실행이 `waiting_approval`로 끝나고, 새 메서드 `task.approve`가 새 실행으로 잇습니다([3.12](#312-taskapprove-kan-64)). 실행·단계 상태 값 `waiting_approval`, 기록 `node_runs[].approval_request`·`approvals[]`·`resume.kind: "approval"`·`resume.approved`, 이벤트 `Attention` + `reason: "approval"`, 저장 구조 `desktop-tasks/<taskId>/approvals/`를 더합니다. 설계는 [실행 중 승인 설계](approval-design.md)(R1)입니다.
 - **확보된 결과로 계속(KAN-49, 2026-12-17):** `task.resume`·`task.resumePlan`에 선택 params `exclude`, 미리보기 `canExclude`, 기록 `partial`·`resume.kind: "partial"`·`resume.excluded`·`node_runs[].skip_reason`, 이벤트 `reason: "excluded"`를 더합니다([3.10](#310-taskrun의-실행-기록-executionjson-kan-29), [3.11](#311-taskresume--taskresumeplan-kan-46)).
@@ -236,7 +237,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `inputs` | 입력 포트 이름(최대 100자) → 텍스트(최대 20,000자). 계획의 Input 노드가 요구하는 포트만. `user_request`는 넣지 않음(저장된 요청을 씀) |
 | `planRevision` | **KAN-98부터.** 선택. UUID 또는 `null`. 사용자가 확인한 계획의 `revision`이고, 고쳐서 저장한 적이 없는 계획은 `null`. 지금 저장된 것과 다르면 `PLAN_CHANGED`. 보내지 않으면 비교하지 않음. 지금 코드는 모르는 필드로 보아 `INVALID_REQUEST`로 거부함 |
 
-KAN-98부터 실행은 고쳐서 저장한 계획(`plan.json`)이 있으면 그것을, 없으면 `record.json`의 계획을 씁니다([계획 관리](plan-management.md) 3.2, 7.3). `task.resume`과 `task.approve`는 실행 당시의 계획을 쓰므로 `planRevision`을 받지 않습니다.
+KAN-103부터 실행은 고쳐서 저장한 계획(`plan.json`)이 있으면 그것을, 없으면 `record.json`의 계획을 씁니다([계획 관리](plan-management.md) 3.2, 7.3, `src/task/saved-plan.ts`). `task.resume`과 `task.approve`는 실행 당시의 계획을 쓰므로 `planRevision`을 받지 않습니다.
 
 `mode`는 받지 않습니다. 계획을 만들 때 저장한 `session.json`의 mode를 따릅니다(`src/task/desktop.ts:65`).
 
@@ -270,7 +271,7 @@ KAN-98부터 실행은 고쳐서 저장한 계획(`plan.json`)이 있으면 그�
 | `TASK_NOT_FOUND` | `task.run` 전용. 계획 ID의 폴더·기록이 없음("계획 ID를 찾을 수 없습니다.")(`src/ipc/service.ts:13,18`) |
 | `SAVE_ERROR` | `task.run` 전용. 실행 기록 저장 실패(디스크 공간·쓰기 권한)(`src/ipc/service.ts:13,17`) |
 | `PLAN_CHANGED` | **KAN-98부터.** `planRevision`이 지금 저장된 계획과 다름. 실행 기록을 만들지 않음 |
-| `PLAN_UNREADABLE` | **KAN-98부터.** `plan.json`이 있는데 읽을 수 없음. `record.json`의 계획으로 대신 실행하지 않고, 실행 기록을 만들지 않음 |
+| `PLAN_UNREADABLE` | **KAN-103부터.** `plan.json`이 있는데 읽을 수 없음(열 수 없음, 2MB 초과, [계획 관리](plan-management.md) 3.2의 형식과 다름, 담긴 계획이 `validateDraft`를 통과하지 못함). `record.json`의 계획으로 대신 실행하지 않고, 실행 기록을 만들지 않음 |
 | `OPERATION_FAILED` | 저장된 계획이 실행할 수 없는 기록(질문 응답·형식 오류·2MB 초과)이거나 `inputs`에 `user_request`가 있음, Live 설정 오류 |
 | `BUSY` | 다른 실행 중 |
 | `INTERNAL_ERROR` | 그 밖의 예외 |
@@ -287,6 +288,7 @@ KAN-98부터 실행은 고쳐서 저장한 계획(`plan.json`)이 있으면 그�
 | `record_version` | `2`. 이 필드가 없으면 그 전 기록 |
 | `started_at` · `completed_at` | 실행 시작·끝 시각(ISO). 실행 중에는 `completed_at: null` |
 | `concurrency` | 이 실행에서 동시에 돌린 작업 단계 수. KAN-29 ②는 `1`, KAN-40부터 기본 4 |
+| `snapshot.generation.request_updates` | KAN-103부터. 고친 계획이 처음 계획과 달라진 목적·결과물·조건·가정([3.13](#결과물과-조건이-바뀔-때)). 달라진 것이 없거나 고치지 않은 계획의 실행에는 없습니다. 이어하기와 승인은 이 값을 그대로 이어받습니다 |
 | `node_runs[]` | 작업 단계마다 하나(Input·Output 노드는 없음). 계획의 노드 순서 |
 | `node_runs[].node_id` · `status` | 노드 ID와 상태: `pending` · `queued` · `running` · `completed` · `attention` · `failed` · `blocked` · `cancelled` · `skipped`, KAN-64부터 `waiting_approval`(승인 지점에서 기다림, 시도 없음) |
 | `status: "waiting_approval"` | KAN-64부터. 실패 없이 돌 단계가 다 끝났고 승인을 기다리는 단계가 남은 실행. `completed_at`이 있고 `current_node`는 `null`입니다(중단된 `running`과 구분). 기다리는 단계 때문에 아직 시작하지 않은 뒤 단계는 `pending`으로 남습니다. KAN-74(#150) 전에 만든 기록에서는, 뺀 단계나 거절한 단계가 있는 병렬 계획이면 그 단계가 `queued`로 남은 것도 있습니다. 읽는 쪽은 둘 다 시작하지 않은 단계로 봅니다. 뺀 단계나 거절한 단계 때문에 막힌 단계는 기다리는 단계 뒤에 있어도 `blocked`입니다(아래 "확보된 결과로 계속"·「거절」). 실패가 함께 있으면 실행은 `failed`이고 기다리던 단계는 `waiting_approval`로 남습니다 |
@@ -504,7 +506,7 @@ KAN-98부터 실행은 고쳐서 저장한 계획(`plan.json`)이 있으면 그�
 
 ### 3.13 `task.revise` (KAN-96)
 
-저장된 계획이나 화면에서 고치던 계획을 사용자의 말로 고쳐, **고친 계획과 바뀐 곳**을 돌려줍니다(FR-EDIT-03·05). 이 절은 코드보다 먼저 정한 규격입니다. **KAN-101이 구현하기 전에는 이 메서드가 없습니다.** 이 절에서 "지금"이라고 적은 것만 현재 코드의 사실입니다.
+저장된 계획이나 화면에서 고치던 계획을 사용자의 말로 고쳐, **고친 계획과 바뀐 곳**을 돌려줍니다(FR-EDIT-03·05). 이 절은 코드보다 먼저 정한 규격입니다. **KAN-101이 구현하기 전에는 이 메서드가 없습니다.** 이 절에서 "지금"이라고 적은 것만 현재 코드의 사실입니다. 「빈 곳 채우기」의 함수(`src/task/plan-fill.ts`)와 「실행과 최종 검토의 기준」은 KAN-103이 먼저 구현했습니다. 채우기 함수를 부르는 요청은 아직 없습니다.
 
 총괄 결정(2026-12-30):
 
@@ -543,7 +545,7 @@ KAN-98부터 실행은 고쳐서 저장한 계획(`plan.json`)이 있으면 그�
 
 1. 기준은 지금 저장된 계획입니다. 고쳐 저장한 계획이 있으면 그것, 없으면 `record.json`의 계획입니다.
 2. 단계는 ID와 종류(`type`)가 모두 같을 때, 포트는 그 단계 안에서 방향과 이름이 같을 때 짝으로 봅니다. 화면에서 새로 더한 단계와 입력은 쓴 적 없는 ID와 이름을 갖습니다(`docs/architecture/plan-management.md` 8장).
-3. 화면이 보낸 값이 우선입니다. 빈 문자열도 보낸 값입니다. **필드가 아예 없을 때만** 저장된 값을 넣습니다. 화면이 모르는 필드가 와도 지우지 않습니다.
+3. 화면이 보낸 값이 우선입니다. 빈 문자열도 보낸 값입니다. **필드가 아예 없을 때만** 저장된 값을 넣습니다. 화면이 모르는 필드가 와도 지우지 않습니다. 예외는 하나입니다. `hitl_reason`은 채운 뒤의 `hitl_policy`가 `before_run`일 때만 저장된 값을 넣습니다. 말로 고쳐 확인을 끈 계획에 옛 이유가 다시 붙으면 `APPROVAL_REASON_WITHOUT_POINT`로 막히는데 화면에 고칠 자리가 없기 때문입니다. 화면이 보낸 `hitl_reason`은 지우지 않습니다.
 4. 짝이 없는 단계와 포트(손으로 더한 것)는 온 그대로 둡니다. 내용을 지어내지 않고, 빠진 필드의 목록을 결과와 함께 돌려줍니다. 저장할 때만 넣는 정해진 값은 KAN-95 문서가 정합니다.
 5. **맡은 단계가 없어진 조건을 뺍니다.** `intent.requirements` 가운데 어느 `kind: "work"` 단계의 `requirement_refs`에도 없는 조건을 `requirements`와 모든 `requirement_refs`(최종 검토 포함)에서 빼고, 원문을 뺀 조건 목록에 더합니다. 검증 규칙(`REQUIREMENT_NOT_MAPPED`)은 느슨하게 하지 않습니다.
 6. 뺀 조건 목록과 `requirements`에 같은 원문이 함께 있지 않습니다. 조건이 다시 들어오면 목록에서 뺍니다. 저장할 때의 자리는 `plan.json`의 `dropped_requirements`입니다(KAN-95).
@@ -574,7 +576,7 @@ KAN-98부터 실행은 고쳐서 저장한 계획(`plan.json`)이 있으면 그�
    - `goal`·`deliverable`은 `{before, after}`, `requirements`·`assumptions`는 `{added, removed}`입니다. 달라진 항목만 담습니다. 여러 번 고쳐도 견주는 쪽은 늘 처음 계획입니다.
    - `requirements.removed`에는 뺀 조건 목록(`dropped_requirements`)도 합칩니다. 말로 더했다가 뺀 조건은 처음 `intent`에 없어 비교만으로는 나오지 않기 때문입니다.
    - 담을 항목이 하나도 없으면 만들지 않습니다. 단계만 고치고 `intent`가 그대로인 계획이 그렇습니다. 결과물이 지킬 기준은 처음 요청과 같고, 고친 지시는 지금처럼 단계 문맥의 `task`로 갑니다.
-2. `request_updates`를 실행 기록의 `snapshot.generation`에 함께 저장합니다. 이어하기와 승인이 실행 당시와 같은 기준을 쓰게 하려는 것입니다. 지금 `executeDraft`는 `outcome`·`request`·`response`만 남기므로 이 필드를 더해야 합니다. 필드가 없는 예전 기록은 지금처럼 읽습니다.
+2. `request_updates`를 실행 기록의 `snapshot.generation`에 함께 저장합니다. 이어하기와 승인이 실행 당시와 같은 기준을 쓰게 하려는 것입니다. `executeDraft`가 `outcome`·`request`·`response`와 함께 남깁니다(KAN-103). 필드가 없는 예전 기록은 지금처럼 읽습니다.
 3. 모든 작업 단계와 최종 검토의 문맥에 `request_updates`와 고정 규칙 문구(`request_updates_rules`)를 넣습니다. 규칙의 뜻은 셋입니다.
    - 처음 요청 글과 `intent`·`task`가 다르면 `intent`와 `task`를 따른다. 더한 조건과 바뀐 가정도 같다.
    - 뺀 조건(`requirements.removed`)은 처음 요청 글에 적혀 있어도 채우지 않고, 최종 검토에서 지적하지 않는다.
@@ -891,7 +893,7 @@ Runtime이 두 계획을 비교해 계산합니다. **모델에게 무엇을 바
 | `RUN_NOT_FOUND` | 없는 `runId`(`run.get`·`run.resume`·`run.rerun`·`run.approve`). KAN-46부터 `task.resume`·`task.resumePlan`, KAN-64부터 `task.approve`에서 그 계획 아래에 실행 기록이 없을 때도 씀 | 요청 ID | `src/ipc/service.ts`, `src/task/desktop.ts` `RunNotFoundError` |
 | `TASK_NOT_FOUND` | `task.run`·`task.resume`·`task.resumePlan`·`task.approve`, KAN-101부터 `task.revise` 전용. 계획 ID의 폴더·기록이 없음 | 요청 ID | `src/ipc/service.ts` |
 | `SAVE_ERROR` | `task.run`·`task.resume`·`task.approve` 전용. 실행 기록 저장 실패(디스크 공간·쓰기 권한) | 요청 ID | `src/ipc/service.ts` |
-| `PLAN_CHANGED` · `PLAN_UNREADABLE` | KAN-98부터 `task.run` 전용([3.9](#39-taskrun-kan-28)). 확인한 계획과 저장된 계획이 다름 · 고쳐 저장한 계획을 읽을 수 없음. `task.revise`에서는 `data.error`로 옴(3.13) | 요청 ID | KAN-98에서 구현 |
+| `PLAN_CHANGED` · `PLAN_UNREADABLE` | `task.run` 전용([3.9](#39-taskrun-kan-28)). `PLAN_CHANGED`는 KAN-98부터, `PLAN_UNREADABLE`은 KAN-103부터. 확인한 계획과 저장된 계획이 다름 · 고쳐 저장한 계획을 읽을 수 없음. `task.revise`에서는 `data.error`로 옴(3.13) | 요청 ID | `src/ipc/service.ts`(`PLAN_UNREADABLE`) |
 | `OPERATION_FAILED` | Runtime이 거부한 명령: Live 설정 누락, mode 불일치, 상태가 맞지 않음, 기록 저장 실패, 저장된 기록 손상 등 | 요청 ID | `src/ipc/service.ts:91`, `src/workflow/runner.ts:11-12,20-25,44-49,67-72,100`, `src/workflow/sqlite-store.ts:42` |
 | `INTERNAL_ERROR` | 그 밖의 예외 | 요청 ID | `src/ipc/service.ts:91-92` |
 
