@@ -466,7 +466,7 @@ describe("the runs a rejection made (spec 5.6.4~5.6.6)", () => {
     expect(heading()).toBe("Workflow 실행 완료");
     expect(within(overview()).getByText("거절한 단계 1개를 빼고 만든 결과입니다: ‘a’. 빠진 갈래의 내용은 결과에 들어 있지 않습니다.")).toBeVisible();
     expect(metrics()).toEqual(["3/5 완료 단계", "1 거절한 단계", "1 Artifacts", "3 Attempts"]);
-    expect(within(overview()).getByText("Run 00000000에서 ‘a’을(를) 거절하고 이어 실행했습니다 · 결과를 다시 쓴 단계 1개").className).toBe("subtle");
+    expect(all(".subtle", overview()).map(line => line.textContent)).toContain("Run 00000000에서 ‘a’을(를) 거절하고 이어 실행했습니다 · 결과를 다시 쓴 단계 1개");
     expect(main().getByText("RESULT · DEMO · 승인 결정 후 이어한 실행")).toBeVisible();
     expect(main().getByText("answer.md · 최종 답변 · 부분 결과")).toBeVisible();
     expect(main().getByText(/^Run 00000000 · 계획 00000000 · Run 00000000에서 이어함 · 변경되지 않는 실행 기록$/)).toBeVisible();
@@ -514,7 +514,7 @@ describe("the runs a rejection made (spec 5.6.4~5.6.6)", () => {
     run.approvals!.push({ ...run.approvals![0], node_id: "a", decision: "approved" }, { ...run.approvals![0], node_id: "review", decision: "approved" });
     update(run, "review", { status: "skipped", blocked_by: undefined });
     await open(run);
-    expect(within(overview()).getByText("Run 00000000에서 ‘a’ 외 1개을(를) 승인하고 ‘b’을(를) 거절해 이어 실행했습니다 · 결과를 다시 쓴 단계 1개")).toBeVisible();
+    expect(all(".subtle", overview()).map(line => line.textContent)).toContain("Run 00000000에서 ‘a’ 외 1개을(를) 승인하고 ‘b’을(를) 거절해 이어 실행했습니다 · 결과를 다시 쓴 단계 1개");
     fireEvent.click(screen.getByRole("button", { name: "실행 흐름 보기" }));
     expect(cardText("a")).toEqual(["목적", "완료 · 재사용됨", "승인함"]);
     expect(cardText("review")).toEqual(["실행이 멈춰서 실행하지 않았습니다.", "건너뜀", "승인함"]);

@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/app/App";
 import { useWorkspace } from "../src/app/store";
-import { keepDots } from "../src/components/keepDots";
 import type { Run } from "../src/domain/workspace";
 import waitingReplies from "./fixtures/approval-waiting-reply.json";
 import rejectedReplies from "./fixtures/approval-rejected-reply.json";
@@ -77,7 +76,8 @@ describe("Preview", () => {
     const name = (id: string) => run.graph!.nodes.find(node => node.id === id)!.name;
     act(() => useWorkspace.getState().select("edge:0"));
     const line = screen.getByRole("heading", { name: "데이터와 의존성" }).nextElementSibling!;
-    expect(line.textContent).toBe(keepDots(`${name(source_node)} · ${source_port}`) + keepDots(`${name(target_node)} · ${target_port}`));
+    expect(line.textContent).toBe(`${name(source_node)} · ${source_port}${name(target_node)} · ${target_port}`);
+    expect(line.querySelectorAll(".keep-dot")).toHaveLength(2);
   });
   it("folds a request longer than four lines, and only that one", async () => {
     const height = vi.spyOn(Element.prototype, "scrollHeight", "get");
