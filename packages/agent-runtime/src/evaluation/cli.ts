@@ -12,7 +12,7 @@ import { evaluateSuite, fixtureProvider, rejudgeSuite, RejudgeError, selectSet, 
 import { createJudge, fixtureJudge } from './judge.js';
 import { SETS } from './labels.js';
 import { parseEvaluationOptions, UsageError } from './options.js';
-import { loadEvaluation, readJson } from './saved.js';
+import { loadEvaluation, MAX_CASES_FILE_BYTES, readJson } from './saved.js';
 
 const HELP = `npm run evaluate:generation -- --demo
 npm run evaluate:generation -- --live --budget 달러 --price 입력/출력 [--judge-model 모델 --judge-price 입력/출력]
@@ -43,7 +43,7 @@ function printRow(row: EvaluationRow) {
 async function main() {
   const o = parseEvaluationOptions(process.argv.slice(2));
   if (o === 'help') { console.log(HELP); return; }
-  const all = SuiteSchema.parse(await readJson(o.cases, 2_000_000));
+  const all = SuiteSchema.parse(await readJson(o.cases, MAX_CASES_FILE_BYTES));
   const saved = o.rejudge === null ? null : await loadEvaluation(o.rejudge);
   const cases = saved ? all.filter(c => saved.items.some(i => i.case_id === c.id)) : choose(all, o.set, o.caseId);
   const live = o.mode === 'live', provider = live && !saved ? createGenerationProvider(process.env) : null;

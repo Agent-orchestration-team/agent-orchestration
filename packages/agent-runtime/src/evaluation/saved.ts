@@ -3,10 +3,15 @@ import { basename, resolve } from 'node:path';
 import { z } from 'zod';
 import type { GenerationRecord } from '../generator/generate.js';
 import { DraftResponseSchema, GeneratorRequestSchema } from '../generator/schema.js';
-import { MAX_CASES, MAX_REPEAT, RejudgeError, type SavedEvaluation } from './generator.js';
+import { MAX_CASE_CRITERIA, MAX_CASES, MAX_CRITERION_CHARS, MAX_REPEAT, RejudgeError, type SavedEvaluation } from './generator.js';
+import { MAX_REASON_CHARS } from './judge.js';
+import { PLAN_CRITERIA, QUESTION_CRITERIA } from './plan-judge.js';
 
-/** Largest report or record this tool reads: 500 scored rows with their reasons fit. */
-export const MAX_REPORT_BYTES = 10_000_000;
+export const MAX_CASES_FILE_BYTES = 2_000_000;
+/** One character is at most 6 bytes in JSON (an escaped control character). 500 more hold the other fields of a verdict, 10,000 those of a row. */
+const MAX_ROW_BYTES = (Math.max(PLAN_CRITERIA.length, QUESTION_CRITERIA.length) + MAX_CASE_CRITERIA) * ((MAX_REASON_CHARS + MAX_CRITERION_CHARS) * 6 + 500) + 10_000;
+/** Largest report or record this tool reads. Follows from the largest report it can write; the review items of a case are repeated in every row, so the case file counts once per repetition. */
+export const MAX_REPORT_BYTES = MAX_CASES * MAX_REPEAT * MAX_ROW_BYTES + MAX_CASES_FILE_BYTES * MAX_REPEAT;
 export async function readJson(path: string, limit = MAX_REPORT_BYTES): Promise<unknown> {
   if ((await stat(path)).size > limit) throw new Error('FILE_LIMIT');
   return JSON.parse(await readFile(path, 'utf8'));

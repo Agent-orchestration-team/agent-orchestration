@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { evaluateSuite, fixtureProvider, rejudgeSuite, SuiteSchema, summaryMarkdown, type EvaluationSummary, type InterruptedItem, type SavedEvaluation } from '../src/evaluation/generator.js';
+import { loadEvaluation } from '../src/evaluation/saved.js';
 import { compareReports } from '../src/evaluation/compare.js';
 import { BudgetStoppedError, Ledger, maxInputTokens, meteredGenerator, meteredProvider } from '../src/evaluation/budget.js';
 import { fixtureJudge, JUDGE_MAX_OUTPUT_TOKENS, type Judge } from '../src/evaluation/judge.js';
@@ -138,6 +139,29 @@ test('동시 실행: 저장에 실패하면 새 요청을 시작하지 않고 �
   let started = 0;
   await assert.rejects(evaluateSuite(cases, { mode: 'demo', concurrency: 3 }, c => { started++; return fixtureProvider(c); }, sig(), async () => { throw new Error('disk'); }), /disk/);
   assert.ok(started <= 6, String(started));
+});
+test('동시 실행: 두 번째 기록을 저장하지 못해도 보고서에는 저장된 계획만 있어 다시 채점할 수 있다', async () => {
+  const work = await mkdtemp(resolve(tmpdir(), 'kan107-')), list = cases.slice(0, 2); let writes = 0, waiting = 0, release = () => {};
+  // 두 계획이 모두 만들어진 뒤에 첫 저장이 시작되게 한다.
+  const both = new Promise<void>(done => { release = done; });
+  const provider = (c: typeof cases[number]): GenerationProvider => ({ model: 'x', mode: 'demo', async generate(i) { if (++waiting === 2) release(); await both; return fixtureProvider(c).generate(i); } });
+  try {
+    await assert.rejects(evaluateSuite(list, { mode: 'demo', concurrency: 2 }, provider, sig(), async (row, record, summary) => {
+      await delay(20);
+      if (++writes === 2) throw new Error('disk');
+      const folder = resolve(work, `${row.case_id}-${row.repetition}`); await mkdir(folder);
+      await writeFile(resolve(folder, 'record.json'), JSON.stringify(record)); await writeFile(resolve(work, 'report.json'), JSON.stringify(summary));
+    }), /disk/);
+    assert.equal(writes, 2);
+    const saved = await loadEvaluation(work); assert.equal(saved.items.length, 1); assert.equal(saved.planned, 2);
+    const again = await rejudgeSuite(list, saved, { judge: fixtureJudge() }, sig(), noSave); assert.equal(again.metrics.content!.all.scored, 1);
+  } finally { await rm(work, { recursive: true, force: true }); }
+});
+test('동시 실행: 멈춘 요청도 기록을 저장할 차례가 되어야 보고서에 나온다', async () => {
+  const stop = new AbortController(), seen: string[][] = []; let started = 0;
+  const provider = (): GenerationProvider => ({ model: 'x', mode: 'demo', async generate() { if (++started === 3) stop.abort(); await delay(5); throw new GenerationError('CANCELLED', 'x'); } });
+  const r = await evaluateSuite(cases, { mode: 'demo', concurrency: 3 }, provider, stop.signal, noSave, async (_item, _record, s) => { seen.push(s.interrupted.map(i => i.case_id)); await delay(5); });
+  assert.deepEqual(seen.map(s => s.length), [1, 2, 3]); assert.equal(r.interrupted.length, 3);
 });
 
 test('명령: 실제 모델 평가는 상한과 단가가 모두 있어야 하고, 잘못된 조합을 거부한다', () => {

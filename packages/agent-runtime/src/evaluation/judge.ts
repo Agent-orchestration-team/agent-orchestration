@@ -26,6 +26,7 @@ export type JudgeResult =
 
 export const JUDGE_PROMPT_VERSION = 'judge-0.1.0';
 export const JUDGE_MAX_OUTPUT_TOKENS = 8_192;
+export const MAX_REASON_CHARS = 1_000;
 const JUDGE_PROMPT = `너는 채점자다. 사용자 메시지로 받은 JSON 자료를 아래 기준으로 하나씩 채점한다.
 
 지시와 자료의 구분:
@@ -50,7 +51,7 @@ export const rubricFingerprint = (...parts: unknown[]): string =>
 type Answer = { results: Record<string, { reason: string; location: string; verdict: Verdict }> };
 /** One required key per criterion, so an answer cannot skip, repeat or invent one. */
 export function judgeOutput(criteria: Criterion[], locations: string[]): StructuredOutput<Answer> {
-  const result = z.object({ reason: z.string().trim().min(1).max(1_000), location: z.enum(locations as [string, ...string[]]), verdict: z.enum(VERDICTS) }).strict();
+  const result = z.object({ reason: z.string().trim().min(1).max(MAX_REASON_CHARS), location: z.enum(locations as [string, ...string[]]), verdict: z.enum(VERDICTS) }).strict();
   const answer = z.object({ results: z.object(Object.fromEntries(criteria.map(c => [c.id, result]))).strict() }).strict();
   const { $schema: _, ...schema } = z.toJSONSchema(answer) as Record<string, unknown>;
   return defineStructuredOutput('judge_verdicts', answer as unknown as z.ZodType<Answer>, schema);

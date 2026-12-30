@@ -4,7 +4,7 @@ import { atomicWrite } from '../execution/store.js';
 import { redactSecrets } from '../execution/report.js';
 import { AgentError } from '../types.js';
 import { Ledger } from './budget.js';
-import { BASES, checkJudge, checkPlan, DEFECT_NAMES, DEFECTS, judgeCheckMarkdown } from './judge-check.js';
+import { BASES, checkJudge, checkPlan, DEFECT_NAMES, DEFECTS, judgeCheckMarkdown, judgeCheckPassed } from './judge-check.js';
 import { createJudge, fixtureJudge } from './judge.js';
 import { parseJudgeCheckOptions, UsageError } from './options.js';
 
@@ -26,7 +26,7 @@ async function main() {
     await atomicWrite(resolve(directory, 'report.json'), clean(JSON.stringify(report, null, 2)));
     await atomicWrite(resolve(directory, 'summary.md'), clean(markdown));
     console.log(`${clean(markdown)}\n결과: ${resolve(directory, 'summary.md')}`);
-    if (report.cancelled) process.exitCode = 130; else if (report.rows.some(r => !r.lower)) process.exitCode = 1;
+    if (report.cancelled) process.exitCode = 130; else if (!judgeCheckPassed(report)) process.exitCode = 1;
   } finally { process.removeListener('SIGINT', cancel); }
 }
 main().catch(e => {

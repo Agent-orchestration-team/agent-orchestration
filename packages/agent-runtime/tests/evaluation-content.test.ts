@@ -1,18 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-import { canonical, evaluateSuite, fixtureProvider, hasParallelWork, rejudgeSuite, score, selectSet, SuiteSchema, summaryMarkdown, type EvaluationCase, type EvaluationSummary, type SavedEvaluation } from '../src/evaluation/generator.js';
+import { canonical, evaluateSuite, fixtureProvider, hasParallelWork, MAX_CASE_CRITERIA, MAX_CASES, MAX_CRITERION_CHARS, MAX_REPEAT, rejudgeSuite, score, selectSet, SuiteSchema, summaryMarkdown, type EvaluationCase, type EvaluationSummary, type SavedEvaluation } from '../src/evaluation/generator.js';
 import { compareReports, comparisonMarkdown } from '../src/evaluation/compare.js';
 import { averages, type ScoredRow } from '../src/evaluation/content.js';
-import { createJudge, fixtureJudge, judgeOutput, judgeSystem, runJudge, type Judge } from '../src/evaluation/judge.js';
+import { createJudge, fixtureJudge, judgeOutput, judgeSystem, MAX_REASON_CHARS, runJudge, type Judge } from '../src/evaluation/judge.js';
 import { PLAN_CRITERIA, planJudgeTask, QUESTION_CRITERIA } from '../src/evaluation/plan-judge.js';
-import { BASES, checkJudge, checkPlan, checkRequest, DEFECT_NAMES, DEFECTS, judgeCheckMarkdown } from '../src/evaluation/judge-check.js';
+import { BASES, checkJudge, checkPlan, checkRequest, DEFECT_NAMES, DEFECTS, judgeCheckMarkdown, judgeCheckPassed } from '../src/evaluation/judge-check.js';
 import { keys, KINDS, TRAITS } from '../src/evaluation/labels.js';
-import { loadEvaluation } from '../src/evaluation/saved.js';
+import { loadEvaluation, MAX_CASES_FILE_BYTES, MAX_REPORT_BYTES, readJson } from '../src/evaluation/saved.js';
 import { Ledger } from '../src/evaluation/budget.js';
 import { generateWorkflow, type GenerationRecord } from '../src/generator/generate.js';
 import type { GenerationProvider } from '../src/generator/provider.js';
@@ -185,20 +185,24 @@ test('채점 모델은 연결과 키를 그대로 쓰고 모델만 따로 정한
   assert.throws(() => createJudge({ ...env, WORKFLOW_PROVIDER: 'gemini', GEMINI_API_KEY: 'k' }, 'g'), ProviderError);
 });
 
-const repeated = await demo([byId('meeting_summary'), byId('expense_table')], fixtureJudge(), 3);
+const repeated = await demo([byId('meeting_summary'), byId('expense_table'), byId('seminar_summary'), byId('survey_table')], fixtureJudge(), 3);
 const withScores = (scores: Record<string, (number | null)[]>): EvaluationSummary => {
   const r = structuredClone(repeated);
   for (const row of r.rows) { const v = scores[row.case_id]![row.repetition - 1]!; row.content = v === null ? { status: 'no_result', code: 'VALIDATION_FAILED', score: null, verdicts: [] } : { status: 'scored', code: null, score: v, verdicts: [] }; }
   return r;
 };
 test('비교: 요청별·종류별 점수 변화와 반복 사이의 흔들림이 함께 나온다', () => {
-  const before = withScores({ meeting_summary: [0.4, 0.5, 0.6], expense_table: [0.8, 0.8, 0.8] }), after = withScores({ meeting_summary: [0.5, 0.7, 0.9], expense_table: [0.9, 0.9, null] });
+  // 같은 종류의 두 요청은 서로 다르게 변한다. 한 요청만 세면 종류별 값이 달라진다.
+  const before = withScores({ meeting_summary: [0.4, 0.5, 0.6], seminar_summary: [0.9, 0.9, 0.9], expense_table: [0.8, 0.8, 0.8], survey_table: [0.2, 0.2, 0.2] });
+  const after = withScores({ meeting_summary: [0.5, 0.7, 0.9], seminar_summary: [0.5, 0.5, 0.5], expense_table: [0.9, 0.9, null], survey_table: [0.6, 0.6, 0.6] });
   const c = compareReports(before, after).content!, [summary, table] = c.cases as [typeof c.cases[0], typeof c.cases[0]], near = (a: number | null, b: number) => assert.ok(Math.abs(a! - b) < 1e-9, `${a} ${b}`);
   near(summary.delta, 0.2); near(summary.before.range, 0.2); near(summary.after.range, 0.4); assert.equal(summary.ranges_overlap, true);
   near(table.delta, 0.1); near(table.delta_with_failures, -0.2); assert.equal(table.ranges_overlap, false); assert.equal(table.after.no_result, 1);
-  assert.deepEqual(c.kinds.map(k => k.kind), ['summary', 'table']); near(c.kinds[0]!.delta, 0.2);
+  assert.deepEqual(c.kinds.map(k => k.kind), ['summary', 'table']); const [summaries, tables] = c.kinds as [typeof c.kinds[0], typeof c.kinds[0]];
+  near(summaries.before.mean_scored, 0.7); near(summaries.after.mean_scored, 0.6); near(summaries.delta, -0.1); near(summaries.delta_with_failures, -0.1);
+  near(tables.before.mean_scored, 0.5); near(tables.after.mean_scored, 0.72); near(tables.delta, 0.22); near(tables.delta_with_failures, 0.1); assert.equal(tables.after.no_result, 1);
   const md = comparisonMarkdown(compareReports(before, after));
-  assert.match(md, /\| meeting_summary \| 50\.0 → 70\.0 \| \+20\.0 .* 40\.0~60\.0 \| 50\.0~90\.0 \| 예 \|/); assert.match(md, /\| 표 정리 \| 80\.0 → 90\.0 \| \+10\.0 \| 80\.0 → 60\.0 \| -20\.0 \| 0 \/ 0 → 1 \/ 0 \|/);
+  assert.match(md, /\| meeting_summary \| 50\.0 → 70\.0 \| \+20\.0 .* 40\.0~60\.0 \| 50\.0~90\.0 \| 예 \|/); assert.match(md, /\| 표 정리 \| 50\.0 → 72\.0 \| \+22\.0 \| 50\.0 → 60\.0 \| \+10\.0 \| 0 \/ 0 → 1 \/ 0 \|/);
 });
 test('비교: 채점 모델이나 채점 기준이 다르거나 채점이 끝나지 않았으면 거부한다', async () => {
   const change = (edit: (r: EvaluationSummary) => void) => { const r = structuredClone(repeated); edit(r); return r; };
@@ -250,7 +254,55 @@ test('채점 점검: 망가뜨린 쪽이 더 낮은지 표로 나오고, 구별�
   assert.ok(blind.rows.every(r => r.lower === false)); assert.match(judgeCheckMarkdown(blind), /\*\*아니오\*\*/);
   const broken = await checkJudge(answering(() => 'x'), { ledger: new Ledger() }, sig());
   assert.ok(broken.rows.every(r => r.lower === null)); assert.equal(broken.failures.length, 8); assert.match(judgeCheckMarkdown(broken), /확인 못 함/);
+  assert.deepEqual([ok, blind, broken].map(judgeCheckPassed), [true, false, false]);
+  // 첫 반복이 끝난 뒤 취소하면 실패로 적힌 것은 없지만, 둘째 반복을 하지 않았으므로 통과가 아니다.
+  const stop = new AbortController(); let calls = 0;
+  const half = await checkJudge({ ...sharp, provider: { async generate(r) { const reply = await sharp.provider.generate(r); if (++calls === 8) stop.abort(); return reply; } } }, { repeat: 2, ledger: new Ledger() }, stop.signal);
+  assert.ok(half.rows.every(r => r.lower)); assert.equal(half.failures.length, 0); assert.equal(judgeCheckPassed(half), false);
   await assert.rejects(checkJudge({ ...fixtureJudge(), mode: 'live' }, { ledger: new Ledger() }, sig()), /BUDGET_REQUIRED/);
+});
+
+test('CLI: 채점 점검은 반복 하나라도 채점하지 못하거나 상한에서 멈추면, 나머지가 모두 더 낮아도 실패로 끝난다', async () => {
+  const work = await mkdtemp(resolve(tmpdir(), 'kan107-')), stub = resolve(work, 'stub.mjs');
+  // 네트워크 대신 쓰는 고정 응답. 계획은 원래 것 하나, 망가뜨린 것 셋의 순서로 온다. CUT번째 답은 도중에 끊긴다.
+  await writeFile(stub, `let n = 0;
+globalThis.fetch = async (_url, init) => {
+  const schema = JSON.parse(init.body).text.format.schema.properties.results, call = n++;
+  const results = Object.fromEntries(Object.entries(schema.properties).map(([id, p], i) => [id, { reason: 'r', location: p.properties.location.enum[0], verdict: call % 4 && !i ? 'unmet' : 'met' }]));
+  const cut = call + 1 === Number(process.env.CUT);
+  return Response.json({ id: 'x', status: cut ? 'incomplete' : 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ results }) }] }], usage: { input_tokens: 0, output_tokens: 1000, total_tokens: 1000 } });
+};`);
+  const run = (budget: string, cut = '') => {
+    const r = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), '--import', pathToFileURL(stub).href, resolve(root, 'src/evaluation/judge-check-cli.ts'), '--live', '--judge-model', 'stub', '--judge-price', '0.001/1', '--budget', budget, '--repeat', '2'],
+      { cwd: work, env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, AI_BACKEND: 'direct', WORKFLOW_PROVIDER: 'openai', OPENAI_API_KEY: 'test-key', CUT: cut }, encoding: 'utf8', timeout: 60000 });
+    return { status: r.status, lower: r.stdout.match(/\| 예 \|/g)?.length, stopped: /비용 상한 때문에 멈췄습니다/.test(r.stdout), failures: /채점하지 못한 것: (.+)/.exec(r.stdout)?.[1], stderr: r.stderr };
+  };
+  try {
+    assert.deepEqual(run('1'), { status: 0, lower: 6, stopped: false, failures: '없음', stderr: '' });
+    assert.deepEqual(run('1', '9'), { status: 1, lower: 6, stopped: false, failures: `${BASES[0]!.id} / 원래 계획 / 2 (INCOMPLETE)`, stderr: '' });
+    // 8번까지 0.008달러를 썼고, 다음 호출은 출력 한도까지 쓰면 0.008달러를 더 써서 상한을 넘길 수 있다.
+    const stopped = run('0.016'); assert.deepEqual([stopped.status, stopped.lower, stopped.stopped], [1, 6, true], stopped.stderr);
+  } finally { await rm(work, { recursive: true, force: true }); }
+});
+
+test('보고서: 가장 많은 사례와 반복, 가장 긴 채점 이유로 만든 결과도 비교하고 다시 채점할 수 있다', async () => {
+  // JSON에서 한 글자가 6바이트가 되는 제어 문자로 가장 큰 보고서를 만든다.
+  const long = (n: number) => '\u0001'.repeat(n), base = byId('meeting_summary'), criteria = Array.from({ length: MAX_CASE_CRITERIA }, () => long(MAX_CRITERION_CHARS));
+  const list = Array.from({ length: MAX_CASES }, (_, i) => ({ ...base, id: `case_${i}`, criteria, review: [long(500)] }));
+  assert.ok(JSON.stringify(list).length < MAX_CASES_FILE_BYTES);
+  const wordy = answering(r => { const o = r.output!.schema as any; return JSON.stringify({ results: Object.fromEntries(Object.entries<any>(o.properties.results.properties).map(([id, p]) => [id, { reason: long(MAX_REASON_CHARS), location: p.properties.location.enum.at(-1), verdict: 'partial' }])) }); });
+  const work = await mkdtemp(resolve(tmpdir(), 'kan107-')), path = resolve(work, 'report.json');
+  try {
+    const report = await evaluateSuite(list, { mode: 'demo', judge: wordy, repeat: MAX_REPEAT }, fixtureProvider, sig(), async (row, record) => {
+      const folder = resolve(work, `${row.case_id}-${row.repetition}`); await mkdir(folder); await writeFile(resolve(folder, 'record.json'), JSON.stringify(record));
+    });
+    assert.equal(report.metrics.content!.all.scored, MAX_CASES * MAX_REPEAT);
+    await writeFile(path, JSON.stringify(report, null, 2));
+    const size = (await stat(path)).size; assert.ok(size > 50_000_000 && size <= MAX_REPORT_BYTES, `${size} / ${MAX_REPORT_BYTES}`);
+    const read = await readJson(path); assert.equal(compareReports(read, read).content!.all.delta, 0);
+    assert.equal((await loadEvaluation(work)).items.length, MAX_CASES * MAX_REPEAT);
+    await assert.rejects(readJson(path, size - 1), /FILE_LIMIT/);
+  } finally { await rm(work, { recursive: true, force: true }); }
 });
 
 test('CLI(Demo): 묶음 고르기, 채점, 다시 채점, 점검까지 모델 없이 끝까지 돈다', async () => {

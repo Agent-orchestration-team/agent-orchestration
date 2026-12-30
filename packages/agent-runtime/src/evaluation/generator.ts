@@ -14,6 +14,8 @@ export const SCORING_VERSION = '4';
 export const MAX_REPEAT = 5;
 export const MAX_CONCURRENCY = 5;
 export const MAX_CASES = 100;
+export const MAX_CASE_CRITERIA = 6;
+export const MAX_CRITERION_CHARS = 400;
 // 준비 검사 이유 코드 전체. readiness.ts에 코드가 추가되면 아래 never 검사로 타입 오류가 난다.
 export const READINESS_CODES = ['TEXT_PORTS_ONLY','TOOLS_NOT_SUPPORTED','MISSING_INPUT','CAPABILITY_REVIEW_REQUIRED','HUMAN_ACTION_REQUIRED','TOOL_CONNECTION_REQUIRED'] as const satisfies readonly ReadinessIssue['code'][];
 type ReadinessCode = typeof READINESS_CODES[number];
@@ -33,7 +35,7 @@ const expectation = z.enum(['required', 'none']).optional();
 const PlanChecksSchema = z.object({ materials: expectation, approvals: expectation, parallel: expectation }).strict();
 // 앱은 항상 request 방식으로 계획을 만든다(task/session.ts의 planTask). 사례에 적지 않으면 앱과 같게 평가한다.
 const CaseInputSchema = GeneratorRequestSchema.transform(r => ({ ...r, execution_input_mode: r.execution_input_mode ?? 'request' as const }));
-export const CaseSchema = z.object({ id: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/), set: z.enum(keys(SETS)).optional(), kind: z.enum(keys(KINDS)).optional(), traits: z.array(z.enum(keys(TRAITS))).max(10).optional(), criteria: z.array(z.string().trim().min(1).max(400)).max(6).optional(), plan_checks: PlanChecksSchema.optional(), input: CaseInputSchema, expected_status: z.enum(['draft','needs_clarification']), prerequisite_checks: z.object({ required_any: z.array(prerequisiteKind).max(3), forbidden: z.array(prerequisiteKind).max(3), allow_unclassified: z.boolean() }).strict().optional(), readiness_checks: ReadinessChecksSchema.optional(), review: z.array(z.string().min(1)).min(1).max(20) }).strict();
+export const CaseSchema = z.object({ id: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/), set: z.enum(keys(SETS)).optional(), kind: z.enum(keys(KINDS)).optional(), traits: z.array(z.enum(keys(TRAITS))).max(10).optional(), criteria: z.array(z.string().trim().min(1).max(MAX_CRITERION_CHARS)).max(MAX_CASE_CRITERIA).optional(), plan_checks: PlanChecksSchema.optional(), input: CaseInputSchema, expected_status: z.enum(['draft','needs_clarification']), prerequisite_checks: z.object({ required_any: z.array(prerequisiteKind).max(3), forbidden: z.array(prerequisiteKind).max(3), allow_unclassified: z.boolean() }).strict().optional(), readiness_checks: ReadinessChecksSchema.optional(), review: z.array(z.string().min(1)).min(1).max(20) }).strict();
 export const SuiteSchema = z.array(CaseSchema).min(1).max(MAX_CASES).superRefine((cases, ctx) => {
   if (new Set(cases.map(c=>c.id)).size !== cases.length) ctx.addIssue({code:'custom',message:'평가 사례 ID가 중복되었습니다.'});
 });
@@ -186,6 +188,7 @@ async function runItems(items:PlannedItem[], obtain:(item:PlannedItem,signal:Abo
   const judge=settings.judge&&{...settings.judge,provider:meteredProvider(settings.judge.provider,'judge',ledger)};
   const report=():EvaluationSummary=>{const done=rows.flatMap(r=>r?[r]:[]);return {scoring_version:SCORING_VERSION,...meta,evaluated:done.length,cancelled:signal.aborted,scope:SCOPES[meta.mode],rows:done,metrics:metrics(done),concurrency,sets:[...new Set(items.map(i=>setOf(i.c)))].sort(),judge:judge&&{...judgeIdentity(judge),mode:judge.mode},usage:ledger.snapshot(),interrupted:[...interrupted]};};
   // 저장은 한 번에 하나씩. 보고서는 저장할 차례가 왔을 때 만들어, 먼저 끝난 것이 나중 것을 덮지 않는다.
+  // 결과도 자기 차례에 넣는다. 먼저 넣으면 아직 저장되지 않은 계획이 보고서에 들어가고, 그 저장이 실패하면 폴더를 다시 읽을 수 없다.
   let saving:Promise<void>=Promise.resolve();
   const inTurn=(write:()=>Promise<void>)=>saving=saving.then(write);
   const failed=new AbortController(),combined=AbortSignal.any([signal,failed.signal]),errors:unknown[]=[];
@@ -199,13 +202,12 @@ async function runItems(items:PlannedItem[], obtain:(item:PlannedItem,signal:Abo
   const runOne=async(index:number)=>{
     const item=items[index]!,record=await obtain(item,combined),code=record.error?.code;
     if(code===BUDGET_STOPPED||code==='CANCELLED'){
-      const stopped={case_id:item.c.id,repetition:item.repetition,code};interrupted.push(stopped);
-      await inTurn(async()=>onInterrupted?.(stopped,record,report()));return;
+      const stopped={case_id:item.c.id,repetition:item.repetition,code};
+      await inTurn(async()=>{interrupted.push(stopped);await onInterrupted?.(stopped,record,report());});return;
     }
     const row=score(item.c,record,item.repetition);
     row.content=await content(item.c,row,record);
-    rows[index]=row;
-    await inTurn(()=>save(row,record,report()));
+    await inTurn(()=>{rows[index]=row;return save(row,record,report());});
   };
   let next=0;
   const worker=async()=>{

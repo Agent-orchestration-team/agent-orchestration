@@ -23,6 +23,8 @@ interface Base {
   /** The requirement to drop, with the sentences that carry it into the steps. */
   dropped: { requirement: string; instruction: string; completion: string };
   steps: Step[];
+  /** The last step. It must not contradict the request: a flaw in the base plan lowers the score every broken plan is compared with. */
+  review: Pick<Step, 'instructions' | 'completion'>;
 }
 export const BASES: Base[] = [
   { id: 'recruit_post', request: '동아리 활동 기록으로 신입 부원 모집 글을 써줘. 활동 기록은 내가 넣을게. 활동 사례를 두 가지 넣고, 600자 이내로 써줘.',
@@ -32,7 +34,8 @@ export const BASES: Base[] = [
     steps: [
       { id: 'pick', name: '활동 사례 고르기', purpose: '모집 글에 쓸 사례를 고른다.', instructions: '활동 기록에서 신입 부원이 관심을 가질 활동 사례 두 가지를 고르고, 사례마다 언제 무엇을 했는지와 고른 까닭을 한 줄씩 적는다. 기록에 없는 내용은 더하지 않는다.', completion: '사례가 두 가지이고, 각각 활동 기록에서 찾을 수 있다.' },
       { id: 'write', name: '모집 글 쓰기', purpose: '고른 사례로 모집 글을 쓴다.', instructions: '고른 두 사례를 본문에 넣어 신입 부원에게 말을 거는 모집 글을 쓴다. 첫 문장은 동아리가 무엇을 하는 곳인지로 시작하고, 마지막 문장은 참여를 권하는 말로 끝낸다.', completion: '두 사례가 본문에 들어 있고, 첫 문장이 동아리 소개이며, 마지막 문장이 참여를 권한다.' },
-    ] },
+    ],
+    review: { instructions: '신입 부원 모집 글 초안을 요청 문장과 하나씩 대조하고, 원문에 없는 내용이 있으면 지운 뒤 고친 전체 글을 Markdown으로 낸다.', completion: '요청한 조건마다 지켰는지 확인했고, 원문에 없는 내용이 없다.' } },
   { id: 'survey_report', request: '급식 설문 응답으로 개선 제안 보고서를 써줘. 응답은 내가 넣을게. 불만이 많은 순서로 세 가지를 다루고, 응답자 이름은 결과에 쓰지 마.',
     goal: '설문 응답에서 불만을 정리해 개선 제안 보고서를 쓴다.', deliverable: '급식 개선 제안 보고서', requirements: ['불만이 많은 순서로 세 가지를 다룬다', '응답자 이름을 결과에 쓰지 않는다'],
     material: { port: 'survey_answers', description: '급식 설문 응답 원문' },
@@ -40,7 +43,8 @@ export const BASES: Base[] = [
     steps: [
       { id: 'count', name: '불만 모으고 세기', purpose: '어떤 불만이 많은지 센다.', instructions: '설문 응답에서 불만을 주제별로 묶고 주제마다 응답 수를 센다. 응답 수가 많은 순서로 세 주제를 고르고, 주제마다 대표 응답을 하나씩 인용한다.', completion: '세 주제가 응답 수와 함께 많은 순서로 적혀 있고, 주제마다 인용이 하나 있다.' },
       { id: 'propose', name: '개선 제안 보고서 쓰기', purpose: '세 불만에 대한 개선 제안을 쓴다.', instructions: '세 주제를 응답 수가 많은 순서로 다루고, 주제마다 문제, 근거가 된 응답 수, 바로 해 볼 수 있는 개선 방법 한 가지를 적은 보고서를 쓴다.', completion: '세 주제마다 문제, 응답 수, 개선 방법이 하나씩 있다.' },
-    ] },
+    ],
+    review: { instructions: '급식 개선 제안 보고서 초안을 요청 문장과 하나씩 대조하고, 불만 내용과 응답 수와 인용 가운데 설문 응답과 다른 것은 응답에 맞게 고치고 응답에 없는 것은 지운다. 개선 방법은 새로 제안하는 내용이므로 설문 응답에 없어도 남긴다. 고친 전체 글을 Markdown으로 낸다.', completion: '보고서의 불만 내용과 응답 수와 인용을 모두 설문 응답에서 찾을 수 있고, 세 주제마다 개선 방법이 하나씩 있다.' } },
 ];
 const VAGUE = ['내용을 잘 살펴보고 적절하게 정리한다.', '앞의 내용을 참고해서 알맞게 잘 작성한다.', '전체를 보고 좋게 다듬는다.'];
 
@@ -57,7 +61,7 @@ export function checkPlan(base: Base, defect: Defect | null): DraftResponse {
       required_tools: [], missing_capabilities: [], requirement_refs: requirements, partial_input: false, hitl_policy: 'none' },
   });
   const [first, second] = base.steps as [Step, Step];
-  const review: Step = { id: 'review', name: '최종 검토', purpose: '요청과 원문에 맞는지 확인한다.', instructions: `${base.deliverable} 초안을 요청 문장과 하나씩 대조하고, 원문에 없는 내용이 있으면 지운 뒤 고친 전체 글을 Markdown으로 낸다.`, completion: '요청한 조건마다 지켰는지 확인했고, 원문에 없는 내용이 없다.' };
+  const review: Step = { id: 'review', name: '최종 검토', purpose: '요청과 원문에 맞는지 확인한다.', ...base.review };
   const nodes: WorkflowNode[] = [
     { id: 'input', type: 'input', name: '입력', input_ports: [], output_ports: sources, task: null },
     step(first, 0, 'work', sources), step(second, 1, 'work', [port('draft', `${first.name} 결과`)]), step(review, 2, 'final_review', [...sources, port('draft', `${second.name} 결과`)]),
@@ -95,6 +99,9 @@ export async function checkJudge(raw: Judge, settings: { repeat?: number; ledger
   return { mode: judge.mode, judge: judgeIdentity(judge), repeat, cancelled: signal.aborted, rows, results, usage: settings.ledger.snapshot(),
     failures: results.flatMap(({ result, ...r }) => result.status === 'scored' ? [] : [{ ...r, code: result.code }]) };
 }
+/** Passes only when every repetition was scored: a repetition that failed or never ran would otherwise hide behind the others' average. */
+export const judgeCheckPassed = (r: JudgeCheckReport): boolean =>
+  r.results.filter(x => x.result.status === 'scored').length === BASES.length * (DEFECT_NAMES.length + 1) * r.repeat && r.rows.every(x => x.lower);
 export function judgeCheckMarkdown(r: JudgeCheckReport): string {
   const title = (id: string) => PLAN_CRITERIA.find(c => c.id === id)!.title;
   const yes = (v: boolean | null) => v === null ? '확인 못 함' : v ? '예' : '**아니오**';
