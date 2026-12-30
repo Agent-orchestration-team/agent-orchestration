@@ -989,6 +989,29 @@ it("opens the search with the focus in its field, and other dialogs as before", 
   }
 });
 
+it("sends the focus to the heading of a record opened from the search, unless it was moved meanwhile", async () => {
+  let loaded = () => {};
+  routes = call => call.args.request?.action === "get_run"
+    ? new Promise(resolve => { loaded = () => resolve(backend(call)); }) : backend(call);
+  render(<App />);
+  const button = screen.getByRole("button", { name: "검색" });
+  // WebKit does not focus a button that the mouse presses, so the search may open with the focus nowhere.
+  for (const [opener, moved] of [[button, false], [undefined, false], [button, true]] as const) {
+    clickButton("Home");
+    (document.activeElement as HTMLElement).blur();
+    opener?.focus();
+    fireEvent.click(button);
+    const group = within(within(await screen.findByRole("dialog", { name: "Workspace 검색" })).getByRole("region", { name: "실행" }));
+    fireEvent.click(await group.findByRole("button", { name: /완료/ }));
+    await screen.findByText("실행 기록을 불러오고 있습니다…");
+    const elsewhere = screen.getByRole("button", { name: "Settings" });
+    if (moved) elsewhere.focus();
+    await act(async () => loaded());
+    const heading = await within(screen.getByRole("main")).findByRole("heading", { level: 1, name: graph.name });
+    await waitFor(() => expect(moved ? elsewhere : heading).toHaveFocus());
+  }
+});
+
 it("keeps an open dialog open when its parent re-renders", async () => {
   history.replaceState(null, "", `/workflows/${taskId}`);
   render(<App />);

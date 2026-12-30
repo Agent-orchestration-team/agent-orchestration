@@ -1196,6 +1196,7 @@ code {
   color: #eee4d1;
   font-size: var(--font-size-caption);
   line-height: 1.5;
+  white-space: nowrap;
 }
 .inspector-edge:is(:focus-visible, .dragging) > span {
   display: block;
@@ -2169,6 +2170,25 @@ code {
     margin-top: 28px;
     padding-top: 18px;
     border-top: 1px solid var(--line);
+  }
+  /* The status line stays one line: of the Demo notice only 「Demo 고정 응답」 is seen. The rest is still read aloud and in the title. */
+  .result-metrics {
+    column-gap: 10px;
+  }
+  .result-metrics > small {
+    flex: 1 1 60px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .demo-rest {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 @container (max-width: 739px) {

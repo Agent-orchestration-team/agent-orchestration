@@ -469,7 +469,11 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
                 <b>{steps.length}</b> 시도
               </span>
               <time dateTime={run.time}>{time}</time>
-              {run.mode === "demo" && <small>Demo의 고정 응답이며 실제 AI 답변이 아닙니다</small>}
+              {run.mode === "demo" && (
+                <small title="Demo의 고정 응답이며 실제 AI 답변이 아닙니다">
+                  Demo<span className="demo-rest">의</span> 고정 응답<span className="demo-rest">이며 실제 AI 답변이 아닙니다</span>
+                </small>
+              )}
             </div>
             {decision?.summary && <span className="subtle">{keepDots(decision.summary)}</span>}
             {heading && <h2>{heading}</h2>}
