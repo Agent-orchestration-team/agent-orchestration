@@ -111,7 +111,7 @@ test('무작위 DAG 300개: 실패·취소·자동 수정·재시도가 섞인 �
     const o: Original = {
       delay: Object.fromEntries([...ids, 'review'].map(id => [id, 1 + Math.floor(random() * 6)])),
       fail: new Set(ids.filter(() => random() < 0.12).slice(0, 2)),
-      http: new Map(ids.filter(() => random() < 0.1).map(id => [id, 1 + Math.floor(random() * 2)])),
+      http: new Map(ids.filter(() => random() < 0.1).map(id => [id, 1 + Math.floor(random() * 3)])),
       concurrency: 1 + Math.floor(random() * 8),
       firstReview: random() < 0.3 ? 'needs_revision' : 'pass',
     };
@@ -165,13 +165,13 @@ test('뒤 갈래가 먼저 끝난 기록과 실패 격리 뒤 완료가 있는 �
   }
 });
 
-test('시도 번호는 원래 기록에 이어서 센다: 503 두 번으로 실패한 단계는 3번 시도부터, 재사용한 단계는 원래 번호와 출처', async () => {
-  const old = await original(plan({ a: [], b: ['a'], review: ['b'] }), { http: new Map([['a', 1], ['b', 2]]) });
+test('시도 번호는 원래 기록에 이어서 센다: 503 세 번으로 실패한 단계는 4번 시도부터, 재사용한 단계는 원래 번호와 출처', async () => {
+  const old = await original(plan({ a: [], b: ['a'], review: ['b'] }), { http: new Map([['a', 1], ['b', 3]]) });
   assert.equal(old.status, 'failed');
-  assert.deepEqual(old.node_runs!.map(r => r.attempts.map(a => `${a.sequence}:${a.cause}:${a.status}`)), [['1:initial:failed', '2:retry:completed'], ['1:initial:failed', '2:retry:failed'], []]);
+  assert.deepEqual(old.node_runs!.map(r => r.attempts.map(a => `${a.sequence}:${a.cause}:${a.status}`)), [['1:initial:failed', '2:retry:completed'], ['1:initial:failed', '2:retry:failed', '3:retry:failed'], []]);
   const { record, live } = await resume(old);
   assert.deepEqual(live, ['b', 'review']);
-  assert.deepEqual(record.node_runs!.map(r => r.attempts.map(a => `${a.sequence}:${a.cause}:${a.status}`)), [['2:reused:completed'], ['3:initial:completed'], ['1:initial:completed']]);
+  assert.deepEqual(record.node_runs!.map(r => r.attempts.map(a => `${a.sequence}:${a.cause}:${a.status}`)), [['2:reused:completed'], ['4:initial:completed'], ['1:initial:completed']]);
   assert.deepEqual(record.node_runs![0]!.reused_from, { run_id: old.id, step_index: 0 });
   assert.equal(record.node_runs![1]!.reused_from, undefined);
   // Each checkpoint of the resumed run already carries the marks.
