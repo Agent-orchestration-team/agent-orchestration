@@ -157,7 +157,7 @@ npm.cmd run generate -- --input examples/generator/request.json --max-repairs 1 
 | `src/generator/cli.ts` | 자연어/JSON 입력, 질문 답변 재개, 결과 저장 |
 | `src/generator/demo.ts` | 실제 모델을 쓰지 않는 고정 예시 |
 | `tests/generator.test.ts` | 실패 경로 포함 회귀 테스트 |
-| `examples/generator/evaluation-cases.json` | 실모델 확인용 5개 대표 과제. 자동 점수 산정은 없음 |
+| `examples/generator/evaluation-cases.json` | 계획 생성 평가의 시험 요청 31개(튜닝 21개, 마지막 확인 10개). 사용법과 점수는 `generator-evaluation.md` |
 
 ## 검증 명령과 모델 평가
 
