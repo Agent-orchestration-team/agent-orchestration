@@ -95,11 +95,11 @@ test('기본 주소·끝 슬래시 정규화와 잘못된 주소 차단', () => 
   assert.equal(backend({ FACTCHAT_API_KEY: 'x' }), 'factchat');
   assert.equal(backend({}), 'direct');
 });
-test('명시적 WORKFLOW_MODEL 우선, direct 생성기 제한', () => {
+test('명시적 WORKFLOW_MODEL 우선, direct 생성기는 본사 키만 사용', () => {
   assert.equal(createGenerationProvider({ ...env, WORKFLOW_PROVIDER: 'claude', WORKFLOW_MODEL: 'chosen' }).model, 'chosen');
   assert.throws(() => createGenerationProvider({ ...env, WORKFLOW_PROVIDER: 'bad' }), /공급자/);
-  assert.throws(() => createGenerationProvider({ AI_BACKEND: 'direct', WORKFLOW_PROVIDER: 'gemini', GEMINI_API_KEY: 'x', GEMINI_MODEL: 'm' }), /factchat/);
-  assert.throws(() => createGenerationProvider({ AI_BACKEND: 'direct', WORKFLOW_PROVIDER: 'claude', CLAUDE_API_KEY: 'x', CLAUDE_MODEL: 'm' }), { code: 'CONFIG_UNSUPPORTED' });
+  assert.throws(() => createGenerationProvider({ AI_BACKEND: 'direct', WORKFLOW_PROVIDER: 'gemini', FACTCHAT_API_KEY: 'school', GEMINI_MODEL: 'm' }), /GEMINI_API_KEY/);
+  assert.equal(createGenerationProvider({ AI_BACKEND: 'direct', WORKFLOW_PROVIDER: 'claude', CLAUDE_API_KEY: 'x', CLAUDE_MODEL: 'm' }).structuredMode, 'relaxed');
 });
 test('학교 응답 length·refusal·빈 텍스트·비정상 도구 호출 차단', async () => {
   for (const payload of [

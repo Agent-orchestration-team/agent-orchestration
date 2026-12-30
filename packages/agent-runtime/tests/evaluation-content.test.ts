@@ -182,7 +182,20 @@ test('채점 모델은 연결과 키를 그대로 쓰고 모델만 따로 정한
   const result = await runJudge(judge, planJudgeTask(checkRequest(BASES[0]!), checkPlan(BASES[0]!, null)), sig());
   assert.equal(judge.model, 'grader'); assert.equal(bodies[0].model, 'grader'); assert.equal(bodies[0].text.format.strict, true); assert.ok(!JSON.stringify(bodies).includes('maker'));
   assert.deepEqual(result, { status: 'judge_failed', code: 'HTTP_400' });
-  assert.throws(() => createJudge({ ...env, WORKFLOW_PROVIDER: 'gemini', GEMINI_API_KEY: 'k' }, 'g'), ProviderError);
+});
+
+test('본사 Gemini 연결로도 채점한다: 채점 형식을 responseFormat으로 보내고 답을 점수로 바꾼다', async () => {
+  const task = planJudgeTask(checkRequest(BASES[0]!), checkPlan(BASES[0]!, null)), sent: { url: string; body: any }[] = [];
+  const answer = { results: Object.fromEntries(task.criteria.map(c => [c.id, { reason: '근거', location: 'whole', verdict: 'met' }])) };
+  const judge = createJudge({ AI_BACKEND: 'direct', WORKFLOW_PROVIDER: 'gemini', GEMINI_API_KEY: 'test-key', WORKFLOW_MODEL: 'maker' }, 'grader', async (url, init) => {
+    sent.push({ url: String(url), body: JSON.parse(String(init!.body)) });
+    return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(answer) }] } }] });
+  });
+  const result = await runJudge(judge, task, sig());
+  assert.equal(result.status, 'scored'); assert.equal(result.status === 'scored' && result.score, 1);
+  assert.equal(sent.length, 1); assert.match(sent[0]!.url, /models\/grader:generateContent/); assert.ok(!JSON.stringify(sent).includes('maker'));
+  const format = sent[0]!.body.generationConfig.responseFormat.text;
+  assert.equal(format.mimeType, 'APPLICATION_JSON'); assert.deepEqual(format.schema.properties.results.required, task.criteria.map(c => c.id));
 });
 
 const repeated = await demo([byId('meeting_summary'), byId('expense_table'), byId('seminar_summary'), byId('survey_table')], fixtureJudge(), 3);

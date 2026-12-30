@@ -25,8 +25,8 @@ test('desktop-cli: live plan without an API key returns CONFIG_INVALID and saves
  assert.equal(r.reply.status,'failed');assert.equal(r.reply.error,'CONFIG_INVALID');assert.equal(typeof r.reply.message,'string');
  assert.deepEqual(await readdir(root),[]);
 }));
-test('desktop-cli: unsupported direct generator provider returns CONFIG_UNSUPPORTED without leaking the key',()=>inRoot(async root=>{
- const r=cli(livePlan,{AI_BACKEND:'direct',WORKFLOW_PROVIDER:'gemini',GEMINI_API_KEY:'private-gemini-key',GEMINI_MODEL:'test-gemini'},root);
+test('desktop-cli: unsupported direct generator model returns CONFIG_UNSUPPORTED without leaking the key',()=>inRoot(async root=>{
+ const r=cli(livePlan,{AI_BACKEND:'direct',WORKFLOW_PROVIDER:'gemini',GEMINI_API_KEY:'private-gemini-key',GEMINI_MODEL:'gemini-embedding-001'},root);
  assert.equal(r.status,1,r.stderr);assert.equal(r.reply.error,'CONFIG_UNSUPPORTED');
  assert.ok(!JSON.stringify(r.reply).includes('private-gemini-key'));
 }));
