@@ -8,7 +8,7 @@ const request = "E2E 확인용 요청: 세 기획안을 비교해 추천안을 �
 const title = "캡스톤 기획안 비교 및 추천 보고서";
 const steps = ["기획안과 조건 입력", "기획안 정리", "기준별 비교", "추천안 도출", "보고서 작성", "최종 검토", "검토된 산출물 전달"];
 const connections = 8;
-const resultHeading = "데모 실행 결과";
+const resultHeading = "일부러 틀린 결과 제목";
 
 const problems: string[] = [];
 
