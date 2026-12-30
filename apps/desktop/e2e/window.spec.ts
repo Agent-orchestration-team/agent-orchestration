@@ -39,16 +39,25 @@ test("결과 화면의 상태 줄은 좁은 창에서도 한 줄이고 Demo 안�
   // 넓은 창에서는 문장 전체가 보인다.
   await page.setViewportSize({ width: 1440, height: 900 });
   const rest = notice.getByText("이며 실제 AI 답변이 아닙니다");
+  // 시각의 연도와 초도 안내와 함께 숨는다.
+  const time = line.locator("time");
+  const fullTime = /^\d{4}\. \d{1,2}\. \d{1,2}\. 오[전후] \d{1,2}:\d\d:\d\d$/;
+  await expect(time).toHaveText(fullTime);
+  const timeRest = () => time.locator("span").evaluateAll(parts => parts.map(part => part.getBoundingClientRect().width > 1));
   const gap = () => line.evaluate(element => getComputedStyle(element).columnGap);
   const whole = () => notice.evaluate(element => element.scrollWidth <= element.clientWidth);
   expect((await box(rest)).width).toBeGreaterThan(100);
+  expect(await timeRest()).toEqual([true, true]);
   const { height } = await lines();
 
   await page.setViewportSize({ width: 960, height: 600 });
   await page.getByRole("button", { name: "사이드바 표시 또는 숨김" }).click();
   await expect(page.getByRole("region", { name: "최근 실행" })).toBeVisible();
   expect((await box(rest)).width).toBeLessThanOrEqual(1);
-  // 미리보기에 없는 가장 긴 줄: 부분 결과 배지, 두 자리 단계 수, 뺀 단계.
+  expect(await timeRest()).toEqual([false, false]);
+  await expect(time).toHaveText(fullTime);
+  await expect(time).toHaveAttribute("title", fullTime);
+  // 미리보기에 없는 가장 긴 줄: 부분 결과 배지, 두 자리 단계 수, 뺀 단계, 두 자리 시각. CI의 글꼴은 앱보다 넓다.
   for (const longest of [false, true]) {
     if (longest)
       await line.evaluate(element => {
@@ -56,6 +65,7 @@ test("결과 화면의 상태 줄은 좁은 창에서도 한 줄이고 Demo 안�
         element.children[1].querySelector("b")!.textContent = "12/12";
         element.children[1].insertAdjacentHTML("afterend", "<span><b>1</b> 뺀 단계</span>");
         element.children[4].querySelector("b")!.textContent = "12";
+        element.querySelector("time")!.childNodes[1].textContent = "12. 30. 오후 12:44";
       });
     const now = await lines();
     expect(now.apart).toBeLessThan(4);

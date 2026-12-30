@@ -297,6 +297,17 @@ function ResultDocument({ run, taskId, runId, partial }: { partial: boolean; run
   );
 }
 
+/** The time of the run. A narrow window hides the year and the seconds of a Demo run, whose notice needs the room (`.demo-rest`). */
+function RunTime({ run }: { run: Run }) {
+  const time = formatTime(run.time);
+  const [, year, rest, seconds] = (run.mode === "demo" && /^(\d+\. )(.+)(:\d+)$/.exec(time)) || [];
+  return (
+    <time dateTime={run.time} title={time}>
+      {year ? <><span className="demo-rest">{year}</span>{rest}<span className="demo-rest">{seconds}</span></> : time}
+    </time>
+  );
+}
+
 /** Why the run ended early. */
 function RunError({ run }: { run: Run }) {
   if (!run.error) return null;
@@ -397,7 +408,6 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
   const decision = decisionRun(run) ?? resumeDescription(run, id => stepName(graph, id));
   const kicker = `${run.mode === "live" ? "LIVE" : run.mode === "demo" ? "DEMO" : "MODE UNKNOWN"}${decision ? ` · ${decision.label}` : ""}`;
   const decided = selectedNode && decisionLine(run, selectedNode.id);
-  const time = formatTime(run.time);
   const { metrics, notices, partial } = resultDetails(run);
   const choices: Choices = sending?.choices ?? (draft?.run === run ? draft.choices : new Map());
   // While a decision can be made, its submit button is the one primary button.
@@ -468,7 +478,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
               <span>
                 <b>{steps.length}</b> 시도
               </span>
-              <time dateTime={run.time}>{time}</time>
+              <RunTime run={run} />
               {run.mode === "demo" && (
                 <small title="Demo의 고정 응답이며 실제 AI 답변이 아닙니다">
                   Demo<span className="demo-rest">의</span> 고정 응답<span className="demo-rest">이며 실제 AI 답변이 아닙니다</span>

@@ -2171,7 +2171,7 @@ code {
     padding-top: 18px;
     border-top: 1px solid var(--line);
   }
-  /* The status line stays one line: of the Demo notice only 「Demo 고정 응답」 is seen. The rest is still read aloud and in the title. */
+  /* The status line stays one line: of the Demo notice only 「Demo 고정 응답」 is seen, and of its time no year and seconds. The rest is still read aloud and in the title. */
   .result-metrics {
     column-gap: 10px;
   }
