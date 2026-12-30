@@ -157,6 +157,7 @@ it("groups the search by kind and tells how many were found and shown", async ()
   open("/");
   fireEvent.click(screen.getByRole("button", { name: "검색" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Workspace 검색" }));
+  expect(dialog.getByRole("textbox", { name: "계획 또는 실행" })).toHaveAttribute("placeholder", "검색어를 입력하세요");
   const group = (name: string) => within(dialog.getByRole("region", { name }));
   expect(await group("계획").findByText("7개 가운데 5개")).toBeVisible();
   expect(group("계획").getAllByRole("button")).toHaveLength(5);
@@ -259,4 +260,37 @@ it("finds runs by title, number and state, and keeps the place each has in its t
 it("asks nothing for a run that is still recorded as running, and trusts no order without a time", () => {
   const items = pastRuns([run(1, id(1), { status: "running" }), run(2, id(1), { status: "failed", time: "언제인지 모름" })] as Run[], true);
   expect(items.map(item => [item.order, item.rerun, runTodo(item)?.action])).toEqual([[undefined, false, undefined], [undefined, false, "원인 보기"]]);
+});
+
+it("knows a run was run again although another run of its task has no readable time", async () => {
+  // As the query sorts them: times are compared as text, so the unreadable one comes first.
+  const lost = run(1, id(1), { title: "비교 보고서", status: "failed", time: "시각 미확인" });
+  const done = run(2, id(1), { title: "비교 보고서", files: ["answer.md"], time: at(2026, 11, 29, 12, 0) });
+  const failed = run(3, id(1), { title: "비교 보고서", status: "failed", time: at(2026, 11, 29, 10, 0) });
+  await openRuns([lost, done, failed]);
+  // Whether the run without a time was run again is unknown, so it still asks. No run is given a number.
+  const waiting = within(main().getByRole("region", { name: "확인할 실행 1" }));
+  expect(waiting.getByRole("button")).toHaveAttribute("title", `Run ${lost.runId}`);
+  expect(rows(main().getByRole("region", { name: "지난 실행 2" }))).toEqual([
+    ["완료", "비교 보고서", "결과물 1개", "오후 12:00"],
+    ["실패", "비교 보고서", "그 뒤 다시 실행함", "오전 10:00"],
+  ]);
+  // The place in the reply does not matter.
+  const judged = (items: unknown[]) => pastRuns(items as Run[], true).map(item => [item.runId, item.order, item.rerun]);
+  const expected = [[lost.runId, undefined, false], [done.runId, undefined, false], [failed.runId, undefined, true]];
+  expect(judged([lost, done, failed])).toEqual(expected);
+  expect(judged([done, failed, lost])).toEqual([expected[1], expected[2], expected[0]]);
+});
+
+it("tells apart runs of two tasks that have the same number", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const same = (n: number, status: string) => run(n, id(n), { runId: id(200), status });
+    await openRuns([same(1, "failed"), same(2, "failed"), same(3, "completed"), same(4, "completed")]);
+    fireEvent.click(screen.getByRole("button", { name: "검색" }));
+    expect(await within(await screen.findByRole("dialog")).findByText("4개 가운데 4개")).toBeVisible();
+    expect(errors.mock.calls.filter(call => String(call[0]).includes("same key"))).toEqual([]);
+  } finally {
+    errors.mockRestore();
+  }
 });

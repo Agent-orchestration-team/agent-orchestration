@@ -193,7 +193,7 @@ export function RunsPage() {
                     확인할 실행 <span>{waiting.length}</span>
                   </h2>
                   {waiting.map(run => (
-                    <button className="record-row todo-row" key={run.runId} title={`Run ${run.runId}`} onClick={() => open(run)}>
+                    <button className="record-row todo-row" key={`${run.taskId}/${run.runId}`} title={`Run ${run.runId}`} onClick={() => open(run)}>
                       <span>
                         <Status value={runStatus(run)} />
                       </span>
@@ -218,7 +218,7 @@ export function RunsPage() {
                   <DayGroups
                     days={groupByDay(past)}
                     row={run => (
-                      <button className="record-row run-row" key={run.runId} title={`Run ${run.runId}`} onClick={() => open(run)}>
+                      <button className="record-row run-row" key={`${run.taskId}/${run.runId}`} title={`Run ${run.runId}`} onClick={() => open(run)}>
                         <span>
                           <Status value={runStatus(run)} />
                         </span>
