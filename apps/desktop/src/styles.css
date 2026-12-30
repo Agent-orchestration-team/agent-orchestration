@@ -367,7 +367,7 @@ code {
   border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
-  font-size: 13px;
+  font-size: var(--font-size-body);
   text-align: left;
   /* The name of a collapsed menu shows outside the button. */
   overflow: visible;
@@ -400,7 +400,7 @@ code {
   border-radius: 8px;
   background: var(--surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   box-shadow: 0 4px 14px #24231f20;
   pointer-events: none;
 }
@@ -418,7 +418,7 @@ code {
   display: grid;
   place-items: center;
   color: #464137;
-  font-size: 10px;
+  font-size: var(--font-size-caption);
 }
 .sidebar-recent {
   flex: 1;
@@ -428,7 +428,7 @@ code {
 .sidebar-recent h2 {
   margin: 0;
   padding: 14px 9px 4px;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   font-weight: 400;
   letter-spacing: 0;
   white-space: nowrap;
@@ -436,7 +436,7 @@ code {
 .sidebar-recent p {
   margin: 0;
   padding: 6px 9px;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   color: var(--secondary-text);
   word-break: keep-all;
 }
@@ -451,7 +451,7 @@ code {
   border: 0;
   border-radius: 8px;
   text-align: left;
-  font-size: 13px;
+  font-size: var(--font-size-body);
 }
 .sidebar-item:hover {
   background: var(--hover);
@@ -468,7 +468,7 @@ code {
 }
 .sidebar-item small {
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
 }
 .main {
   position: absolute;
