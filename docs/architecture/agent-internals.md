@@ -51,7 +51,7 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 
 계획 생성은 자기 Provider 계약과 문맥 조립기를 따로 가집니다.
 
-- **문맥:** `buildContext`(`src/generator/prompt.ts:73-82`), 시스템 지시문 `SYSTEM_PROMPT`(`:4-72`), 버전 `PROMPT_VERSION`(`:3`).
+- **문맥:** `buildContext`(`src/generator/prompt.ts`), 시스템 지시문 `SYSTEM_PROMPT`, 버전 `PROMPT_VERSION`. 버전마다 바뀐 것은 [Workflow Generator](../../packages/agent-runtime/docs/workflow-generator.md#지시문-버전)에 있습니다.
 - **Provider:** `GenerationProvider`(`src/generator/provider.ts:7-11`).
 - **반복:** 보정 반복과 API 재시도가 있습니다(`src/generator/generate.ts:55-100`).
 - **코드가 고치는 구조 오류(KAN-108):** 답이 하나로 정해지는 구조 오류는 모델을 다시 부르지 않고 코드가 고칩니다(`src/generator/normalize.ts`). 고친 곳과 원래 오류는 생성 기록의 `attempts[].normalization`에, 모델의 원래 답은 `attempts[].candidate`에 남습니다.
@@ -96,8 +96,8 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 
 **계획 생성 쪽과의 관계**
 
-- 계획 생성은 `buildContext`가 따로 조립합니다(`src/generator/prompt.ts:73-82`). 한도는 60,000자이고 넘치면 역시 `CONTEXT_LIMIT`입니다(`src/generator/generate.ts:14,60`).
-- 계획 생성 지시문은 실행기의 40,000자 한도를 알고 계획을 짜라고 적고 있습니다(`src/generator/prompt.ts:42`). 하지만 그 숫자는 코드 상수와 연결되어 있지 않은 문장입니다.
+- 계획 생성은 `buildContext`가 따로 조립합니다(`src/generator/prompt.ts`). 한도는 60,000자이고 넘치면 역시 `CONTEXT_LIMIT`입니다(`src/generator/generate.ts:14,60`).
+- 계획 생성 지시문은 실행기의 40,000자 한도를 알고 계획을 짜라고 적고 있습니다(`src/generator/prompt.ts`). 하지만 그 숫자는 코드 상수와 연결되어 있지 않은 문장입니다.
 - 두 조립기는 코드를 공유하지 않습니다.
 
 **프롬프트 형식에 기대는 곳(숨은 계약)** — 단계 프롬프트는 모델만 읽는 문자열이 아닙니다. 다음 코드가 프롬프트를 JSON으로 다시 파싱해 키를 읽습니다.

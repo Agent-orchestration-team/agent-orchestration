@@ -8,7 +8,7 @@ import { generateWorkflow } from '../src/generator/generate.js';
 import { DEMO_REQUEST, sampleDraft, demoProvider } from '../src/generator/demo.js';
 import { createOpenAIProvider, GenerationError, type GenerationProvider } from '../src/generator/provider.js';
 import { runTask } from '../src/task/session.js';
-import { buildContext, SYSTEM_PROMPT } from '../src/generator/prompt.js';
+import { buildContext, PROMPT_VERSION, SYSTEM_PROMPT } from '../src/generator/prompt.js';
 const input = () => structuredClone(DEMO_REQUEST);
 const draft = () => sampleDraft();
 const node = (d: DraftResponse, id: string) => d.workflow!.nodes.find(n => n.id === id)!;
@@ -682,4 +682,21 @@ test('코드 보정: 여러 종류를 한 번에 고치고, 고칠 수 없는 �
   assert.deepEqual(repairs.map(r => r.kind), ['output_port_restored', 'review_input_connected', 'duplicate_prerequisite_removed', 'rationale_without_guidance']);
   node(raw, 'review').task!.requirement_refs = [];
   await leftToModel(raw, 'REVIEW_REQUIREMENT_GAP');
+});
+
+// KAN-108: the rules for the weak spots of the first scoring. Wording is checked only where a rule could silently vanish.
+test('지시문 버전이 올라가고 생성 기록에 남는다', async () => {
+  assert.equal(PROMPT_VERSION, 'workflow-generator-0.5.0');
+  assert.equal((await generateWorkflow(input(), sequence([draft()]))).prompt_version, PROMPT_VERSION);
+});
+test('지시문은 첫 채점의 약한 곳을 다루고 서로 어긋나는 옛 규칙을 남기지 않는다', () => {
+  const line = (start: string) => SYSTEM_PROMPT.split('\n').find(l => l.startsWith(start)) ?? assert.fail(start);
+  assert.match(line('- draft이면'), /intent\.deliverable에는 이 계획이 아니라 .*받을 결과물/);
+  assert.match(line('- user_request에 본문이 있는 자료'), /\[첨부 자료: 이름\].*Input 포트를 또 만들지 말고/);
+  assert.match(line('- before_run은 그 작업이 시작되기 전에'), /결과를 입력으로 받는 바로 다음 작업에 붙인다/);
+  assert.match(line('- AI 단계는 글만 쓴다'), /웹 검색.*kind=tool.*반드시 적는다/);
+  assert.match(line('- 시간·개수·분량·금액'), /계산.*needs_clarification/);
+  assert.match(line('- completion_criteria는'), /예\/아니오.*final_review도 같다/);
+  assert.match(line('- 모든 포트는 type=text'), /fields=\[\]/);
+  assert.doesNotMatch(SYSTEM_PROMPT, /object\/table은|내부 필드 type은/); // the old rules that taught non-text ports
 });
