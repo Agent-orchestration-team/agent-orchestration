@@ -1145,27 +1145,17 @@ code {
 .workflow-title > .pill {
   margin-left: 5px;
 }
+/* InspectorSplit sets the panel width and whether it floats, by the size of this grid. */
 .workspace-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 288px;
-  flex: 1;
-  min-height: 0;
-}
-/* The panel edge is movable (InspectorSplit). These win over the fixed widths by window size below. */
-.workspace-grid.resizable {
   display: grid;
   position: relative;
   grid-template-columns: minmax(0, 1fr) var(--inspector-width);
+  flex: 1;
+  min-height: 0;
 }
 .workspace-grid.inspector-hidden,
 .workspace-grid.inspector-over {
   grid-template-columns: minmax(0, 1fr);
-}
-.resizable > .inspector {
-  position: relative;
-  width: auto;
-  z-index: auto;
-  box-shadow: none;
 }
 .inspector-over > .inspector {
   position: absolute;
@@ -1520,6 +1510,7 @@ code {
   color: #aaa08e;
 }
 .inspector {
+  position: relative;
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--line);
@@ -2564,9 +2555,6 @@ summary {
   .page {
     padding: 27px;
   }
-  .workspace-grid {
-    grid-template-columns: minmax(0, 1fr) 260px;
-  }
   .workflow-title h1 {
     max-width: 170px;
   }
@@ -2612,25 +2600,6 @@ summary {
     width: 100%;
     justify-content: flex-end;
   }
-  .workspace-grid {
-    display: flex;
-    position: relative;
-  }
-  .canvas-side {
-    width: 100%;
-  }
-  .inspector {
-    position: absolute;
-    right: 0;
-    top: 0;
-    bottom: 0;
-    width: 260px;
-    z-index: 5;
-    box-shadow: -10px 0 30px #4a3d2112;
-  }
-  .workspace-grid.inspector-hidden .canvas-side {
-    width: 100%;
-  }
   .canvas-toolbar {
     padding: 10px;
     flex-wrap: wrap;
@@ -2640,22 +2609,6 @@ summary {
   }
   .graph-container {
     min-height: 230px;
-  }
-  .run-inspector {
-    position: relative;
-    width: 260px;
-    flex-shrink: 0;
-    box-shadow: none;
-  }
-  .workflow-page:has(.run-inspector) .workspace-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 235px;
-  }
-  .run-inspector {
-    width: auto;
-  }
-  .workflow-page:has(.run-inspector) .canvas-toolbar > span {
-    display: none;
   }
   .page {
     padding: 22px 18px;
@@ -2700,26 +2653,6 @@ summary {
     grid-template-columns: minmax(0, 1fr) minmax(0, 120px) minmax(0, 1fr);
     gap: 4px;
   }
-  .workflow-page:has(.run-inspector) .workspace-grid {
-    display: flex;
-    flex-direction: column;
-    overflow: auto;
-  }
-  .workflow-page:has(.run-inspector) .canvas-side {
-    min-height: 330px;
-    flex-shrink: 0;
-  }
-  .run-inspector {
-    position: relative;
-    width: 100%;
-    flex: 1;
-    min-height: 300px;
-    border-left: 0;
-    border-top: 1px solid var(--line);
-  }
-  .run-inspector .inspector-content {
-    overflow: visible;
-  }
   .workflow-title h1 {
     max-width: 180px;
   }
@@ -2728,9 +2661,6 @@ summary {
   }
   .result-overview {
     padding: 18px;
-  }
-  .inspector {
-    width: 240px;
   }
   .recovery-banner {
     align-items: flex-start;

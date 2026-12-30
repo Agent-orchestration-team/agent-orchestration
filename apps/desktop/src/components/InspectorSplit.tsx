@@ -86,13 +86,15 @@ export function InspectorSplit({ panel, children: [canvas, content] }: { panel: 
     if (next === undefined && event.key !== "Enter") return;
     event.preventDefault();
     if (next === undefined) return fold();
+    // The pointer has the edge: saving another width now would differ from the one on the screen.
+    if (drag.current) return;
     const limited = panelLayout(workspace, next).width;
     if (limited !== width) panel.setWidth(limited);
   }
   return (
     <div
       ref={grid}
-      className={`workspace-grid resizable ${panel.open ? (overlay ? "inspector-over" : "") : "inspector-hidden"}`}
+      className={`workspace-grid ${panel.open ? (overlay ? "inspector-over" : "") : "inspector-hidden"}`}
       style={{ "--inspector-width": `${width}px` } as CSSProperties}
     >
       {/* Measured before anything is drawn: the canvas fits the plan to the size it first gets. */}
@@ -119,7 +121,7 @@ export function InspectorSplit({ panel, children: [canvas, content] }: { panel: 
             onLostPointerCapture={end}
             // Keeps the drag from selecting text; the edge took the focus itself.
             onMouseDown={event => event.preventDefault()}
-            onDoubleClick={() => panel.setWidth(undefined)}
+            onDoubleClick={() => { if (!drag.current) panel.setWidth(undefined); }}
             onKeyDown={press}
           >
             <span aria-hidden="true">{width}px</span>
