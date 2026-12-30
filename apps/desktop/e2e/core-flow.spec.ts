@@ -26,8 +26,6 @@ test.afterEach(() => {
 
 async function openFromMenu(page: Page, name: "Runs" | "Artifacts") {
   await page.getByRole("navigation", { name: "주요 메뉴" }).getByRole("button", { name, exact: true }).click();
-  // 메뉴에 마우스를 올려 두면 옵션 패널이 목록을 덮는다. 사용자처럼 본문으로 마우스를 옮겨 닫는다.
-  await page.getByRole("main").hover();
   await expect(page.getByRole("main").getByRole("heading", { name, level: 1 })).toBeVisible();
 }
 
@@ -49,7 +47,7 @@ test("요청을 입력해 계획을 승인하면 결과가 나오고 Runs와 Art
   });
 
   await test.step("계획을 승인해 실행하면 결과 문서가 나온다", async () => {
-    await main.getByRole("button", { name: "Workflow 실행" }).click();
+    await main.getByRole("button", { name: "실행", exact: true }).click();
     await page.getByRole("dialog", { name: "실행 전 확인" }).getByRole("button", { name: "실행 승인" }).click();
     // Demo 실행은 단계마다 진행을 보여 주느라 약 5초 걸린다. 결과가 나오는 즉시 넘어간다.
     await expect(resultDocument).toBeVisible({ timeout: 20_000 });
