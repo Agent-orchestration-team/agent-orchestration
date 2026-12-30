@@ -302,12 +302,25 @@ KAN-103부터 실행은 고쳐서 저장한 계획(`plan.json`)이 있으면 그
 | `resume` | 이어한 실행을 무엇으로 만들었는지: `{kind: "resume"}`(그냥 이어하기). 원래 기록이 `running`이었으면(중단된 실행 복구) `recovered_interrupted: true`가 더 붙습니다. "이 단계부터 다시"로 만든 실행은 `{kind: "from_step", from: [고른 노드 ID]}`입니다(KAN-47부터). 이어한 실행에만 있습니다. KAN-46부터. 확보된 결과로 계속으로 만든 실행은 `{kind: "partial", excluded: [이번 요청에서 뺀 노드 ID]}`입니다(KAN-49부터, 계획 순서). 부분 기록을 그냥 이어하거나 `from`으로 다시 돌린 실행은 `resume`·`from_step`이고, 이어받아 계속 뺀 단계는 `partial`에만 남습니다. 승인으로 만든 실행은 `{kind: "approval", approved?: [이번에 승인한 노드 ID], rejected?: [이번에 거절한 노드 ID]}`입니다(KAN-64부터, `rejected`는 KAN-72부터). 이번에 고른 것이 없는 쪽은 필드가 없습니다. 이어받은 결정은 `approvals[]`에만 있습니다 |
 | `partial` | `{excluded: [뺀 노드 ID], rejected?: [거절한 노드 ID]}`(계획 순서. `rejected`는 KAN-72부터, 아래 「거절」). 그 실행에서 빠진 모든 단계입니다. 이번 요청에서 뺀 것과 부분 기록에서 이어받은 것을 함께 적습니다. 빠진 단계가 있는 실행에만 있습니다. 결과가 일부 갈래 없이 만들어졌다는 근거로, 결과 화면·보고서가 부분 결과로 표시할 때 씁니다(표시는 프런트 몫). KAN-49부터 |
 | `node_runs[].reused_from` | 이어한 실행에서 그 노드가 원래 기록의 결과를 재사용했을 때 출처 `{run_id, step_index}`: 원래 실행 ID와, 그 노드의 **가장 최근에 완료된** 재사용 시도가 쓴 원래 기록 `steps`의 위치. 완료된 재사용 시도가 하나도 없는 노드에는 없음(재사용하지 않은 노드, 재사용 시도가 재생 중(`running`)이거나 재생 중 취소로 닫힌(`cancelled`) 것뿐인 노드). 같은 노드를 여러 번 재사용하다(자동 수정으로 두 번 완료된 작성 단계 등) 뒤 시도가 재생 중이거나 취소로 닫혀도, 앞서 완료된 재사용의 출처를 유지합니다. 재생 중 취소로 닫힌 시도는 `cause: reused`와 원래 `sequence`를 그대로 가집니다(KAN-55). 체크포인트와 최종 기록이 같은 규칙입니다. KAN-45부터 |
-| `node_runs[].attempts[]` | 시도마다 하나: `sequence`(1부터, 실패한 시도까지 셈), `cause`(`initial` · `revision`(자동 수정으로 다시) · `retry`(429·5xx 뒤 다시, KAN-40부터) · `reused`(이어한 실행이 원래 기록의 완료 결과를 모델 호출 없이 씀, KAN-45부터)), `status`(`running` · `completed` · `failed` · `cancelled`), `started_at` · `completed_at`, 실패 시 `error: {code, phase}`, 완료 시 `step_index`(`steps`에서의 위치) |
+| `node_runs[].attempts[]` | 시도마다 하나: `sequence`(1부터, 실패한 시도까지 셈), `cause`(`initial` · `revision`(자동 수정으로 다시) · `retry`(429·5xx 뒤 다시, KAN-40부터) · `reused`(이어한 실행이 원래 기록의 완료 결과를 모델 호출 없이 씀, KAN-45부터)), `status`(`running` · `completed` · `failed` · `cancelled`), `started_at` · `completed_at`, 실패 시 `error: {code, phase}`, 완료 시 `step_index`(`steps`에서의 위치), 모델을 불렀으면 `usage`(KAN-106부터, 아래 「토큰 사용량」) |
 
 - 기존 필드는 뜻이 그대로입니다.
   - `steps`는 **완료된 시도만** 완료 순서대로 담고, 단계 출력은 여기에만 있습니다(최종 결과 `output`에는 그 글이 들어갑니다). 실패한 시도는 `steps`에 없고 `attempts`에만 남습니다.
   - `steps[].attempt`는 그 노드의 완료된 시도 수입니다. API 재시도가 있으면 `attempts[].sequence`와 다를 수 있으므로 둘은 `step_index`로 잇습니다.
   - `current_node`는 가장 최근에 시작한 노드입니다. 동시 실행에서는 `node_runs[].status === "running"`으로 읽습니다.
+- **토큰 사용량(KAN-106부터):** `node_runs[].attempts[].usage`는 그 시도의 모델 호출 한 번이 쓴 토큰입니다. 이름은 계획 기록의 `stats.usage`와 같습니다.
+  - 값은 셋 중 하나입니다.
+
+    | `usage` | 뜻 |
+    | --- | --- |
+    | `{input_tokens, output_tokens, total_tokens}` | 공급자가 알려 준 값. 답이 끊기거나 거절되거나 형식이 틀려 실패한 시도, 답이 온 뒤 취소된 시도에도 남습니다 |
+    | `null` | 모델 호출을 시도했지만 공급자가 사용량을 알려 주지 않았습니다(HTTP 오류, 시간 초과, 호출 중 취소, 사용량이 없는 응답, 연결 설정 오류). 0이라는 뜻이 아닙니다 |
+    | 필드 없음 | 모델을 부르지 않은 시도(`cause: reused`, 입력 확인에서 실패, 호출 전에 취소, Demo의 고정 응답)이거나, 아직 답을 받지 못한 `running` 시도이거나, KAN-106 전에 만든 기록입니다 |
+
+  - 자동 수정과 API 재시도는 시도가 따로이므로 값도 따로 남습니다.
+  - **실행 전체의 합은 저장하지 않습니다.** 그 기록의 시도별 값을 더해서 얻습니다(`src/execution/usage.ts`의 `runUsage`가 `{usage, usage_complete}`를 냅니다. 이름은 계획 기록의 `stats`와 같습니다). 이어한 실행이 재사용한 시도에는 값이 없으므로 원래 실행이 쓴 토큰을 다시 세지 않고, 이어진 실행들의 합을 더해도 겹치지 않습니다.
+  - `usage_complete: false`는 사용량을 모르는 시도가 섞였다는 뜻입니다. 실제로 쓴 양은 합보다 많을 수 있습니다. `null`인 시도, 그리고 필드가 없는 시도 중 모델을 부르지 않은 것이 분명하지 않은 시도가 있으면 `false`입니다. 분명한 것은 `cause: reused`와 `error.phase: input_routing`(호출 전에 실패) 둘입니다. `node_runs`가 없는 기록도 `false`입니다. 그래서 KAN-106 전의 기록은 0이 아니라 알 수 없음으로 읽힙니다. Demo 기록도 같으므로, Demo인지는 계획 폴더 `session.json`의 `mode`로 구분합니다.
+  - 응답 `data`, 이벤트, `workspace_query`에는 넣지 않습니다. 화면에 보이려면 Rust `Attempt` 구조체와 화면 `decode`에 더해야 합니다.
 - 상태와 이벤트: `running`↔`Running`, `completed`↔`Completed`, `attention`↔`Attention`(needs_review로 끝난 검토), `waiting_approval`↔`Attention` + `reason: "approval"`(KAN-64부터), `failed`↔`Failed`, `cancelled`↔`Cancelled`, `skipped`↔`Skipped`, `blocked`↔`Skipped` + `upstream_failed`(KAN-40부터). `queued`(준비됐지만 자리를 기다림)는 KAN-40부터 쓰고 이벤트가 없습니다.
 - KAN-29 ②에서 다른 점:
   - 실행이 실패·취소에서 멈추므로, 시작하지 않은 단계는 `skipped`로 남습니다(`blocked`·`queued`는 KAN-40부터).

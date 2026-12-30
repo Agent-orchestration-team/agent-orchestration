@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { executeDraft, type ExecutionRecord, type StepCall } from '../src/execution/run.js';
+import { executeDraft, type ExecutionRecord } from '../src/execution/run.js';
 import { resumeExecution, ResumeError } from '../src/execution/resume.js';
 import { sampleDraft, DEMO_REQUEST } from '../src/generator/demo.js';
 const saved=()=>({outcome:'draft',request:DEMO_REQUEST,response:sampleDraft()});
 const inputs={proposals:'원본 자료',requirements:'첨부만'};
 const sig=()=>new AbortController().signal;
-const model: StepCall=async raw=>{
+const model=async(raw:string,..._rest:unknown[]):Promise<string>=>{
  const p=JSON.parse(raw);return JSON.stringify({outputs:Object.fromEntries(p.output_ports.map((x:any)=>[x.name,p.node.id+' 결과'])),verdict:p.task.kind==='final_review'?'pass':null,issues:[]});
 };
 async function interrupted() {
