@@ -69,7 +69,7 @@ function ProgressPreview({ progress }: { progress: StepProgress }) {
         {steps.map(step => (
           <div className="activity-item" key={step.id}>
             <span className={`activity-dot ${step.status === "Completed" ? "done" : step.status === "Failed" ? "error" : ""}`} />
-            <strong>{step.name}</strong>
+            <strong>{step.reused && !step.requested ? `‘${step.name}’ 이전 결과 재사용` : step.name}</strong>
             <StepBadge step={step} />
           </div>
         ))}
@@ -568,8 +568,13 @@ function InputsSection({ taskId, fields, disabled }: { taskId: string; fields: I
   );
 }
 
-export function StepDetail({ graph, node }: { graph: Plan; node: GraphNode }) {
-  return <NodeInspector key={node.id} graph={graph} node={node} snapshot />;
+export function StepDetail({ graph, node, missing }: { graph: Plan; node: GraphNode; missing?: Plan["edges"] }) {
+  // Decorate only this read-only projection. Two edges may feed the same port.
+  const snapshot = missing?.length ? {
+    ...graph,
+    edges: graph.edges.map(edge => missing.includes(edge) ? { ...edge, source_port: `${edge.source_port} · 빠짐` } : edge),
+  } : graph;
+  return <NodeInspector key={node.id} graph={snapshot} node={node} snapshot />;
 }
 
 function EditDialog({ editor, graph }: { editor: ReturnType<typeof useGraphEditor>; graph: Plan }) {

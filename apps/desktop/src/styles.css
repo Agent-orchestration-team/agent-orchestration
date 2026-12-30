@@ -1476,6 +1476,7 @@ code {
   overflow: visible;
 }
 .step-badges {
+  align-items: baseline;
   display: inline-flex;
   flex-wrap: wrap;
   gap: 4px;
