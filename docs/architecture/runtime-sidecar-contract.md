@@ -522,7 +522,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `workflow` | 선택. 화면에서 고치던 계획 `{name, nodes, edges}`. 없으면 저장된 계획에서 시작. 노드 1~30개, 연결 200개까지 |
 | `intent` | 선택. 고치던 계획의 `{goal, deliverable, requirements, assumptions}`. 없으면 저장된 계획의 값 |
 | `droppedRequirements` | 선택. 고치던 계획에서 이미 뺀 조건의 원문 배열. 없으면 저장된 계획의 값 |
-| `baseRevision` | 선택. 고치기 시작한 저장 판의 번호(KAN-95). 지금 저장된 판과 다르면 `PLAN_CHANGED`. 없으면 비교하지 않음 |
+| `baseRevision` | 선택. 문자열 또는 `null`. 고치기 시작한 저장 판의 `revision`(KAN-95)이고, 고쳐 저장한 적이 없는 처음 계획은 `null`. 지금 저장된 판과 다르면 `PLAN_CHANGED`. 필드가 없으면 비교하지 않음 |
 | `clarifications` | 선택. 이번 수정 요청에 대한 질문과 답 `[{questions, answer}]`, 최대 10개. 화면이 들고 있다가 같은 `feedback`과 함께 다시 보냄 |
 
 정의에 없는 필드는 거부합니다. `workflow` 안의 단계·포트·작업에서 필드가 빠진 것은 거부하지 않습니다(아래 「빈 곳 채우기」).
@@ -540,7 +540,8 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 3. 화면이 보낸 값이 우선입니다. 빈 문자열도 보낸 값입니다. **필드가 아예 없을 때만** 저장된 값을 넣습니다. 화면이 모르는 필드가 와도 지우지 않습니다.
 4. 짝이 없는 단계와 포트(손으로 더한 것)는 온 그대로 둡니다. 내용을 지어내지 않고, 빠진 필드의 목록을 결과와 함께 돌려줍니다. 저장할 때만 넣는 정해진 값은 KAN-95 문서가 정합니다.
 5. **맡은 단계가 없어진 조건을 뺍니다.** `intent.requirements` 가운데 어느 `kind: "work"` 단계의 `requirement_refs`에도 없는 조건을 `requirements`와 모든 `requirement_refs`(최종 검토 포함)에서 빼고, 원문을 뺀 조건 목록에 더합니다. 검증 규칙(`REQUIREMENT_NOT_MAPPED`)은 느슨하게 하지 않습니다.
-6. 뺀 조건 목록과 `requirements`에 같은 원문이 함께 있지 않습니다. 조건이 다시 들어오면 목록에서 뺍니다.
+6. 뺀 조건 목록과 `requirements`에 같은 원문이 함께 있지 않습니다. 조건이 다시 들어오면 목록에서 뺍니다. 저장할 때의 자리는 `plan.json`의 `dropped_requirements`입니다(KAN-95).
+7. 갈래를 지워 앞 작업 단계가 둘보다 적어진 단계는 `partial_input`을 `false`로 바꿉니다. 화면에 이 값을 고칠 자리가 없어 `PARTIAL_INPUT_NOT_FAN_IN`으로 계속 막히기 때문입니다.
 
 채운 뒤에도 남은 문제(빠진 필드, 끊긴 연결 등)는 수정을 막지 않습니다. 고칠 곳으로 모델에 함께 넘깁니다. 고친 **결과**는 새로 만든 계획과 같은 검증(`validateDraft`)과 보정을 거쳐야 하고, 하나라도 남으면 `VALIDATION_FAILED`입니다.
 
