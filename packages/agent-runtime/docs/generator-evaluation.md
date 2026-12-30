@@ -85,7 +85,7 @@ npm run compare:generation -- --before .local/evaluations/이전ID/report.json -
 
 | 지표 | 보는 것 |
 | --- | --- |
-| 구조 통과율, 최초 구조 통과율 | 최종 계획과 첫 응답이 구조·명시 정책 검사를 통과했는가 |
+| 구조 통과율, 최초 구조 통과율 | 최종 계획과 첫 응답이 구조·명시 정책 검사를 통과했는가. 코드가 고쳐서 통과한 첫 응답도 통과로 셉니다(KAN-108) |
 | 예상 상태 일치율 | 계획을 내야 할 때 계획을, 물어야 할 때 질문을 냈는가 |
 | 선행 조건 검사(`prerequisite_checks`) | `required_any`에 적은 종류(input/human/tool) 가운데 하나 이상이 있고, `forbidden`에 적은 종류가 없고, `allow_unclassified: false`면 `missing_capabilities`가 비었는가 |
 | 계획 검사(`plan_checks`) | 아래 표 |

@@ -119,11 +119,28 @@ Schema 원본은 `src/generator/schema.ts`, 자동 생성 JSON은 `schemas/workf
 | 문맥 길이 | Context JSON 60000자 | 라이브러리 `maxContextChars` |
 | HTTP 응답 크기 | 1MB | Provider 코드 설정 |
 
-기본값의 최대 API 시도 수는 최초 1 + 구조 보정 2 + API 재시도 1 = 4다. 408·429·5xx·연결 오류 등과, 출력 한도 등으로 끊긴 답(`INCOMPLETE_RESPONSE`)만 재시도한다(KAN-104). 둘은 같은 한도를 함께 쓴다. 연결 오류로 이미 재시도했으면 끊긴 답 때문에 더 부르지 않고, 구조 보정 중에 끊겨도 같다. 끊긴 답은 같은 요청을 그대로 다시 보내고 출력 한도는 늘리지 않는다. 다시 받은 답도 끊기면 `INCOMPLETE_RESPONSE`로 끝난다. 400·401·403·거절·안전 차단·빈 답은 재시도 또는 보정으로 감추지 않는다. JSON/Schema/그래프 오류는 구조 보정으로 처리한다. 전체 기한은 재시도 대기에도 적용된다.
+기본값의 최대 API 시도 수는 최초 1 + 구조 보정 2 + API 재시도 1 = 4다. 408·429·5xx·연결 오류 등과, 출력 한도 등으로 끊긴 답(`INCOMPLETE_RESPONSE`)만 재시도한다(KAN-104). 둘은 같은 한도를 함께 쓴다. 연결 오류로 이미 재시도했으면 끊긴 답 때문에 더 부르지 않고, 구조 보정 중에 끊겨도 같다. 끊긴 답은 같은 요청을 그대로 다시 보내고 출력 한도는 늘리지 않는다. 다시 받은 답도 끊기면 `INCOMPLETE_RESPONSE`로 끝난다. 400·401·403·거절·안전 차단·빈 답은 재시도 또는 보정으로 감추지 않는다. JSON/Schema/그래프 오류는 구조 보정으로 처리한다. 그 가운데 답이 하나뿐인 것은 [코드가 먼저 고친다](#코드가-고치는-구조-오류-kan-108). 전체 기한은 재시도 대기에도 적용된다.
 
 `record.json`의 `stats.api_retries`는 두 재시도를 합한 횟수다. 끊긴 답이 쓴 토큰도 `stats.usage`에 더한다. 끊긴 답의 내용은 저장하지 않는다. 다시 시도해서 실제로 성공하는 비율은 아직 모른다(Live 사용에서 확인 예정).
 
-보정 요청은 직전 후보(`repair.previous_candidate`)와 검증 오류를 함께 보낸다. 직전 후보는 `record.json`의 `attempts[].candidate`에 남기는 것과 같은, 모델이 돌려준 그대로의 응답이다. 예외로 빠진 Output 입력 포트를 시스템이 복원한 경우(`attempts[].normalization`)에는 복원한 계획을 저장 형식으로 보낸다. 이때 `null`인 `hitl_reason`은 빠져 있다.
+보정 요청은 직전 후보(`repair.previous_candidate`)와 검증 오류를 함께 보낸다. 직전 후보는 `record.json`의 `attempts[].candidate`에 남기는 것과 같은, 모델이 돌려준 그대로의 응답이다. 예외로 코드가 구조를 고친 경우(`attempts[].normalization`)에는 고친 계획을 저장 형식으로 보낸다. 이때 `null`인 `hitl_reason`은 빠져 있다.
+
+### 코드가 고치는 구조 오류 (KAN-108)
+
+답이 하나로 정해지는 구조 오류는 모델을 다시 부르지 않고 `src/generator/normalize.ts`가 고친다. `stats.repairs`에는 세지 않는다.
+
+| `repairs[].kind` | 고치는 것 | 고치지 않고 모델에 넘기는 경우 |
+|---|---|---|
+| `output_port_restored` | Output의 빠진 입력 포트 선언을 최종 검토에서 오는 연결로 복원 | 연결이 없거나 둘 이상, 출처가 최종 검토가 아님 |
+| `review_input_connected` | 최종 검토가 받지 않는 원본 입력을 같은 이름의 포트로 연결(포트가 없으면 함께 선언) | 그 이름의 포트가 이미 다른 출처를 받음, 타입이나 내부 필드가 다름 |
+| `review_input_declared` | 원본 연결은 있는데 최종 검토에 포트 선언이 없으면 원본과 같게 선언 | 그 포트로 오는 연결이 둘 이상 |
+| `review_input_required` | 필수 원본을 받는 검토 포트가 선택 입력이면 필수로 되돌림 | 타입이나 내부 필드가 다름 |
+| `duplicate_prerequisite_removed` | 앞 작업의 결과를 `kind=input` 선행 조건에 또 적은 항목만 제거. 포트와 연결은 유지 | 앞 작업에서 오는 연결이 없음, 이름이 Input 포트나 `not_provided` 자료의 ID와 같음 |
+| `rationale_without_guidance` | `guidance`가 비었는데 참고 근거를 적었으면 `model_proposal`로 바꿈. 이유는 유지 | `guidance`가 있음 |
+
+사람(`human`)·도구(`tool`) 선행 조건과 아직 받지 못한 외부 자료는 어떤 경우에도 빼지 않는다. 고친 계획이 모든 검사를 통과할 때만 쓴다. 고칠 수 없는 오류가 하나라도 남으면 아무것도 고치지 않고 원래 답과 오류를 모델에 보낸다.
+
+고친 기록은 `attempts[].normalization`에 남는다. `repairs`는 고친 곳의 목록이고 `original_errors`는 고치기 전의 검증 오류다. 모델의 원래 답은 `attempts[].candidate`에 그대로 있다. KAN-108 전의 기록은 `repairs` 대신 `node_id`와 `input_port`를 가진다(Output 포트 복원만 있었다).
 
 ```powershell
 npm.cmd run generate -- --input examples/generator/request.json --max-repairs 1 --max-api-retries 0 --timeout-ms 120000 --max-output-tokens 10000
@@ -153,6 +170,7 @@ npm.cmd run generate -- --input examples/generator/request.json --max-repairs 1 
 | `src/generator/prompt.ts` | 생성 Prompt, Context Builder |
 | `src/generator/provider.ts` | OpenAI Responses의 Structured Outputs, 거절·잘림·HTTP 오류 분류 |
 | `src/generator/validate.ts` | 구조·명시 정책 검사 |
+| `src/generator/normalize.ts` | 답이 하나인 구조 오류를 코드로 고침 |
 | `src/generator/generate.ts` | 생성·보정·재시도·기한·기록 |
 | `src/generator/cli.ts` | 자연어/JSON 입력, 질문 답변 재개, 결과 저장 |
 | `src/generator/demo.ts` | 실제 모델을 쓰지 않는 고정 예시 |

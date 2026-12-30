@@ -54,6 +54,11 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 - **문맥:** `buildContext`(`src/generator/prompt.ts:73-82`), 시스템 지시문 `SYSTEM_PROMPT`(`:4-72`), 버전 `PROMPT_VERSION`(`:3`).
 - **Provider:** `GenerationProvider`(`src/generator/provider.ts:7-11`).
 - **반복:** 보정 반복과 API 재시도가 있습니다(`src/generator/generate.ts:55-100`).
+- **코드가 고치는 구조 오류(KAN-108):** 답이 하나로 정해지는 구조 오류는 모델을 다시 부르지 않고 코드가 고칩니다(`src/generator/normalize.ts`). 고친 곳과 원래 오류는 생성 기록의 `attempts[].normalization`에, 모델의 원래 답은 `attempts[].candidate`에 남습니다.
+  - **원칙:** 전에는 "연결(edge)을 새로 만들지 않는다"였습니다. 지금은 "**고를 것이 없을 때만 고친다**"입니다.
+  - **연결을 새로 만들어도 되는 한 가지:** Input 포트에서 최종 검토로 가는 연결입니다. 모든 계획에 그 연결이 있어야 하고(`REVIEW_ORIGINAL_INPUT_MISSING`) 양 끝이 정해져 있어서, 코드가 모델 대신 판단하는 것이 없습니다. 검토가 원본을 하나 더 볼 뿐 다른 작업의 순서와 입력은 그대로입니다.
+  - **여전히 하지 않는 것:** 여러 출처 가운데 고르기, 이미 있는 연결의 양 끝 바꾸기, 포트의 타입·내부 필드 바꾸기, 사람·도구 선행 조건이나 아직 받지 못한 외부 자료를 빼기. 이런 오류가 하나라도 있으면 아무것도 고치지 않고 원래 답을 모델에게 다시 고치게 합니다.
+  - 고치는 종류별 조건은 [Workflow Generator](../../packages/agent-runtime/docs/workflow-generator.md#코드가-고치는-구조-오류-kan-108)에 있습니다.
 - **말로 고치기:** 저장된 계획이나 고치던 계획을 말로 고치는 요청·응답, 바뀐 곳의 계산, 글의 역할 구분은 [Runtime Sidecar 계약 3.13](runtime-sidecar-contract.md#313-taskrevise-kan-96)에 정했습니다(구현 KAN-101, 아직 코드에 없음).
 
 ## 2. 문맥 구성 (KAN-15)
