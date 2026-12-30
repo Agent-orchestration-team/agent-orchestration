@@ -3,7 +3,7 @@ import { loadDraft, saveDraft } from "../src/app/graphDraftStorage";
 import { act, renderHook } from "@testing-library/react";
 import { useGraphEditor } from "../src/app/useGraphEditor";
 import { useGraphLayout } from "../src/app/useGraphLayout";
-import { defaultPositions } from "../src/components/Graph";
+import { cardHeight, defaultPositions } from "../src/components/Graph";
 import fixture from "../src/platform/browserDemo.fixture.json";
 import { connectionProblem, withoutStep } from "../src/domain/graphEdit";
 import type { Graph, Workflow } from "../src/domain/workspace";
@@ -68,19 +68,20 @@ it("keeps the folded review card clear of two disconnected additions after draft
   expect(points).toHaveLength(9);
   for (const [i, point] of points.entries()) {
     for (const other of points.slice(i + 1)) {
-      expect(Math.abs(point.x - other.x) >= 188 || Math.abs(point.y - other.y) >= 155).toBe(true);
+      expect(Math.abs(point.x - other.x) >= 216 || Math.abs(point.y - other.y) >= 146).toBe(true);
     }
   }
 });
 
-// Card sizes measured in the browser (docs/validation/graph-overlap.md): 188 wide, 168 tall with three
-// lines of purpose and a badge, 187 with a two-line name and an approval pill as well.
+// Card sizes measured in the browser (docs/validation/workflow-bar.md): 216 wide, 146 tall with a one-line
+// name, two lines of purpose and a row of badges, 212 with a three-line name and two rows of badges.
 const longName = "세 가지 평가 기준별 점수와 근거를 한 표로 합친 비교 결과 작성";
-const tall = (node: Graph["nodes"][number]) => (node.name === longName ? 187 : 168);
+const tall = (node: Graph["nodes"][number]) =>
+  (node.name === longName ? 186 : 146) + (node.task?.hitl_policy === "before_run" ? 26 : 0);
 function overlaps({ nodes }: Graph, positions: ReturnType<typeof defaultPositions>) {
   return nodes.flatMap((a, i) => nodes.slice(i + 1).filter(b => {
     const [p, q] = [positions[a.id], positions[b.id]];
-    return Math.abs(p.x - q.x) < 188 && p.y < q.y + tall(b) && q.y < p.y + tall(a);
+    return Math.abs(p.x - q.x) < 216 && p.y < q.y + tall(b) && q.y < p.y + tall(a);
   }).map(b => `${a.id}-${b.id}`));
 }
 /** A plan of stages: every step of a stage takes the results of the whole stage before it. */
@@ -104,6 +105,50 @@ it.each([
   ["a long plan in several bands", [1, 4, 1, 2, 1, 3, 1, 5, 1, 1, 1, 1]],
 ])("keeps the cards of %s apart", (_, sizes) => {
   for (const plan of [staged(sizes), staged(sizes, longName)]) expect(overlaps(plan, defaultPositions(plan))).toEqual([]);
+});
+
+it("spaces cards by the tallest each can get, and bands by their tallest column", () => {
+  const plan = staged([1, 1, 3, 1]);
+  const step = (id: string, change: Partial<Graph["nodes"][number]>) =>
+    ({ ...plan, nodes: plan.nodes.map(node => (node.id === id ? { ...node, ...change } : node)) });
+  const at = (graph: Graph) => {
+    const positions = defaultPositions(graph);
+    return ["s1_0", "s2_0", "s2_1", "s2_2", "s3_0"].map(id => [positions[id].x, positions[id].y]);
+  };
+  // Columns are 254 apart. A 146 tall card and 20 make a row of 166, and the next band is 22 further down.
+  expect(at(plan)).toEqual([[284, 25], [538, 25], [538, 191], [538, 357], [538, 545]]);
+  // A second row of badges: next to an approval pill, or to the pill for partial input without an approval point.
+  for (const task of [{ hitl_policy: "before_run" }, { partial_input: true }])
+    expect(at(step("s2_0", { task }))).toEqual([[284, 25], [538, 25], [538, 217], [538, 383], [538, 571]]);
+  // Names wrap between words: three words take three lines although their letters would fill only two.
+  expect(at(step("s2_0", { name: "가나다라마바사아 자차카타파하가나 다라마바사아자차" }))[2]).toEqual([538, 231]);
+});
+
+// The most lines each name took in a browser, in nine font stacks of Chromium and WebKit (docs/validation/workflow-bar.md).
+it.each([
+  ["a wide letter", "m".repeat(270), 25],
+  ["short words of wide letters", Array(20).fill("mmm").join(" "), 7],
+  ["a word longer than its line after a short one", `회의록 ${"m".repeat(60)}`, 7],
+  ["percent signs", "%".repeat(40), 5],
+  ["emoji", "😀".repeat(40), 5],
+  ["a long word that Chromium breaks early, after its hyphens", "가나다-라마바사아자차카타파하거너더러-머버서어저처커터퍼허", 4],
+  ["line separators, which WebKit follows", "a\u2028b\u2028c", 3],
+])("never counts a card lower than it is drawn: %s", (_, name, lines) => {
+  expect(cardHeight({ id: "a", type: "work_step", name })).toBeGreaterThanOrEqual(126 + lines * 20);
+  // The next card of the column stays clear of it.
+  const plan = staged([2, 1], name);
+  const { s0_0: first, s0_1: second } = defaultPositions(plan);
+  expect(second.x).toBe(first.x);
+  expect(second.y - first.y).toBeGreaterThanOrEqual(126 + lines * 20 + 20);
+});
+
+it.each([
+  ["후보별 핵심 정보 추출", 1],
+  ["회의록에서 결정 사항과 담당자, 기한 추출", 2],
+  ["가나다라 마바사아 자차카타 파하가나 다라마바", 2],
+  ["세 가지 평가 기준별 점수와 근거를 한 표로 합친 비교 결과 작성", 3],
+])("does not make the card of an ordinary name taller than it needs: %s", (name, lines) => {
+  expect(cardHeight({ id: "a", type: "work_step", name })).toBe(126 + lines * 20);
 });
 
 it("keeps a saved arrangement until it is reset", () => {
@@ -151,7 +196,7 @@ it.each([1, 2, 5])("resets the demo plan with %i added steps without overlaps", 
 
 it("adds a step clear of a card that sits below the free place", () => {
   const demo = fixture.graph as Graph;
-  const positions = { ...defaultPositions(demo), review: { x: 30, y: 355 } };
+  const positions = { ...defaultPositions(demo), review: { x: 30, y: 250 } };
   const { result } = renderHook(() => useGraphEditor(taskId, { ...workflow, graph: demo }, positions));
   act(() => result.current.open());
   act(() => result.current.add("work_step"));

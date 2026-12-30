@@ -595,7 +595,7 @@ it("tells where a plan will stop, before it runs (spec 4.1 D13, 6)", async () =>
   expect(within(inspector()).getByText("승인 후 실행 · 실행이 이 단계 앞에서 멈추고 승인을 기다립니다. 확인 이유: 보내기 전에 확인").className).toBe("subtle");
   fireEvent.click(screen.getByRole("button", { name: "Steps" }));
   expect(all(".list-step .pill").map(pill => pill.closest("button")!.querySelector("strong")!.textContent)).toEqual(["review"]);
-  fireEvent.click(screen.getByRole("button", { name: "Workflow 실행" }));
+  fireEvent.click(screen.getByRole("button", { name: "실행" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText("‘review’ 단계 앞에서 실행이 멈추고 승인을 기다립니다.").previousElementSibling).toHaveTextContent("승인");
 });
@@ -620,7 +620,7 @@ it("keeps the approval points of a plan while it is edited, and asks for the sav
   click("단계 삭제");
   expect(all(".list-step .pill")).toHaveLength(0);
   // The run uses the saved plan, which still stops before the step deleted from the copy.
-  click("Workflow 실행");
+  click("실행");
   const dialog = within(await screen.findByRole("dialog"));
   expect(dialog.getByText(/편집본은 반영되지 않습니다/)).toBeVisible();
   expect(dialog.getByText("‘a’ 단계 앞에서 실행이 멈추고 승인을 기다립니다.")).toBeVisible();
@@ -679,7 +679,7 @@ it("runs and counts the saved plan when the app opens again with an edited copy 
   expect(screen.getByText(/^이 계획에는 편집본이 있습니다/)).toBeVisible();
   const asksForSavedPlan = async () => {
     expect(counts()).toEqual(saved);
-    click("Workflow 실행");
+    click("실행");
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByText(/편집본은 반영되지 않습니다/)).toBeVisible();
     expect(dialog.getByText("‘a’ 단계 앞에서 실행이 멈추고 승인을 기다립니다.")).toBeVisible();
@@ -689,7 +689,7 @@ it("runs and counts the saved plan when the app opens again with an edited copy 
   expect(cardText("a")).toContain("승인 후 실행");
   await asksForSavedPlan();
   click("편집본 열기");
-  expect(screen.getByText(/^편집본 저장됨/)).toBeVisible();
+  expect(document.querySelector(".workflow-title")).toHaveTextContent(/편집본 저장됨/);
   expect(all(".graph-step strong").map(name => name.textContent)).not.toContain("a");
   await asksForSavedPlan();
 });

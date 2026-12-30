@@ -1,6 +1,7 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
+  ArrowRightLeft,
   Plus,
   Play,
   List,
@@ -11,6 +12,8 @@ import {
   Upload,
   LoaderCircle,
   RotateCcw,
+  Trash2,
+  Unlink,
   Undo2,
   Redo2,
   ArrowUpRight,
@@ -110,6 +113,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
   });
   const moveNodes = useCallback((positions: Parameters<typeof layout.move>[0]) => latestMove.current(positions), []);
   const [list, setList] = useState(false);
+  const [tools, setTools] = useState<HTMLElement | null>(null);
   const panel = useInspectorPanel();
   const panelId = useId();
   const [tab, setTab] = useState<"preview" | "plan">("preview");
@@ -185,12 +189,12 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
               WORKFLOW {draft ? "편집본" : "PREVIEW"} · {mode === "live" ? "LIVE" : mode === "demo" ? "DEMO" : "MODE UNKNOWN"}
               {!draft && editor.draft && " · 편집본 있음"}
             </div>
-            <h1>{workflow.title}</h1>
+            <h1 title={workflow.title}>{workflow.title}</h1>
           </div>
           <Status value={workflow.status} />
           {draft && <span className="subtle" role="status">
             {save.status === "pending" && "저장 중…"}
-            {save.status === "saved" && `편집본 저장됨 · ${formatTime(save.time)}`}
+            {save.status === "saved" && keepDots(`편집본 저장됨 · ${formatTime(save.time)}`)}
             {save.status === "failed" && <span className="status failed">저장하지 못했습니다</span>}
           </span>}
         </div>
@@ -239,13 +243,13 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
         }}>
           <div className="canvas-toolbar">
             <div className="view-tabs">
-              <button className={!list ? "active" : ""} aria-pressed={!list} onClick={() => setList(false)}>
+              <button className={!list ? "active" : ""} aria-label="Canvas" title="Canvas" aria-pressed={!list} onClick={() => setList(false)}>
                 <Network size={14} />
-                Canvas
+                <span>Canvas</span>
               </button>
-              <button className={list ? "active" : ""} aria-pressed={list} onClick={() => setList(true)}>
+              <button className={list ? "active" : ""} aria-label="Steps" title="Steps" aria-pressed={list} onClick={() => setList(true)}>
                 <List size={14} />
-                Steps
+                <span>Steps</span>
               </button>
             </div>
             {draft && (
@@ -256,20 +260,34 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                 <button className="icon-button" aria-label={redoLabel} title={redoLabel} disabled={!editor.canRedo} onClick={editor.redo}>
                   <Redo2 size={15} />
                 </button>
-                <button className="text-button" onClick={() => editor.setDialog("add")}><Plus size={13} />단계 추가</button>
-                <button className="text-button" onClick={() => editor.setDialog("connect")}>연결 추가</button>
-                {selectedEdge && <button className="text-button" onClick={() => editor.setDialog("replace")}>연결 변경</button>}
-                {selectedEdge && <button className="text-button danger" onClick={editor.remove}>연결 삭제</button>}
+                <button className="text-button" aria-label="단계 추가" title="단계 추가" onClick={() => editor.setDialog("add")}><Plus size={13} />단계</button>
+                <button className="text-button" aria-label="연결 추가" title="연결 추가" onClick={() => editor.setDialog("connect")}><Plus size={13} />연결</button>
+                {selectedEdge && (
+                  <>
+                    <button className="text-button edit-connection" aria-label="연결 변경" title="연결 변경" onClick={() => editor.setDialog("replace")}>
+                      <ArrowRightLeft size={15} />
+                      <span>연결 변경</span>
+                    </button>
+                    <button className="text-button danger edit-connection" aria-label="연결 삭제" title="연결 삭제" onClick={editor.remove}>
+                      <Unlink size={15} />
+                      <span>연결 삭제</span>
+                    </button>
+                  </>
+                )}
               </div>
             )}
             <div className="actions">
-              {graph && !list && (
-                <button className="text-button" onClick={draft ? editor.reset : layout.reset}>
-                  <RotateCcw size={13} />
-                  배치 초기화
+              {draft && (
+                <button className="text-button danger discard-draft" aria-label="편집본 버리기" title="편집본 버리기" onClick={() => editor.setDialog("discard")}>
+                  <Trash2 size={15} />
+                  <span>편집본 버리기</span>
                 </button>
               )}
-              {draft && <button className="text-button danger" onClick={() => editor.setDialog("discard")}>편집본 버리기</button>}
+              {graph && !list && (
+                <button className="icon-button" aria-label="배치 초기화" title="배치 초기화" onClick={draft ? editor.reset : layout.reset}>
+                  <RotateCcw size={15} />
+                </button>
+              )}
               {!panel.open && <PanelToggle panel={panel} />}
             </div>
           </div>
@@ -288,6 +306,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                 running={running}
                 steps={progress?.steps}
                 list={list}
+                tools={tools}
                 selected={selected}
                 onSelect={select}
                 onMove={draft ? editor.move : moveNodes}
@@ -298,11 +317,10 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
               </Empty>
             )}
           </div>
-          <div className="canvas-caption">
-            {draft ? `${draft.graph.nodes.length}단계 · ${draft.graph.edges.length}개 연결 · 편집본 · 저장된 원본 계획과 실행 기록은 바뀌지 않습니다` : graph
-              ? `${graph.nodes.length}단계 · ${graph.edges.length}개 연결 · 드래그로 배치 조정 · 저장된 계획은 바뀌지 않습니다`
-              : "읽기 전용 기록"}
-          </div>
+          <CanvasCaption setTools={setTools} parts={!graph ? ["읽기 전용 기록"] : [
+            `${graph.nodes.length}단계 · ${graph.edges.length}개 연결${draft ? " · 편집본" : ""}`,
+            ...(draft ? ["저장된 원본 계획과 실행 기록은 바뀌지 않습니다"] : ["드래그로 배치 조정", "저장된 계획은 바뀌지 않습니다"]),
+          ]} />
         </section>
         {panel.open && (
           <>
@@ -402,20 +420,13 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                 </>
               )}
             </div>
-            <div className="inspector-footer">
-              {editProblem && <p className="subtle">{editProblem}</p>}
-              {editor.draft && <p className="subtle">실행은 저장된 원본 계획으로 진행합니다.</p>}
-              {problem && runnable && <p className="subtle">{problem}</p>}
-              {!runnable && <p className="subtle">{problem}</p>}
-              <button
-                className="button secondary wide"
-                disabled={!runnable || running || busyElsewhere}
-                onClick={() => setConfirming(true)}
-              >
-                {running ? <LoaderCircle size={13} className="spin" /> : <Play size={13} />}
-                {running ? "실행 중…" : "Workflow 실행"}
-              </button>
-            </div>
+            {(editProblem || editor.draft || problem) && (
+              <div className="inspector-footer">
+                {editProblem && <p className="subtle">{editProblem}</p>}
+                {editor.draft && <p className="subtle">실행은 저장된 원본 계획으로 진행합니다.</p>}
+                {problem && <p className="subtle">{problem}</p>}
+              </div>
+            )}
           </>
         )}
       </InspectorSplit>
@@ -481,6 +492,19 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
           </div>
         </Dialog>
       )}
+    </div>
+  );
+}
+
+/** The line under the canvas. The parts that do not fit are left out from the end; the zoom buttons stay on the right. */
+export function CanvasCaption({ parts: [first, ...rest], setTools }: { parts: string[]; setTools(place: HTMLElement | null): void }) {
+  return (
+    <div className="canvas-caption">
+      <p>
+        <span>{first}</span>
+        {rest.map(part => <Fragment key={part}> <span>· {part}</span></Fragment>)}
+      </p>
+      <div className="zoom-buttons" ref={setTools} />
     </div>
   );
 }
