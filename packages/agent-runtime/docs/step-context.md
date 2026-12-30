@@ -24,7 +24,7 @@
 - `{ ok: true, prompt, chars }`: 모델에 보낼 JSON 문자열. 형식은 이전 `runStep`이 만들던 것과 한 글자도 다르지 않다. 확인 방법은 아래 "검증"에 적었다.
 - `{ ok: false, code: 'CONTEXT_LIMIT', chars, limit, parts }`: 한도 초과. 잘린 프롬프트는 만들지 않는다. `parts`는 입력 포트별 길이(수정 단계는 검토 의견 `revision.issues` 포함)와 나머지 지시문(`instructions`) 길이를 긴 순서로 담고, 합계는 `chars`와 같다. 입력에는 그 값을 만든 노드 출력(`source`, `노드.포트`)을 붙인다. Input 노드면 사람이 직접 줄일 수 있는 입력이고, 다른 작업 노드면 앞 단계의 출력이다.
 
-프롬프트의 키 순서는 `node`, `intent`, `task`, `inputs`, `revision`, `review_round`, (`missing_inputs`, `missing_rules`), (`request_updates`, `request_updates_rules`), `revision_rules`, `output_ports`, (`target_output_chars`, `length_guidance`), `example`, `contract`, `rules`다. Demo 응답(`task/desktop.ts`), 이어하기(`execution/resume.ts`), CLI 진행 출력(`execution/cli.ts`)이 프롬프트를 다시 읽으므로 키를 빼거나 이름을 바꾸지 않는다. 괄호 안은 해당할 때만 있는 키다.
+프롬프트의 키 순서는 `node`, `intent`, `task`, `inputs`, `revision`, `review_round`, (`missing_inputs`, `missing_rules`), (`request_updates`, `request_updates_rules`), `revision_rules`, `output_ports`, (`target_output_chars`, `length_guidance`), `example`, `contract`, (`review_notes_rules`), `rules`다. Demo 응답(`task/desktop.ts`), 이어하기(`execution/resume.ts`), CLI 진행 출력(`execution/cli.ts`)이 프롬프트를 다시 읽으므로 키를 빼거나 이름을 바꾸지 않는다. 괄호 안은 해당할 때만 있는 키다. `review_notes_rules`와 `example`·`contract`의 `review_notes`는 최종 검토에만 있다(KAN-105, [최종 결과 고르기](final-output.md)).
 
 ## 한도와 초과 시 동작
 

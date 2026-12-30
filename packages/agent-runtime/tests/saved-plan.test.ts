@@ -130,6 +130,7 @@ test('형식이 다르거나 검사를 통과하지 못하거나 열 수 없는 
 
 test('고치지 않은 계획은 단계에 보내는 글이 KAN-103 전과 한 글자도 다르지 않다', () => withTask(async t => {
   // Recorded with the code before KAN-103 (develop bd2d2b0): a run, its approval, a revision, a run without a failed step.
+  // KAN-105 recorded the final review's prompts again (its place for opinions); the work steps' prompts are still the first ones.
   const before = JSON.parse(readFileSync(new URL('./fixtures/step-prompts.json', import.meta.url), 'utf8'));
   assert.equal(before.approved.length + before.partial.length, 10);
   assert.deepEqual(await promptsOf(savedPlan()), before);
