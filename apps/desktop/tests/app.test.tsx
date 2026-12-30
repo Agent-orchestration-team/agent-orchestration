@@ -651,7 +651,7 @@ it("turns a request into a saved plan, collects inputs, asks for approval and op
   expect(await screen.findByText("# 최종 답변 본문".slice(2))).toBeVisible();
   expect(location.pathname).toBe(`/runs/${taskId}/${runId}`);
   expect(calls("agent_task")[1]).toEqual({ payload: { action: "run", taskId, inputs: { notes: "결정: 금요일 배포" } } });
-  expect(screen.getByRole("heading", { name: "Workflow 실행 완료" })).toBeVisible();
+  expect(document.querySelector(".result-metrics .status")).toHaveTextContent("완료");
 
   fireEvent.click(screen.getByRole("button", { name: "실행 흐름 보기" }));
   expect(await screen.findByRole("tab", { name: "Activity" })).toBeVisible();

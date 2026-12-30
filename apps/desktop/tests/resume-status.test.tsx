@@ -229,7 +229,7 @@ it("opens the fixed interrupted preview without adding a task or artifact to bro
     view.rerender(<RunPage taskId={route.taskId} runId={route.runId} />);
     expect(await screen.findByText("앱이 종료되어 실행이 끝나지 못했습니다.")).toBeVisible();
     expect(screen.getByText("끝난 단계 1개의 결과는 이 기록에 남아 있습니다.")).toBeVisible();
-    expect(screen.getByText("저장된 결과물이 없습니다.")).toBeVisible();
+    expect(screen.getByText("저장된 결과 문서가 없습니다. 끝난 단계의 결과는 실행 흐름에서 볼 수 있습니다.")).toBeVisible();
     fireEvent.click(screen.getByText("실행 흐름 보기"));
     fireEvent.click(screen.getByText("Steps"));
     expect(screen.getByRole("button", { name: /기획안 정리.*완료/ })).toBeVisible();
