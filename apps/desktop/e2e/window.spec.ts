@@ -23,40 +23,53 @@ async function search(page: Page) {
   return dialog;
 }
 
+/** 화면 낭독기가 읽는 글: 접근성 트리에 있는 글 조각과, 그 위에 덧붙은 이름과 설명. */
+async function spoken(page: Page, selector: string) {
+  const tree = await page.context().newCDPSession(page);
+  const { root } = await tree.send("DOM.getDocument");
+  const { nodeId } = await tree.send("DOM.querySelector", { nodeId: root.nodeId, selector });
+  const nodes = (await tree.send("Accessibility.queryAXTree", { nodeId })).nodes.filter(node => !node.ignored);
+  await tree.detach();
+  return nodes.filter(node => node.role?.value !== "InlineTextBox").flatMap(node => [node.name?.value, node.description?.value]).filter(Boolean);
+}
+
 test("결과 화면의 상태 줄은 좁은 창에서도 한 줄이고 Demo 안내의 전체 문장이 남는다", async ({ page }) => {
   await plan(page);
   await main(page).getByRole("button", { name: "실행", exact: true }).click();
   await page.getByRole("dialog", { name: "실행 전 확인" }).getByRole("button", { name: "실행 승인" }).click();
-  const notice = main(page).getByTitle("Demo의 고정 응답이며 실제 AI 답변이 아닙니다");
-  await expect(notice).toBeVisible({ timeout: 20_000 });
-  await expect(notice).toHaveText("Demo의 고정 응답이며 실제 AI 답변이 아닙니다");
+  const sentence = "Demo의 고정 응답이며 실제 AI 답변이 아닙니다";
+  const full = main(page).getByText(sentence, { exact: true });
+  await expect(full).toBeVisible({ timeout: 20_000 });
+  const notice = full.locator("..");
   const line = notice.locator("..");
   const lines = () => line.evaluate(element => {
     const middles = Array.from(element.children, item => item.getBoundingClientRect()).map(rect => rect.top + rect.height / 2);
     return { apart: Math.max(...middles) - Math.min(...middles), height: element.getBoundingClientRect().height };
   });
 
-  // 넓은 창에서는 문장 전체가 보인다.
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const rest = notice.getByText("이며 실제 AI 답변이 아닙니다");
-  // 시각의 연도와 초도 안내와 함께 숨는다.
+  // 안내와 시각은 넓으면 전체가, 좁으면 줄인 글이 보인다. 읽는 글은 늘 끊기지 않은 전체 하나이고, 보이는 글의 title도 전체다.
   const time = line.locator("time");
-  const fullTime = /^\d{4}\. \d{1,2}\. \d{1,2}\. 오[전후] \d{1,2}:\d\d:\d\d$/;
-  await expect(time).toHaveText(fullTime);
-  const timeRest = () => time.locator("span").evaluateAll(parts => parts.map(part => part.getBoundingClientRect().width > 1));
+  const fullTime = (await time.locator("span").first().textContent())!;
+  expect(fullTime).toMatch(/^\d{4}\. \d{1,2}\. \d{1,2}\. 오[전후] \d{1,2}:\d\d:\d\d$/);
+  const shown = (item: Locator) => item.locator("span").evaluateAll(parts => parts
+    .filter(part => part.getBoundingClientRect().width > 1).map(part => [part.textContent, part.getAttribute("title")]));
+  const expectTexts = async (wide: boolean) => {
+    expect(await spoken(page, ".result-metrics > small")).toEqual([sentence]);
+    expect(await spoken(page, ".result-metrics > time")).toEqual([fullTime]);
+    expect(await shown(notice)).toEqual([[wide ? sentence : "Demo 고정 응답", sentence]]);
+    expect(await shown(time)).toEqual([[wide ? fullTime : fullTime.replace(/^\d+\. |:\d+$/g, ""), fullTime]]);
+  };
+
+  await page.setViewportSize({ width: 1440, height: 900 });
   const gap = () => line.evaluate(element => getComputedStyle(element).columnGap);
   const whole = () => notice.evaluate(element => element.scrollWidth <= element.clientWidth);
-  expect((await box(rest)).width).toBeGreaterThan(100);
-  expect(await timeRest()).toEqual([true, true]);
+  await expectTexts(true);
   const { height } = await lines();
 
   await page.setViewportSize({ width: 960, height: 600 });
   await page.getByRole("button", { name: "사이드바 표시 또는 숨김" }).click();
   await expect(page.getByRole("region", { name: "최근 실행" })).toBeVisible();
-  expect((await box(rest)).width).toBeLessThanOrEqual(1);
-  expect(await timeRest()).toEqual([false, false]);
-  await expect(time).toHaveText(fullTime);
-  await expect(time).toHaveAttribute("title", fullTime);
+  await expectTexts(false);
   // 미리보기에 없는 가장 긴 줄: 부분 결과 배지, 두 자리 단계 수, 뺀 단계, 두 자리 시각. CI의 글꼴은 앱보다 넓다.
   for (const longest of [false, true]) {
     if (longest)
@@ -65,7 +78,7 @@ test("결과 화면의 상태 줄은 좁은 창에서도 한 줄이고 Demo 안�
         element.children[1].querySelector("b")!.textContent = "12/12";
         element.children[1].insertAdjacentHTML("afterend", "<span><b>1</b> 뺀 단계</span>");
         element.children[4].querySelector("b")!.textContent = "12";
-        element.querySelector("time")!.childNodes[1].textContent = "12. 30. 오후 12:44";
+        element.querySelector("time [aria-hidden]")!.textContent = "12. 30. 오후 12:44";
       });
     const now = await lines();
     expect(now.apart).toBeLessThan(4);
@@ -76,11 +89,10 @@ test("결과 화면의 상태 줄은 좁은 창에서도 한 줄이고 Demo 안�
   // 같은 창에서도 사이드바를 여닫으면 본문 폭이 1000px을 넘나든다.
   await page.setViewportSize({ width: 1100, height: 700 });
   for (const wide of [false, true, false]) {
-    if (wide) expect((await box(main(page))).width).toBeGreaterThanOrEqual(1000);
-    else expect((await box(main(page))).width).toBeLessThan(1000);
+    // 사이드바는 천천히 여닫히므로 폭이 자리를 잡은 뒤에 잰다.
+    await expect.poll(async () => (await box(main(page))).width >= 1000).toBe(wide);
     expect(await gap()).toBe(wide ? "16px" : "10px");
-    if (wide) expect((await box(rest)).width).toBeGreaterThan(100);
-    else expect((await box(rest)).width).toBeLessThanOrEqual(1);
+    expect((await shown(notice))[0][0]).toBe(wide ? sentence : "Demo 고정 응답");
     await page.getByRole("button", { name: "사이드바 표시 또는 숨김" }).click();
   }
 });

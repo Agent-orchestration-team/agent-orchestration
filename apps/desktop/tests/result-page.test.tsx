@@ -78,7 +78,7 @@ it("has one way to the plan and one to the flow, and the files before the docume
   expect(buttons).toEqual(["관련 계획", "실행 흐름 보기", "최종 답변answer.md"]);
   expect(Array.from(page().querySelector(".result-columns")!.children, child => child.className.split(" ").pop()))
     .toEqual(["result-files", "result-document", "result-info"]);
-  expect(within(page()).getAllByText(/고정 응답/)).toHaveLength(1);
+  expect(within(page()).getAllByText(/고정 응답/, { ignore: "[aria-hidden]" })).toHaveLength(1);
 });
 
 it.each([
