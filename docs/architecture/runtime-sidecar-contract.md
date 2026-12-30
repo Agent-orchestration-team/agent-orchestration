@@ -231,6 +231,9 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | --- | --- |
 | `taskId` | UUID. `agent_task` 계획 생성 응답의 `taskId` |
 | `inputs` | 입력 포트 이름(최대 100자) → 텍스트(최대 20,000자). 계획의 Input 노드가 요구하는 포트만. `user_request`는 넣지 않음(저장된 요청을 씀) |
+| `planRevision` | **KAN-98부터.** 선택. UUID 또는 `null`. 사용자가 확인한 계획의 `revision`이고, 고쳐서 저장한 적이 없는 계획은 `null`. 지금 저장된 것과 다르면 `PLAN_CHANGED`. 보내지 않으면 비교하지 않음. 지금 코드는 모르는 필드로 보아 `INVALID_REQUEST`로 거부함 |
+
+KAN-98부터 실행은 고쳐서 저장한 계획(`plan.json`)이 있으면 그것을, 없으면 `record.json`의 계획을 씁니다([계획 관리](plan-management.md) 3.2, 7.3). `task.resume`과 `task.approve`는 실행 당시의 계획을 쓰므로 `planRevision`을 받지 않습니다.
 
 `mode`는 받지 않습니다. 계획을 만들 때 저장한 `session.json`의 mode를 따릅니다(`src/task/desktop.ts:65`).
 
@@ -263,6 +266,8 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `INVALID_REQUEST` | `taskId`가 UUID가 아님, 입력 값이 20,000자 초과, 추가 필드 |
 | `TASK_NOT_FOUND` | `task.run` 전용. 계획 ID의 폴더·기록이 없음("계획 ID를 찾을 수 없습니다.")(`src/ipc/service.ts:13,18`) |
 | `SAVE_ERROR` | `task.run` 전용. 실행 기록 저장 실패(디스크 공간·쓰기 권한)(`src/ipc/service.ts:13,17`) |
+| `PLAN_CHANGED` | **KAN-98부터.** `planRevision`이 지금 저장된 계획과 다름. 실행 기록을 만들지 않음 |
+| `PLAN_UNREADABLE` | **KAN-98부터.** `plan.json`이 있는데 읽을 수 없음. `record.json`의 계획으로 대신 실행하지 않고, 실행 기록을 만들지 않음 |
 | `OPERATION_FAILED` | 저장된 계획이 실행할 수 없는 기록(질문 응답·형식 오류·2MB 초과)이거나 `inputs`에 `user_request`가 있음, Live 설정 오류 |
 | `BUSY` | 다른 실행 중 |
 | `INTERNAL_ERROR` | 그 밖의 예외 |

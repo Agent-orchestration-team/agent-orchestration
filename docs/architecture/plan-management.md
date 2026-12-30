@@ -74,7 +74,7 @@
 | `markdown` | 고친 계획으로 새로 만든 계획 본문. `plan.md`는 고치지 않음 |
 
 - 번호 대신 UUID를 쓰는 까닭: 처음 계획으로 되돌린 뒤 다시 고치면, 세는 번호는 다른 계획에 같은 번호가 붙을 수 있습니다.
-- 크기 한도는 `record.json`과 같은 2,000,000바이트입니다.
+- 크기 한도는 `record.json`과 같은 2,000,000바이트입니다. 다만 저장 요청은 지금 있는 요청 한도 1,000,000바이트(Rust `agent_task.rs:55`)에 먼저 걸립니다.
 - **`plan.json`이 있는데 읽지 못하면 조용히 `record.json`으로 돌아가지 않습니다.** 화면에 알리고 실행과 저장을 막습니다. 처음 계획으로 되돌리기는 됩니다.
 
 ### 3.3 `deleted.json`
@@ -89,10 +89,10 @@
 | `scope` | `plan`: 계획만. `all`: 실행 기록과 결과물까지 |
 | `title` | 지울 때 보이던 이름. 계획 파일이 없어진 뒤에도 쓸 이름 |
 | `expiry_seen_at` | 선택. 30일이 지난 것을 처음 확인한 시각([5.3](#53-30일)) |
-| `plan_purged_at` | 선택. 계획을 완전히 지우기로 한 시각. 있으면 계획은 되돌릴 수 없음 |
-| `all_purged_at` | 선택. 기록까지 완전히 지우기로 한 시각. 있으면 어디에도 보이지 않음 |
 
-이 파일을 읽지 못하면 지우지 않은 계획으로 보고 조회 경고를 냅니다. 완전히 지우는 일은 하지 않습니다. 잃는 쪽보다 다시 보이는 쪽이 낫기 때문입니다.
+- **지운 계획인지는 Rust 함수 하나로 판단합니다.** 조회, `workspace_update`, `agent_task`의 실행 직전 검사([9장](#9-같은-계획을-쓰는-중일-때))가 모두 이 함수를 씁니다. 파일을 읽어 형식이 맞을 때만 지운 계획입니다.
+- 파일이 있는데 읽지 못하면 **지우지 않은 계획으로 보고** 조회 경고를 냅니다. 목록에 보이고, 실행과 저장도 됩니다. 완전히 지우는 일은 하지 않습니다. 잃는 쪽보다 다시 보이는 쪽이 낫기 때문입니다. 다시 지우면 파일을 새로 씁니다.
+- 계획이 완전히 지워졌는지는 따로 적지 않습니다. `record.json`이 있으면 되돌릴 수 있고, 없으면 완전히 지워진 것입니다.
 
 ### 3.4 예전 계획과 예전 앱
 
@@ -104,7 +104,7 @@
 
 복제는 새 `taskId` 폴더에 `record.json`, `session.json`, `plan.md`와 있으면 `plan.json`을 복사하고 `info.json`을 새로 씁니다. `runs/`, `approvals/`, 고치던 편집본, 카드 배치는 복사하지 않습니다.
 
-- UUID가 아닌 임시 이름의 폴더에서 다 만든 뒤 이름을 바꿉니다. 조회는 UUID 이름만 보므로 반쯤 만든 계획이 보이지 않습니다. 남은 임시 폴더는 앱을 켤 때 지웁니다.
+- UUID가 아닌 임시 이름의 폴더(`.copy-<uuid>`)에서 다 만든 뒤 이름을 바꿉니다. 조회는 UUID 이름만 보므로 반쯤 만든 계획이 보이지 않습니다. 도중에 꺼져 남은 임시 폴더는 다음에 앱을 켤 때 지웁니다([5.3](#53-30일)).
 - 계획이 완성된 것(`outcome: "draft"`)만 복제합니다. `plan.json`을 읽지 못하는 계획은 복제하지 않습니다.
 - 복제본과 원본은 파일을 함께 쓰지 않습니다. 한쪽을 고치거나 지워도 다른 쪽은 그대로입니다.
 
@@ -119,7 +119,9 @@
 | Workflows 목록과 검색 | 안 보임 | 안 보임 |
 | Runs·Artifacts 목록과 검색 | 그대로 보임 | 안 보임 |
 | 「지운 계획」 | 보임 | 보임 |
-| 30일 뒤에 없어지는 것 | `record.json`, `plan.json`, `plan.md`, 편집본, 카드 배치 | 계획 폴더 전체, 편집본, 카드 배치 |
+| 30일 뒤에 없어지는 것 | `record.json`, `plan.json`, `plan.md`, 편집본 | 계획 폴더 전체, 편집본, 카드 배치 |
+
+계획만 지울 때 카드 배치를 남기는 까닭: 실행 결과의 「실행 흐름」이 같은 배치를 씁니다(화면 `features/Run.tsx:292`).
 
 ### 5.2 계획만 지웠을 때 남은 기록
 
@@ -134,13 +136,13 @@
 - 이어서 실행 등을 막는 까닭: 30일이 지나면 어차피 할 수 없습니다. 지금 이어하기와 승인은 `record.json`이 있어야 하고(Runtime `task/desktop.ts:151`), 지운 계획에 새 기록이 생기면 무엇을 지웠는지 알 수 없게 됩니다.
 - 남은 기록에는 처음 요청 글과 실행 당시의 계획이 들어 있습니다. 화면은 지우기 전에 이것을 알립니다.
 - 남긴 기록을 나중에 지웠다가 되돌리면, 계획이 아직 완전히 지워지지 않았으면 계획도 함께 돌아옵니다. 이미 지워졌으면 기록만 돌아옵니다(`scope`를 `plan`으로 되돌림).
-- 실행한 적이 없는 계획을 지우면 30일 뒤에 폴더 전체를 지웁니다.
+- 실행한 적이 없는 계획(`runs/`가 없거나 비어 있음)을 지우면 30일 뒤에 폴더 전체를 지웁니다.
 
 ### 5.3 30일
 
 기준은 `deleted_at`이고 1일은 24시간입니다. 앱을 끈 동안도 셉니다. 완전히 지우는 일은 **앱을 켤 때만** 합니다. 그래서 30일보다 먼저 지워지지 않고, 늦게 지워질 수는 있습니다.
 
-앱을 켤 때 지운 계획마다 다음 순서로 봅니다.
+완전히 지울 때가 됐는지는 다음 순서로 봅니다.
 
 1. `deleted_at`부터 30일이 지나지 않았으면 그대로 둡니다. `expiry_seen_at`이 있으면 지웁니다.
 2. 30일이 지났고 `expiry_seen_at`이 없거나 지금보다 뒤이면, `expiry_seen_at`에 지금을 적고 그대로 둡니다.
@@ -154,19 +156,33 @@
 | 시계가 계속 틀린 채임 | 틀린 시계로 셈. 컴퓨터 시각 말고는 기준이 없음 |
 | 앱을 30일 넘게 켜 둠 | 앱을 다시 켤 때까지 되돌릴 수 있음 |
 
-완전히 지우는 순서:
+**완전히 지우는 방법.** 화면이 앱을 켤 때 한 번 `clean_up`을 보냅니다. 편집본이나 카드 배치가 `localStorage`에 있는 계획의 ID를 `localTaskIds`에 넣습니다. Rust는 지운 계획마다 다음을 합니다. 잠금이 잡힌 계획은 건너뜁니다.
 
-1. 화면이 앱을 켤 때 `check_expired`로 지울 계획의 ID를 받습니다.
-2. 화면이 그 계획의 편집본과 카드 배치를 `localStorage`에서 지웁니다.
-3. 화면이 `purge`를 보냅니다. Rust는 때가 됐는지 다시 확인한 뒤 `plan_purged_at`(또는 `all_purged_at`)을 먼저 적고 파일을 지웁니다. `deleted.json`은 폴더 전체를 지울 때도 맨 마지막에 지웁니다.
-4. 도중에 꺼지거나 실패하면 다음에 앱을 켤 때 남은 파일을 다시 지웁니다. 그 사이에도 목록에 다시 나타나지 않습니다.
+| 지울 것 | 확정(되돌릴 수 없게 되는 한 동작) | 확정한 뒤 |
+| --- | --- | --- |
+| 계획만 | `record.json`을 지움 | `plan.json`과 `plan.md`를 지움 |
+| 기록까지, 또는 실행한 적이 없는 계획 | 폴더 이름을 `.purge-<taskId>`로 바꿈. 조회는 UUID 이름만 보므로 이때부터 보이지 않음 | 폴더 안을 지움 |
+
+- **확정하지 못하면 아무것도 바뀌지 않습니다.** 그 계획은 여전히 되돌릴 수 있고, 다음에 앱을 켤 때 다시 합니다.
+- **확정한 뒤 멈췄으면 다음에 앱을 켤 때 남은 것만 지웁니다.** 계획만 지운 것은 `record.json`이 없고 `plan.json`이나 `plan.md`가 남은 것, 나머지는 `.purge-<taskId>` 폴더가 남은 것입니다. 날짜는 다시 보지 않으므로 시계가 바뀌어도 이어집니다.
+- **끝난 것은 다시 하지 않습니다.** 계획만 지웠고 `record.json`, `plan.json`, `plan.md`가 모두 없으면 날짜를 보지 않고 넘어갑니다. `deleted.json`도 다시 쓰지 않습니다. 끝났다는 표시를 따로 두지 않습니다.
+
+`localStorage`는 **Rust의 답을 받은 뒤에만** 지웁니다. 확정하지 못한 계획의 편집본이 먼저 없어지지 않게 하려는 것입니다.
+
+1. Rust는 `localTaskIds` 가운데 확정된 것만 돌려줍니다. 계획만 지워진 것은 `planGone`, `.purge-<taskId>` 폴더가 있는 것은 `allGone`입니다.
+2. 화면은 `planGone`이면 편집본을, `allGone`이면 편집본과 카드 배치를 지웁니다.
+3. 답을 받기 전에 꺼졌으면 다음에 앱을 켤 때 그 ID가 다시 실려 같은 답을 받습니다. 빈 `.purge-<taskId>` 폴더는 그 ID가 `localTaskIds`에 없을 때 지웁니다.
+
+폴더가 보이지 않는다는 것만으로는 `allGone`으로 답하지 않습니다. 다른 데이터 폴더로 앱을 켰을 때 멀쩡한 계획의 편집본을 지우지 않게 하려는 것입니다.
+
+`clean_up`은 복제하다 남은 `.copy-<uuid>` 폴더도 지웁니다. 지금 만들고 있는 것은 건드리지 않습니다.
 
 ### 5.4 되돌릴 때
 
 | 경우 | 결과 |
 | --- | --- |
 | 같은 이름의 계획이 있음 | 이름을 바꾸지 않고 그대로 되돌림. 계획은 ID로 구분하고, 지금도 같은 이름을 막지 않음. 목록에서는 날짜와 시각으로 구분함 |
-| 고치던 내용이 있었음 | 완전히 지울 때까지 두므로 함께 돌아옴. 지운 동안에는 저장이 안 되어 `baseRevision`도 그대로 맞음 |
+| 고치던 내용이 있었음 | 완전히 지워진 것을 확인할 때까지 두므로 함께 돌아옴. 지운 동안에는 저장이 안 되어 `baseRevision`도 그대로 맞음 |
 | 승인을 기다리던 실행이 있음 | 다시 승인할 수 있음 |
 | 그 계획에서 복제한 계획이 있음 | 서로 상관없음 |
 
@@ -193,7 +209,7 @@
 | `list_workflows` | 지운 계획을 뺌. 제목과 시각은 3.1의 순서 |
 | `get_workflow` | 계획은 `plan.json`이 있으면 그것. `revision`과 `savedAt`을 더하고, 있을 때만 `droppedRequirements`. `plan.json`을 못 읽으면 계획 대신 `planUnreadable: true`. 지운 계획은 `MISSING` |
 | `list_runs` · `get_run` · `list_artifacts` · `get_artifact` | `scope: "plan"`으로 지운 계획의 줄은 `hasWorkflow: false`와 `planDeleted: "restorable"` 또는 `"purged"`를 붙임. 지우지 않은 계획의 줄에는 이 필드가 없음. `scope: "all"`은 뺌. 완전히 지운 계획의 `record.json`이 없는 것은 경고가 아님 |
-| `list_deleted`(새로) | `{kind: "deleted", taskId, title, deletedAt, scope, planPurged, runs, artifacts}`. 되돌릴 것이 없는 줄(계획만 지웠고 이미 완전히 지워짐)은 빼고 돌려줌 |
+| `list_deleted`(새로) | `{kind: "deleted", taskId, title, deletedAt, scope, planPurged, runs, artifacts}`. `planPurged`는 `record.json`이 없으면 `true`. 되돌릴 것이 없는 줄(계획만 지웠고 이미 완전히 지워짐)은 빼고 돌려줌 |
 
 지금 화면은 `hasWorkflow`가 `false`면 「관련 계획」과 결정 칸을 숨깁니다(화면 `features/Run.tsx`). 새 필드는 까닭을 알리는 데 씁니다.
 
@@ -205,12 +221,11 @@
 | `duplicate` | `taskId`, `title` | `{taskId, title}`(`taskId`는 새 ID) |
 | `delete` | `taskId`, `scope` | `{taskId, scope, deletedAt}` |
 | `restore` | `taskId` | `{taskId, planRestored}`(계획이 이미 완전히 지워졌으면 `false`) |
-| `check_expired` | 없음 | `{due: [taskId]}` |
-| `purge` | `taskIds` | `{purged: [taskId]}` |
+| `clean_up` | `localTaskIds` | `{planGone: [taskId], allGone: [taskId]}`([5.3](#53-30일)) |
 
 - 파일 경로는 받지 않습니다. 지금 조회처럼 UUID인지, 심볼릭 링크가 아닌지 검사합니다.
 - `delete`를 이미 `plan`으로 지운 계획에 `scope: "all"`로 다시 보낼 수 있습니다(5.2). `all`을 `plan`으로 바꾸는 요청은 거부합니다.
-- 오류: `INVALID_ID`, `INVALID_TITLE`, `INVALID_SCOPE`, `MISSING`(없거나 되돌릴 것이 없음), `TASK_BUSY`(그 계획이 실행이나 저장 중), `TASK_DELETED`(지운 계획의 이름 바꾸기·복제), `UNREADABLE`, `SAVE_ERROR`. 오류면 아무것도 바뀌지 않습니다.
+- 오류: `INVALID_ID`, `INVALID_TITLE`, `INVALID_SCOPE`, `MISSING`(없거나 되돌릴 것이 없음), `TASK_BUSY`(그 계획이 실행이나 저장 중), `TASK_DELETED`(지운 계획의 이름 바꾸기·복제), `UNREADABLE`, `SAVE_ERROR`. 오류면 아무것도 바뀌지 않습니다. `clean_up`은 계획 하나를 지우지 못해도 나머지를 계속하고, 지우지 못한 것은 답에 넣지 않습니다.
 - 함께 지울 기록과 결과물의 수는 화면이 `list_runs`와 `list_artifacts`로 셉니다.
 
 ### 7.3 `agent_task` (KAN-98)
@@ -228,28 +243,65 @@
 - 순서: `baseRevision` 확인 → 빈 곳 채우기(계약 3.13) → 손으로 더한 것의 값 넣기(아래 표) → `validateDraft` → `plan.json` 쓰기.
 - 답:
   - `{"status":"saved","taskId","revision","savedAt","inputs","blockers","droppedRequirements"}`. `inputs`와 `blockers`는 계획 생성 응답과 같은 뜻입니다.
-  - `{"status":"invalid","taskId","issues":[{"code","nodeId","port","field","message"}]}`. 아무것도 쓰지 않습니다. `nodeId`, `port`, `field`는 모르면 `null`입니다. `SCHEMA_INVALID`는 배열 순번으로만 자리를 알리므로 Runtime이 단계 ID와 필드 이름으로 바꿔 넣습니다.
+  - `{"status":"invalid","taskId","problems":[{"code","nodeId","relatedNodeId","port","field","reason","message"}]}`. 아무것도 쓰지 않습니다. 모르는 값은 `null`입니다. 채우는 방법은 아래 표에 있습니다.
   - `{"status":"failed","taskId","error"}`: `PLAN_CHANGED`(`baseRevision`이 지금 저장된 것과 다름), `PLAN_UNREADABLE`, `SAVE_ERROR`.
+
+배열 이름이 `issues`가 아닌 까닭: Rust는 모든 응답의 `issues[]`에 문자열 `detail`이 있는지 먼저 검사합니다(`agent_task.rs:134-142`). 뜻이 다른 배열을 같은 이름으로 보내면 고칠 곳이 화면에 닿지 않습니다.
+
+| `problems[]`의 값 | 채우는 방법 |
+| --- | --- |
+| `code`, `message` | `validateDraft`가 준 것 그대로 |
+| `nodeId` | `validateDraft`가 준 `node_id` 그대로. `SCHEMA_INVALID`는 배열 순번으로만 자리를 알리므로 단계 ID로 바꿈 |
+| `relatedNodeId` | `REVIEW_RESULT_MISSING`에만. `nodeId`는 최종 검토이고, 여기에 결과가 빠진 끝 작업의 ID를 넣음. 끝 작업이 여럿이면 항목도 여럿 |
+| `port` | `UNCONNECTED_INPUT`과 `MULTIPLE_INPUT_SOURCES`에만. 연결이 없거나 둘 이상인 입력의 이름 |
+| `field` | `SCHEMA_INVALID`에만. `name`, `purpose`, `instructions`. 단계 수가 맞지 않으면 `nodes` |
+| `reason` | `SCHEMA_INVALID`면 `empty`(비었거나 모자람) 또는 `too_long`(길거나 많음). `REVIEW_RESULT_MISSING`은 그 끝 작업에서 최종 검토로 이은 출력이 모두 선택이면 `optional_output` |
+
+`relatedNodeId`, `port`, `reason`은 `save_plan`이 보낸 계획의 단계와 연결을 보고 따로 계산합니다. `validateDraft`의 오류 모양은 바꾸지 않습니다. 그 오류는 계획을 만들 때 모델에게도 보내기 때문입니다(Runtime `generator/generate.ts:59`).
 
 손으로 더한 단계와 입력에는 저장할 때만 정해진 값을 넣습니다. 빈 곳 채우기 함수는 이것을 채우지 않고 알려 주기만 합니다.
 
 | 빠진 것 | 넣는 값 |
 | --- | --- |
-| 입력의 형식, 내부 필드, 필수 여부 | 그 입력에 이어진 출력과 같게 |
-| 출력의 형식, 내부 필드, 필수 여부 | 텍스트, 없음, 필수 |
-| 입력과 출력의 설명 | 입력은 「‘앞 단계 이름’의 결과」, 출력은 「‘단계 이름’의 결과」 |
+| 단계의 `task` | `kind: "work"`와 아래 값 |
+| 출력의 형식, 내부 필드, 필수 여부 | 텍스트, 없음, 필수. 입력보다 먼저 채움 |
+| 입력의 형식, 내부 필드, 필수 여부 | 연결이 하나면 이어진 출력과 같게. **연결이 없거나 둘 이상이면 텍스트, 없음, 필수** |
+| 입력과 출력의 설명 | 입력은 「‘앞 단계 이름’의 결과」, 출력은 「‘단계 이름’의 결과」. 연결이 하나가 아닌 입력은 「새 입력」, 이름이 빈 단계의 것은 「앞 단계의 결과」와 「이 단계의 결과」. 이름은 앞 100자까지만 씀 |
 | 설계 근거 | `model_proposal`, 이유 「사용자가 더한 단계」 |
 | 완료 기준 | 「작업 지시를 따랐다」 |
 | 선행 조건, 필요 도구, 부족한 능력, 맡은 조건, 일부 입력 허용 | 없음 |
 | **목적, 작업 지시** | **넣지 않고 오류로 알림** |
 
+연결하지 않은 새 단계도 이렇게 채우면 형식 검사를 지나, 영어로 된 형식 오류 대신 연결이 없다는 오류(`UNCONNECTED_INPUT`)로 나옵니다. 목적이나 지시가 비었거나 4,000자를 넘으면 `SCHEMA_INVALID`가 먼저 나오고, 연결 문제는 그것을 고친 다음 검사에서 나옵니다.
+
 정해진 완료 기준만으로 실제 모델의 결과가 충분한지는 **테스트로 확인 예정**입니다(Live 평가).
 
-**`reset_plan`** — `{"action":"reset_plan","taskId","baseRevision"}`. `plan.json`을 지워 처음 계획으로 돌아갑니다. 답은 `save_plan`의 `saved`와 같고 `revision`은 `null`입니다. `plan.json`을 읽지 못하는 때에는 `baseRevision`을 비교하지 않습니다. 고치던 편집본과 카드 배치는 성공한 뒤에 화면이 지웁니다.
+**`reset_plan`** — `{"action":"reset_plan","taskId","baseRevision"}`. `plan.json`을 지워 처음 계획으로 돌아갑니다. 답은 `save_plan`의 `saved`나 `failed`와 같고, 성공하면 `revision`은 `null`입니다. `plan.json`을 읽지 못하는 때에는 `baseRevision`을 비교하지 않습니다. 고치던 편집본과 카드 배치는 성공한 뒤에 화면이 지웁니다.
 
-**`run`** — 선택 필드 `planRevision`(문자열 또는 `null`)을 더합니다. 확인 창에서 본 계획과 저장된 계획이 다르면 `PLAN_CHANGED`로 거부합니다. 보내지 않으면 지금처럼 돕니다. 실행은 `plan.json`이 있으면 그것을 읽고, 실행 기록의 `snapshot`에도 그 계획이 남습니다. 상주 sidecar의 `task.run`도 같은 함수를 쓰므로 같은 필드를 받습니다.
+**`run`** — 선택 필드 `planRevision`(문자열 또는 `null`)을 더합니다. 확인 창에서 본 계획과 저장된 계획이 다르면 `PLAN_CHANGED`로 거부합니다. 보내지 않으면 지금처럼 돕니다. 실행은 `plan.json`이 있으면 그것을 읽고, 실행 기록의 `snapshot`에도 그 계획이 남습니다.
 
-Rust의 응답 검사(`agent_task.rs`의 `validate_reply`)는 모르는 `action`의 성공 응답을 거부합니다. 새 요청 둘의 응답 모양을 더해야 합니다.
+- 지금 요청 형식은 모르는 필드를 거부합니다. Runtime `task/desktop.ts`의 `Request`와 상주 sidecar의 `task.run`(`ipc/protocol.ts:31-33`)에 **둘 다** 더해야 합니다. sidecar 쪽 규격은 [계약 3.9](runtime-sidecar-contract.md#39-taskrun-kan-28)에 있습니다.
+- `approve`와 `resume`에는 더하지 않습니다. 실행 당시의 계획으로 이어지기 때문입니다.
+- `save_plan`과 `reset_plan`은 한 번 실행하는 경로(`desktop-cli`)에만 둡니다. sidecar 메서드는 만들지 않습니다.
+
+**거부하는 응답의 모양**
+
+| 누가 거부하나 | 모양 | 코드 |
+| --- | --- | --- |
+| Rust가 Runtime에 보내기 전 | 명령의 `Err`에 코드 문자열 | `TASK_BUSY`, `TASK_DELETED`. 도구 허가가 생기면 `reset_plan` 전에 허가를 지우지 못한 `SAVE_ERROR`도([10장](#10-다른-작업과-닿는-곳)). 앱 전체에서 하나뿐인 모델 호출이 겹칠 때의 지금 문장(`agent_task.rs:25-26`)은 그대로 |
+| Runtime의 `run` | `{"status":"failed","taskId","error","message"}`. 실행을 시작하지 않았으므로 `runId`가 없고 실행 기록도 만들지 않음 | `PLAN_CHANGED`, `PLAN_UNREADABLE` |
+| Runtime의 `save_plan`, `reset_plan` | 위의 `failed` | `PLAN_CHANGED`, `PLAN_UNREADABLE`, `SAVE_ERROR` |
+| sidecar의 `task.run` | `ok: false`와 `error.code` | `PLAN_CHANGED`, `PLAN_UNREADABLE` |
+
+**함께 고칠 응답 검사**
+
+| 자리 | 고칠 것 |
+| --- | --- |
+| Rust `agent_task.rs`의 `validate_reply` | 받는 `status`에 `saved`와 `invalid`를, `action`에 `save_plan`과 `reset_plan`을 더함(`invalid`의 `problems[]`는 `code`와 `message`가 문자열). 지금은 모르는 `action`의 성공 응답을 거부함 |
+| 화면 `domain/plan.ts` | `save_plan`과 `reset_plan`의 응답 검증을 더함. `bridgeFailure`에 `TASK_BUSY`, `TASK_DELETED`의 문구를 더함 |
+| 화면 `domain/run.ts`의 `validateRun` | `runId` 없는 실패로 받는 코드에 `PLAN_CHANGED`, `PLAN_UNREADABLE`을 더함. 지금은 셋만 받음(`domain/run.ts:69-74`) |
+
+문구는 [UI 설계 명세 12.7](../design/ui-spec.md#127-편집-마치기와-고칠-곳-d45--d47)에 있습니다.
 
 ### 7.4 편집본(`localStorage`)
 
@@ -269,9 +321,13 @@ Rust의 응답 검사(`agent_task.rs`의 `validate_reply`)는 모르는 `action`
 | 위와 같고, 일부 입력 허용이 켜진 단계 | `PARTIAL_INPUT_NOT_FAN_IN` | 빈 곳 채우기 함수가 표시를 끔(계약 3.13) |
 | 단계 추가 창에서 Input이나 Output을 더함 | `BOUNDARY_COUNT` | 작업 단계만 더하게 함. 이미 더해 둔 편집본에서는 그 Input·Output을 지울 수 있게 함 |
 
-- 새 입력의 이름은 그 단계에서 겹치지 않는 `input_2`, `input_3`처럼 짓습니다.
-- 다음 입력은 뺄 수 없습니다: 최종 검토가 Input에서 직접 받는 원본 자료, 그 단계의 하나 남은 필수 입력.
-- 새 입력에 이은 연결을 지우면 새 입력도 함께 없어집니다.
+- **새로 더한 것은 쓴 적 없는 ID를 갖습니다.** 새 단계의 ID는 `draft-` 뒤에 임의의 16진수 12자, 새 입력의 이름은 `input_` 뒤에 임의의 16진수 8자입니다. 이미 있는 것과 같으면 다시 만듭니다. 지금처럼 단계 수로 지으면(화면 `domain/graphEdit.ts:48-51`) 지운 단계의 ID를 새 단계가 다시 쓰고, 빈 곳 채우기 함수가 둘을 같은 단계로 보아 지운 단계의 목적과 지시를 넣습니다. 채우기 규칙(계약 3.13)은 그대로 둡니다.
+- 단계를 지웠다가 편집기의 되돌리기로 살리면 같은 단계이므로 ID도 그대로입니다.
+- 화면은 이런 입력 이름을 그대로 보이지 않습니다([UI 설계 명세 12.8](../design/ui-spec.md#128-연결과-단계-추가에서-막히던-것-d49)).
+- 다음 입력은 뺄 수 없습니다.
+  - 그 단계의 하나 남은 필수 입력. Output도 같습니다.
+  - 저장된 계획에서 Input과 바로 이어져 있던 최종 검토의 입력. 같은 자료가 다른 입력으로 이미 이어져 있으면 뺄 수 있습니다.
+- **입력은 저절로 빠지지 않습니다.** 새로 만든 입력도, 저장한 뒤의 입력도, 앞 단계를 지워 끊긴 입력도 같습니다. 끊긴 입력은 고칠 곳에 나오고 사용자가 다시 잇거나 뺍니다.
 - 이 표의 네 가지는 KAN-98에 넣습니다. 이것이 없으면 고친 계획을 저장할 수 없는 경우가 남습니다.
 
 따로 할 것(KAN-98에 넣지 않음): Input에 자료 칸 더하기, 입력과 출력의 이름·설명 고치기, 단계에 조건 맡기기, 일부 입력 허용과 승인 지점 켜고 끄기.
@@ -281,8 +337,16 @@ Rust의 응답 검사(`agent_task.rs`의 `validate_reply`)는 모르는 `action`
 지금 `agent_task`는 앱 전체에서 한 번에 하나만 돌고, 어느 계획인지는 모릅니다(Rust `agent_task.rs:10,25`). 여기에 **계획별 잠금**을 더합니다.
 
 - 모델을 부르는 요청(`plan`, `run`, `approve`, `resume`, `revise`)은 지금처럼 앱 전체에서 한 번에 하나입니다.
-- 실행, 저장, 처음 계획으로 되돌리기, 삭제, 되돌리기, 완전히 지우기는 그 계획의 잠금을 잡습니다. 이미 잡혀 있으면 `TASK_BUSY`입니다.
-- `agent_task`는 잠금을 잡은 뒤 `deleted.json`이 있으면 거부합니다. sidecar로 실행하게 된 뒤에도 Rust가 같은 확인을 합니다.
+- 계획의 파일을 쓰는 요청은 여기에 더해 그 계획의 잠금을 잡습니다. 이미 잡혀 있으면 기다리지 않고 `TASK_BUSY`로 거부합니다. 끝나거나 실패하면 풉니다.
+
+| 계획별 잠금 | 요청 |
+| --- | --- |
+| 잡음 | `run`, `approve`, `resume`, `save_plan`, `reset_plan`, `delete`, `restore`, `clean_up`(지우는 계획마다) |
+| 잡지 않음 | `plan`(아직 `taskId`가 없음), `revise`(파일을 쓰지 않고, 그 사이 바뀐 것은 `baseRevision`으로 가려냄), `rename`, `duplicate`, 조회 |
+
+- 둘 다 필요한 요청은 앱 전체의 것을 먼저 잡습니다.
+- `agent_task`는 `taskId`가 있는 요청이면 Runtime에 보내기 직전에 3.3의 함수로 지운 계획인지 봅니다. 지운 계획이면 `TASK_DELETED`로 거부합니다. 잠금을 잡는 요청은 잡은 뒤에 봅니다. 읽지 못하는 `deleted.json`은 3.3대로 지우지 않은 것이므로 거부하지 않습니다. sidecar로 실행하게 된 뒤에도 Rust가 같은 확인을 합니다.
+- 화면의 "실행 중"은 그 계획의 실행, 승인, 이어하기를 모두 뜻합니다. 지금 계획 화면은 실행만 봅니다(화면 `features/Workflow.tsx:91`).
 
 | 상황 | 동작 |
 | --- | --- |
@@ -302,7 +366,22 @@ Rust의 응답 검사(`agent_task.rs`의 `validate_reply`)는 모르는 `action`
 | KAN-19(PR #137) | `lib.rs`의 `setup`. 완전히 지우기는 화면이 보내므로 겹치지 않음 |
 | KAN-20(PR #164) | `lib.rs`의 명령 목록. 실행이 sidecar로 옮겨 가면 9장의 잠금과 확인을 함께 써야 함 |
 | KAN-21(SQLite) | 이슈의 범위는 `desktop-tasks`를 바꾸지 않음. 계획 표를 만들 때 이름, 만든 시각, 복제 출처, `revision`, 뺀 조건, 지운 시각과 범위를 담을 칸이 필요함 |
+| KAN-67([보안 설계](security-design.md) 5장, 아직 코드 없음) | 아래 |
 | KAN-101 | `agent_task.rs`, `task/desktop.ts`, 빈 곳 채우기 함수를 KAN-98과 함께 씀 |
+
+**보안 설계와 맞춘 것.** 도구 허가는 계획의 해시에 묶입니다. 고친 계획은 `plan.json`에 있으므로 `record.json`만 보면 계획을 고쳐도 옛 허가가 남습니다. 그래서 보안 설계 5.1과 5.3을 이 문서와 함께 고쳤습니다. 허가의 다른 규칙은 그대로입니다.
+
+| 경우 | 허가 |
+| --- | --- |
+| 해시를 계산하는 파일 | 지금 실행되는 계획. `plan.json`이 있으면 그것, 없으면 `record.json` |
+| 계획을 고쳐 저장함 | 「이 Workflow에서」 허가가 더는 맞지 않아 다시 물음. Rust가 `save_plan`에 성공한 뒤 그 계획의 허가를 지움 |
+| 처음 계획으로 되돌림 | 해시가 고치기 전으로 돌아가므로, Rust가 허가를 **먼저** 지운 뒤 `reset_plan`을 보냄. 지우지 못하면 되돌리지 않고 `SAVE_ERROR`. 처음 계획에 준 옛 허가도 다시 살아나지 않음 |
+| 고친 뒤 지난 실행을 이어하거나 승인함 | 이어지는 것은 실행 당시의 계획이므로 지금 계획의 「이 Workflow에서」 허가를 쓰지 않음 |
+| 복제함 | `taskId`가 달라 허가가 따라가지 않음 |
+| 지웠다가 되돌림 | 계획이 그대로이므로 허가도 그대로. 완전히 지울 때 함께 지움 |
+
+- `plan.json`은 `desktopTask`가 쓰는 파일이므로 보안 설계 9.4의 쓰기 전 검사를 그대로 거칩니다.
+- 계획 폴더의 작업 폴더 `workspace/`가 생기면 결과물과 같이 다룹니다. 계획만 지우면 남고, 기록까지 지우면 없어지고, 복제하지 않습니다.
 
 ## 11. 기획과 다른 점
 

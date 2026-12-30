@@ -355,13 +355,17 @@ Runtime → 호스트 (응답)
 | --- | --- | --- | --- |
 | 1회 | 승인한 그 항목 한 번 | 기다리는 경우: Rust가 붙잡은 묶음의 그 항목. 앱이 꺼진 뒤 잇는 경우: (사슬, node_id, action, target, `request_hash`) | 실행하면 바로 소모. 실행되지 않고 사슬이 끝나면 버림 |
 | 이번 실행 동안 | **이 실행 사슬 동안** 같은 (action, target) | (사슬, action, target) | 사슬이 끝나면 쓰이지 않음 |
-| 이 Workflow에서 | 이 계획의 모든 실행에서 같은 (action, target) | (task_id, 계획 해시, action, target) | 계획이 바뀌면, 사용자가 지우면, 앱 데이터 폴더가 지워지면 |
+| 이 Workflow에서 | 이 계획의 모든 실행에서 같은 (action, target) | (task_id, 계획 해시, action, target). 계획 해시는 지금 실행되는 계획의 것(아래) | 계획이 바뀌면(고쳐서 저장하거나 처음 계획으로 되돌림), 계획이 완전히 지워지면, 사용자가 지우면, 앱 데이터 폴더가 지워지면 |
 | 거부 | 이 항목을 실행하지 않음 | — | 저장하지 않음(결정과 감사 기록만) |
 
 - **"이번 실행 동안"은 실행 사슬로 읽습니다.** 승인 뒤 이어지는 실행(이어하기·재시도·승인으로 만든 새 실행)까지 포함합니다. 실행 중 승인 설계 Q6("같은 실행 사슬에서 한 단계는 한 번만")과 같은 단위입니다.
 - HIGH 동작은 "1회"와 "거부"만 고를 수 있습니다. 값으로는 `allowed_scopes: ["once"]`를 넘깁니다(6.5).
 - 허가는 승인할 때의 대상 상태(있음·없음, 종류, sha256)에 묶입니다. 실행 직전 상태가 다르면 허가가 맞지 않습니다(8.3).
 - target은 정규화한 상대 경로입니다. 폴더 전체 같은 패턴 허가는 첫 범위에 넣지 않습니다.
+- **계획 해시는 지금 실행되는 계획 파일의 해시입니다**(KAN-95, 2026-12-30). 고쳐서 저장한 계획은 `plan.json`에 있고 `record.json`은 바뀌지 않습니다([계획 관리](plan-management.md) 3장). 그래서 `plan.json`이 있으면 그 파일, 없으면 `record.json`으로 계산합니다. `plan.json`이 있는데 읽지 못하면 실행 자체를 막습니다.
+  - 고친 계획을 저장하면 해시가 달라져 앞의 「이 Workflow에서」 허가가 맞지 않습니다. Rust는 저장에 성공한 뒤 그 계획의 「이 Workflow에서」 허가를 지웁니다.
+  - 처음 계획으로 되돌리면 해시도 고치기 전으로 돌아갑니다. 옛 허가가 다시 살아나지 않도록, Rust가 그 계획의 「이 Workflow에서」 허가를 **먼저** 지우고 되돌립니다. 지우지 못하면 되돌리지 않습니다.
+  - 계획을 고친 뒤 지난 실행을 이어하거나 승인하면, 이어지는 것은 실행 당시의 계획입니다. 이때는 「이 Workflow에서」 허가를 찾지도 새로 만들지도 않습니다(5.3). 「1회」와 「이번 실행 동안」은 그대로입니다.
 
 ### 5.2 기준은 Rust가 가집니다
 
@@ -377,9 +381,9 @@ Runtime → 호스트 (응답)
 ```
 host_runs[host_request_id] = {
   task_id,               요청에 넣은 값
-  plan_sha256,           요청을 보낼 때 Rust가 record.json을 읽기 전용으로 열어 계산
+  plan_sha256,           요청을 보낼 때 Rust가 지금 실행되는 계획 파일(plan.json, 없으면 record.json)을 읽기 전용으로 열어 계산
   workspace,             desktop-tasks/<task_id>/workspace (Rust가 고정한 폴더 핸들)
-  nodes,                 그 계획의 작업 단계 ID 목록
+  nodes,                 그 계획의 작업 단계 ID 목록. 잇는 요청이면 이어받는 실행에 남은 실행 당시 계획의 것
   chain_root,            새 task.run이면 비어 있음. 잇는 요청이면 이어받는 실행의 사슬
   run_id: null,          Runtime이 알려 준 뒤 채움
   running_nodes: {}      step.status 이벤트로 갱신
@@ -389,13 +393,14 @@ host_runs[host_request_id] = {
 - 등록:
   1. 그 요청의 첫 `step.status` 이벤트나 응답에 실린 `runId`를 `run_id`로 적습니다. 이미 적힌 뒤 다른 `runId`가 오면 그 요청을 취소하고 감사 기록에 남깁니다.
   2. 사슬: 새 `task.run`이면 `chains[runId] = runId`, 잇는 요청이면 `chains[runId] = chains[이어받은 runId]`입니다. 앱이 꺼진 뒤의 결정을 이어받은 실행이 등록되기 전에 멈췄으면 그 실행은 아직 `chains`에 없습니다. 이때는 `task.resume`을 보내기 전에 6.3의 4번을 확인하고, 맞을 때만 `chains[멈춘 실행] = chains[대기 실행]`을 먼저 적습니다. 새 `runId`는 그 뒤 위 규칙대로 잇습니다. 맞지 않으면 적지 않고, 앞의 허가도 이어지지 않습니다.
+     - 사슬에는 처음 `task.run`의 `plan_sha256`도 함께 적습니다(`chain_plan[사슬]`). 잇는 요청의 `plan_sha256`이 이것과 다르거나 적힌 값이 없으면, 계획을 고친 뒤 옛 계획을 잇는 것이므로 「이 Workflow에서」 허가를 쓰지 않습니다(5.1).
   3. `step.status`의 `Running`·끝 상태와 `step.attempt`(아래)로 `running_nodes[node_id] = 현재 시도 번호`를 갱신합니다.
 - **`tool.check`·`tool.execute`를 받으면 판정 전에 모두 확인합니다.** 하나라도 다르면 판정하지 않고 거부합니다(`CONTEXT_MISMATCH`, 감사 기록).
   - `permission_context.host_request_id`가 지금 처리 중인 Rust의 실행 요청이다
   - `task_id`·`run_id`가 그 요청의 문맥과 같다. **`run_id`가 아직 등록되지 않았으면 거부합니다.** LOW 동작도 같습니다
   - `node_id`가 그 계획의 작업 단계이고, 지금 `running_nodes`에 있다
   - `attempt`가 그 단계의 현재 시도 번호다(`running_nodes`의 값)
-  - 판정·실행 직전에 `record.json`의 해시가 `plan_sha256`과 같다. 다르면 계획이 바뀐 것으로 보고 거부합니다
+  - 판정·실행 직전에 지금 실행되는 계획 파일(`plan.json`이 있으면 그것, 없으면 `record.json`)의 해시가 `plan_sha256`과 같다. 다르면 계획이 바뀐 것으로 보고 거부합니다
 #### 시도 번호를 호스트가 아는 방법 [제안, 더하기만]
 
 - **지금 코드:** `step.status` 이벤트에는 시도 번호가 없습니다(`src/ipc/protocol.ts:40-43`). API 자동 재시도는 새 시도를 기록에 남기지만 `Running`을 다시 보내지 않습니다(`src/execution/run.ts:275-286`, 계약 3장 "API 재시도"). 그래서 지금 이벤트만으로는 호스트가 시도를 구분할 수 없습니다.
