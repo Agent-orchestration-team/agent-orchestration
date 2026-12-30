@@ -49,11 +49,11 @@ test('준비 검사 필드가 없는 기존 사례는 그대로 동작하고 준
   assert.match(summaryMarkdown(r), /readiness_checks\)을 지정한 사례가 없습니다/);
 });
 
-test('예시 사례(Demo): 입력값·자리 표시 입력·빈 입력으로 준비 판정을 채점', async () => {
-  const r = await evaluateSuite(cases, { mode: 'demo' }, fixtureProvider, sig(), async () => {});
+test('예시 사례(Demo): 요청만 채운 상태와 자료까지 채운 상태로 준비 판정을 채점', async () => {
+  const r = await evaluateSuite(['clear', 'ambiguous', 'conflict', 'missing_material', 'missing_tool'].map(byId), { mode: 'demo' }, fixtureProvider, sig(), async () => {});
   const row = (id: string) => r.rows.find(x => x.case_id === id)!.readiness!;
   assert.deepEqual(row('clear'), { expected_status: 'ready', expected_codes: [], evaluated: true, actual_status: 'ready', status_matched: true, actual_codes: [] });
-  // 입력값을 주지 않으면 빈 입력으로 검사한다: 필수 입력이 비어 MISSING_INPUT.
+  // fill_inputs가 없으면 앱처럼 user_request만 채운다: 따로 요청한 필수 자료가 비어 MISSING_INPUT.
   assert.deepEqual(row('missing_material'), { expected_status: 'blocked', expected_codes: null, evaluated: true, actual_status: 'blocked', status_matched: true, actual_codes: ['MISSING_INPUT'] });
   // fill_inputs는 모든 Input 포트를 채우므로 도구 연결만 남는다.
   assert.deepEqual(row('missing_tool'), { expected_status: 'blocked', expected_codes: ['TOOL_CONNECTION_REQUIRED'], evaluated: true, actual_status: 'blocked', status_matched: true, actual_codes: ['TOOL_CONNECTION_REQUIRED'] });
@@ -104,6 +104,18 @@ test('계획이 없으면 준비 판정을 하지 않고 분모에서 뺀다', a
   assert.equal(m.specified, 1); assert.equal(m.not_evaluated, 1); assert.deepEqual(m.status_match, { count: 0, denominator: 0, rate: null });
 });
 
+test('준비 검사는 앱처럼 user_request를 요청 문장으로 채우고, 자료를 채울 때 포트 이름을 가리지 않는다', async () => {
+  const material = byId('missing_material'), clear = byId('clear'), input = (r: Awaited<ReturnType<typeof generateWorkflow>>) => r.response!.workflow!.nodes.find(n => n.type === 'input')!;
+  // 자료도 사람 작업도 요청하지 않은 계획: 앱에서는 막히지 않고 실행된다. 비워 두면 user_request 때문에 막힌 것으로 잘못 보였다.
+  const record = await generateWorkflow(material.input, fixtureProvider(material));
+  input(record).output_ports = input(record).output_ports.filter(p => p.name === 'user_request');
+  assert.deepEqual([score(material, record, 1).readiness!.actual_status, score(material, record, 1).readiness!.status_matched], ['ready', false]);
+  // 모델이 자료 포트를 어떤 이름으로 만들어도 판정이 같다.
+  const renamed = await generateWorkflow(clear.input, fixtureProvider(clear));
+  input(renamed).output_ports = ['proposal_a', 'plans'].map(name => ({ ...input(renamed).output_ports[0]!, name }));
+  assert.equal(score(clear, renamed, 1).readiness!.actual_status, 'ready');
+});
+
 test('준비 검사 필드 형식 검사', () => {
   const withChecks = (readiness_checks: unknown) => SuiteSchema.safeParse([{ ...raw[0], readiness_checks }]).success;
   assert.equal(withChecks({ expected_status: 'ready' }), true);
@@ -111,7 +123,7 @@ test('준비 검사 필드 형식 검사', () => {
   assert.equal(withChecks({ expected_status: 'blocked', expected_codes: [] }), false);
   assert.equal(withChecks({ expected_status: 'blocked', expected_codes: ['MISSING_INPUT', 'MISSING_INPUT'] }), false);
   assert.equal(withChecks({ expected_status: 'blocked', expected_codes: ['UNKNOWN_CODE'] }), false);
-  assert.equal(withChecks({ expected_status: 'blocked', inputs: { a: 'x' }, fill_inputs: true }), false);
+  assert.equal(withChecks({ expected_status: 'blocked', inputs: { a: 'x' } }), false);
   assert.equal(withChecks({ expected_status: 'maybe' }), false);
   assert.equal(withChecks({ expected_status: 'ready', extra: true }), false);
 });
@@ -124,7 +136,7 @@ test('비교: 보정 한도가 다르면 조건이 다르다고 표시하고, �
   const diff = compareReports(base, zero);
   assert.deepEqual(diff.conditions, { before: { max_repairs: 2 }, after: { max_repairs: 0 }, differ: true });
   assert.match(comparisonMarkdown(diff), /조건이 다릅니다.*2회 → 0회/);
-  assert.throws(() => compareReports({ ...base, scoring_version: '2' }, base), /채점 버전 3/);
+  assert.throws(() => compareReports({ ...base, scoring_version: '2' }, base), /채점 버전 4/);
   const { max_repairs: _, ...noLimit } = base;
   assert.throws(() => compareReports(noLimit, base));
 });

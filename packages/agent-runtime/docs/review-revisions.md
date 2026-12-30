@@ -15,7 +15,7 @@ npm.cmd run execute -- --record examples/execution/record.json --input-files exa
 - 최종 검토가 보류하면 직전 일반 작업에 이전 산출물, issues, 원본 입력을 전달합니다.
 - 수정 시 낡은 중간 요약을 중복 전송하지 않습니다. 원본 및 이전 초안을 바탕으로 전체 수정본을 요구합니다.
 - 재검토는 수정된 산출물과 원본 입력을 받습니다. pass 및 빈 issues일 때만 최종 출력으로 진행합니다.
-- 최종 검토가 pass를 반환할 때 outputs에 검토 의견이 아니라 전체 검토본을 담도록 프롬프트를 보강했습니다. 실제 내용의 적절성을 자동 보증하지는 않습니다.
+- 최종 검토가 pass를 반환할 때 outputs에 검토 의견이 아니라 전체 검토본을 담도록 프롬프트를 보강했습니다. 실제 내용의 적절성을 자동 보증하지는 않습니다. KAN-105부터는 답이 검토 의견이면 Runtime이 검토한 결과물을 최종 결과로 씁니다([최종 결과 고르기](final-output.md)).
 - 수정 상한 후에도 미해결이면 needs_review. API·JSON·취소 오류는 failed/cancelled로 구분합니다.
 - execution.json에 revisions와 각 steps의 attempt, outputs, verdict, issues를 누적 보존합니다. completed일 때만 report.md와 output.json을 생성합니다.
 

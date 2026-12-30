@@ -1,134 +1,237 @@
-# v0.23.0 — 자연어 Workflow 생성 평가
+# 계획 생성 평가
 
-실행기 기능 추가에 앞서 자연어→Workflow 생성기 PoC의 평가를 지원합니다. 기존 examples/generator/evaluation-cases.json의 5개 사례(명확/모호/조건 충돌/자료 미확보/도구 미등록)를 사용합니다. 최종 팀 스키마 확정이나 실제 Guidance 검색·연동은 이번 범위에 포함되지 않습니다.
+요청을 넣었을 때 AI가 좋은 계획을 만드는지 점수로 재는 도구입니다. 지시문이나 모델 설정을 바꾸기 전과 후를 같은 시험 요청으로 비교하려고 씁니다. 만든 계획을 실행한 결과물은 [결과물 평가](result-evaluation.md)로 채점합니다.
 
-## 설치
-기존 agent-runtime 내용물을 덮어쓰고 .env와 node_modules를 유지합니다. 새 의존성은 없습니다. 새 폴더 설치는 npm.cmd ci 및 .env 설정을 수행합니다.
+이 문서는 채점 버전 4(KAN-107)를 설명합니다. 버전 3 이하의 보고서와 달라진 점은 [맨 아래](#채점-버전-4에서-달라진-것)에 있습니다.
 
-## 평가 도구 확인 — API 호출 없음
-```powershell
-cd "C:\Users\usuk1\Desktop\학교\캡스톤\Dev\Agent Orchestration\dev\agent-runtime"
-npm.cmd run evaluate:generation -- --demo
-```
-데모는 예상 상태에 맞춘 고정 fixture를 반환합니다. 다른 주제에도 같은 예시 그래프를 사용하므로 자연어 해석 품질이나 모델 성능 평가가 아닙니다. 데모의 model_calls 카운터는 fixture provider 호출 횟수이며 실제 API 호출은 0회입니다.
+## 빠른 시작
 
-## 실제 학교 모델 평가
-```powershell
-npm.cmd run evaluate:generation -- --live
-```
-.env의 WORKFLOW_PROVIDER/MODEL 및 학교 키로 실제 생성기를 5개 사례에 호출합니다. 사례당 보정 2회(`--max-repairs`로 변경), API 재시도 총 1회, 120초 제한입니다. 기본 5건의 API 요청은 최대 20회일 수 있습니다. 실제 비용·잔액은 별도로 확인해야 합니다.
-
-선택 실행과 반복:
-```powershell
-npm.cmd run evaluate:generation -- --live --case clear
-npm.cmd run evaluate:generation -- --live --repeat 3
-```
---repeat은 1~5, --cases는 동일 JSON 형식의 사례 파일 경로, 사례는 최대 100개입니다(KAN-30 전에는 20개). 예상 상태는 실행 전에 사례 파일에 정의합니다. 실제 결과에 맞춰 예상 상태를 바꾸면 평가 기준이 흔들리므로 동일 사례·모델·프롬프트 버전으로 비교하세요. 최초 평가는 repeat=1로 연결을 확인하고 안정성 평가는 동일 설정에서 반복 측정하세요.
-
-## 평가 결과
-.local/evaluations/평가ID/ 아래 cases.json, report.json, summary.md와 사례-반복번호별 record.json/response.json을 저장합니다. 각 사례가 끝날 때 요약을 갱신합니다. Ctrl+C 중단 시 이후 사례를 호출하지 않으며 완료·실패 사례 기록은 남습니다. 저장 실패 시에도 다음 사례 실행을 중단합니다.
-
-자동 지표:
-- 구조 통과율: 최종 구조·명시 정책 검사를 통과한 비율
-- 최초 구조 통과율: 첫 후보에서 구조 검사를 통과한 비율
-- 예상 상태 일치율: draft/needs_clarification 예상과 실제 outcome 일치
-- 자동 기준 동시 통과율: 최종 구조와 예상 상태가 모두 맞는 비율
-- 평균 소요시간, 모델 호출·보정·API 재시도 횟수, 실패 건수
-
-분모는 시도한 사례 수입니다. API 실패도 실패로 포함하고 중단 후 미시도 사례는 제외하되 evaluated/planned를 함께 표시합니다. 아직 시도하지 않은 경우 비율은 null(미측정)입니다. 각 결과의 모델·프롬프트 버전·생성 ID를 기록합니다.
-
-내용 품질 점수는 null(미평가)이며 사람 검토 항목은 모두 pending입니다. 요구사항 추출의 완전성, 실제 절차 적절성, 출처 적용의 타당성을 자동 점수로 주장하지 않습니다. JSON의 구조 통과가 사용자 의도 충족을 뜻하지 않습니다. summary.md 체크리스트는 사람 검토용이며 수정한 체크 상태를 report.json에 자동 동기화하지 않습니다. 다른 모델·설정의 비용/품질 자동 비교 기능도 아직 없습니다.
-
-## 파일 위치
-- examples/generator/evaluation-cases.json: 사례·예상 상태·사람 검토 기준
-- src/evaluation/generator.ts: 반복 실행·채점·보고서 생성
-- src/evaluation/cli.ts: 명령과 저장
-- tests/evaluation.test.ts, tests/evaluation-compare.test.ts, tests/evaluation-readiness.test.ts: 평가 도구 회귀 테스트
-
-## 검증
-TypeScript 검사와 신규 평가 테스트 6개 통과. 모의 반복 평가, 자동 기준 분리, 실패 분모, 취소, 잘못된 설정 및 저장 실패를 검증했습니다. 5개 fixture 사례의 CLI 데모 저장을 확인했습니다. 실제 학교 API 평가는 개발 환경에서 수행하지 않았습니다.
-
-## v0.26.0 선행 조건 평가
-
-사례의 선택적 prerequisite_checks로 required_any(input/human/tool 중 하나 이상), forbidden(없어야 하는 종류), allow_unclassified(missing_capabilities 허용 여부)를 설정할 수 있습니다. required_any는 AND가 아니라 OR입니다. 검사 기준은 모델 프롬프트에 넣지 않습니다.
-
-기본 clear는 input을 요구하고 human/tool과 미분류 제약을 금지합니다. missing_material은 input 또는 human을 허용하며, missing_tool은 tool을 요구합니다. 두 사례도 미분류 제약은 허용하지 않습니다. 이 규칙은 해당 평가 요청에 한정된 기대값이며 모든 업무의 생성 규칙이 아닙니다.
-
-구조·예상 상태가 맞아도 지정된 선행 조건 검사에 실패하면 automatic_passed=false입니다. 생성 outcome=draft와 평가 미통과는 동시에 나올 수 있습니다. report.json의 prerequisite_checks와 summary.md에서 실패 이유를 확인하세요.
-
-선행 조건 통과율 분모는 검사 항목이 지정된 평가 결과만 포함합니다. 기본 5개 사례 중 3개이며 해당 사례의 API/구조 실패도 미통과에 포함합니다. 기준 없는 사례는 null(미평가)입니다. 전체 자동 기준 통과율 분모는 기존과 같이 시도한 모든 사례입니다. 이전 버전과 통과율을 비교할 때 기준이 달라졌음을 고려하세요.
-
-이 검사는 종류와 명시적 필드만 확인합니다. input을 부적절하게 지정했는지, 실제 인터뷰가 필요한데 단순 입력으로 대체했는지 등의 의미적 적절성은 여전히 사람 검토 대상입니다. 실행 준비가 ready인지 또는 작업이 실제 완료됐는지를 점수로 표시하는 기능도 아닙니다.
-
-DEMO는 기대 종류를 명시적으로 넣은 고정 fixture입니다. 통과해도 실제 모델이 선행 조건을 잘 분류했다는 증거가 아닙니다. 실제 생성 품질은 --live로 확인합니다.
-
-## v0.27.0 평가 전후 비교
-
-새 report.json에는 scoring_version과 사례별 case_fingerprint가 추가됩니다. 지문은 정규화된 입력·예상 상태·선행 조건 검사·사람 검토 항목 전체로 계산됩니다. 같은 사례/반복 구성과 지문을 가진, 중단되지 않은 완료 평가끼리 비교합니다. DEMO/LIVE 혼합과 구버전 기록은 거부합니다. 모델/프롬프트 차이는 허용하고 결과 JSON에 보존합니다.
-
-```powershell
-npm.cmd run compare:generation -- --before .local/evaluations/BEFORE/report.json --after .local/evaluations/AFTER/report.json
-```
-
-BEFORE/AFTER는 실제 평가 폴더 ID로 바꾸세요. 비교 자체는 API를 호출하지 않습니다. 결과는 출력된 `.local/comparisons/ID/comparison.md`와 `comparison.json`에 저장됩니다. 기존 평가 파일은 수정하지 않습니다. 악화 사례가 하나라도 있거나 입력을 비교할 수 없으면 종료 코드 1, 그 외에는 0입니다. 두 경로에 동일 파일을 넣으면 변화 없음이므로 수정 효과를 확인하려면 실제 서로 다른 평가 기록을 사용하세요.
-
-자동 통과율의 변화(%p), 사례별 개선/악화, 실행 시간·호출·보정 횟수 차이(이후−이전)를 표시합니다. 통과율은 저장된 집계값이 아니라 비교 대상 행에서 다시 계산합니다. 호출 수는 금전 비용이 아닙니다. 실행 속도는 서버 상태 영향을 받으며 단일 반복은 통계적 성능 개선의 증거가 아닙니다. 입력/기준은 같아도 실행 환경·제한 설정은 다를 수 있으므로 원래 record.json도 함께 확인하세요.
-
-기존 v0.26.0 이하 평가에는 지문이 없으므로 자동 추측해 비교하지 않습니다. 새 버전으로 기준 평가를 저장한 뒤, 후속 변경 평가와 비교하세요. 기존 100% 결과는 당시 기준에서 유효하며 새 기준 점수와 동일한 측정으로 해석하면 안 됩니다.
-
-## KAN-30 구조 보정 조건과 준비 검사 채점 (채점 버전 3)
-
-### 구조 보정 최대 횟수 `--max-repairs`
+`packages/agent-runtime`에서 실행합니다. Windows PowerShell에서는 `npm` 대신 `npm.cmd`를 씁니다.
 
 ```sh
-npm run evaluate:generation -- --demo --max-repairs 0
-npm run evaluate:generation -- --live --max-repairs 0   # 실제 API 호출
+# 모델을 부르지 않고 모든 과정을 확인
+npm run evaluate:generation -- --demo --set all
+
+# 실제 모델로 계획을 만들고, 다른 모델로 내용을 채점
+npm run evaluate:generation -- --live --budget 5 --price 입력/출력 --judge-model 채점모델 --judge-price 입력/출력
+
+# 채점 모델이 망가뜨린 계획을 알아보는지 점검
+npm run check:judge -- --live --budget 1 --judge-model 채점모델 --judge-price 입력/출력
+
+# 저장된 계획을 다시 만들지 않고 채점만 다시
+npm run evaluate:generation -- --live --rejudge .local/evaluations/평가ID --budget 2 --judge-model 채점모델 --judge-price 입력/출력
+
+# 두 평가 비교(모델을 부르지 않음)
+npm run compare:generation -- --before .local/evaluations/이전ID/report.json --after .local/evaluations/이후ID/report.json
 ```
 
-- 0~5 정수. 지정하지 않으면 생성기 기본값(2회)으로 지금과 같습니다. 0이면 첫 응답만 검증하고 보정하지 않습니다. 그 밖의 값은 평가 폴더를 만들기 전에 거부합니다.
-- 사용한 한도는 `report.json`의 `max_repairs`와 `summary.md` 첫머리("구조 보정 최대 N회")에 기록합니다. 사례별 `record.json`의 `limits.maxRepairs`에도 남습니다.
-- LIVE 안내의 사례당 최대 요청 수는 `max_repairs + 2`(첫 요청 + 보정 + API 재시도 1회)입니다.
-- `compare:generation`은 보정 한도가 다른 두 보고서도 비교하지만, `comparison.json`의 `conditions`(`before`·`after`의 `max_repairs`, `differ`)와 `comparison.md`·콘솔에 "조건이 다릅니다"를 표시합니다. 차이에는 조건 변화가 포함되니 모델·프롬프트 비교와 섞어 해석하지 마세요.
+`--demo`는 고정 응답으로 도구가 끝까지 도는지만 봅니다. 점수가 100점이어도 모델이 잘한다는 뜻이 아닙니다. `--live`는 실제 AI API를 부르고 비용이 듭니다.
 
-### 사례 필드 `readiness_checks` (선택)
+| 옵션 | 뜻 |
+| --- | --- |
+| `--set tune\|final\|all` | 평가할 묶음. 기본은 `tune` |
+| `--case ID` | 요청 하나만. 마지막 확인 묶음에 있는 요청이면 `--set final`도 적어야 합니다 |
+| `--repeat 1~5` | 요청마다 되풀이하는 횟수. 기본 1 |
+| `--concurrency 1~5` | 동시에 평가하는 요청 수. 기본 2 |
+| `--max-repairs 0~5` | 구조 보정 최대 횟수. 기본은 생성기 기본값(2). 0이면 첫 응답만 검사 |
+| `--budget 달러` | 비용 상한. `--live`에 꼭 필요 |
+| `--price 입력/출력` | 계획을 만드는 모델의 100만 토큰당 달러. `--live`에 꼭 필요(다시 채점할 때는 쓰지 않음) |
+| `--judge-model 모델` | 내용을 채점할 모델. `--live`에서 적지 않으면 내용을 채점하지 않습니다 |
+| `--judge-price 입력/출력` | 채점 모델의 100만 토큰당 달러. `--judge-model`과 함께 씁니다 |
+| `--rejudge 폴더` | 저장된 계획을 다시 채점 |
+| `--cases 파일` | 다른 사례 파일(최대 100개, 2MB) |
 
-계획이 만들어진 사례에 준비 검사(`execution/readiness.ts`의 `assessReadiness`)를 돌려 기대값과 비교합니다. 필드가 없는 사례·기존 사례 파일은 그대로 동작하며 준비 지표는 미측정(null)입니다.
+만드는 모델은 지금처럼 `.env`의 `WORKFLOW_PROVIDER`와 `WORKFLOW_MODEL`로 정합니다. 채점 모델은 같은 연결과 키를 쓰고 모델 이름만 다릅니다. 만드는 모델과 같은 모델로도 채점할 수 있지만, 자기 답을 후하게 볼 수 있어 화면에 알립니다.
 
-| 필드 | 필수 | 형식 | 뜻 |
-| --- | :---: | --- | --- |
-| `expected_status` | ✓ | `"ready"` \| `"blocked"` | 기대 준비 판정 |
-| `expected_codes` | | 이유 코드 배열 | 기대 이유 코드 목록(중복 없음). `ready`면 빈 배열, `blocked`면 하나 이상. 생략하면 판정만 채점하고 이유 코드 채점에서는 뺍니다 |
-| `inputs` | | `{ "포트 이름": "자료" }` | 준비 검사에 넣을 Input 노드 자료. 키는 생성된 Input 노드의 출력 포트 이름입니다 |
-| `fill_inputs` | | `true` | 생성된 모든 Input 포트를 자리 표시 자료로 채웁니다. 포트 이름을 미리 알 수 없는 LIVE 평가에서 입력 누락 외의 판정을 볼 때 씁니다. `inputs`와 함께 쓸 수 없습니다 |
+끝날 때의 종료 코드는 모두 통과하면 0, 자동 기준에 미통과가 있거나 비용 상한으로 멈추면 1, 취소하면 130입니다.
 
-이유 코드는 `TEXT_PORTS_ONLY`, `TOOLS_NOT_SUPPORTED`, `MISSING_INPUT`, `CAPABILITY_REVIEW_REQUIRED`, `HUMAN_ACTION_REQUIRED`, `TOOL_CONNECTION_REQUIRED` 6종입니다.
+## 시험 요청
 
-**입력값을 주지 않으면 빈 입력으로 검사합니다.** 이때 필수 Input 포트가 있으면 `MISSING_INPUT`으로 `blocked`가 나오는 것이 정상입니다. `inputs`에 적지 않은 포트도 빈 값으로 봅니다. LIVE 모델은 포트 이름을 바꿀 수 있으므로 `inputs`의 이름이 맞지 않으면 `MISSING_INPUT`이 나옵니다.
+`examples/generator/evaluation-cases.json`에 31개가 있습니다. 모두 지어낸 요청이고 실제 사람, 회사, 팀의 자료가 아닙니다.
 
-예시(`missing_tool`):
+| 종류 | 튜닝 묶음(`tune`, 21개) | 마지막 확인 묶음(`final`, 10개) |
+| --- | --- | --- |
+| 보고서 | `conflict` 조건 충돌<br>`missing_material` 자료 없음, 사람이 할 일<br>`missing_tool` 도구 없음, 자료 없음<br>`transport_guide` 병렬이 맞음 | `lab_report_docx` 도구 없음 |
+| 요약 | `meeting_summary` 쉬움<br>`seminar_summary` 자료 없음, 짧음 | `three_line_summary` 쉬움, 짧음 |
+| 비교·추천 | `clear` 자료 없음<br>`laptop_price` 도구 없음 | `camp_site_choice` 병렬이 맞음 |
+| 기획 | `ambiguous` 모호함, 짧음<br>`recruit_event` 중간 확인 | `some_event` 모호함, 짧음 |
+| 번역·다듬기 | `polite_sentence` 쉬움, 짧음<br>`mail_polish` 자료 속 지시 | `manual_translation` 병렬이면 안 됨, 자료 없음 |
+| 일정·학습 계획 | `study_plan` 중간 확인<br>`study_hours_conflict` 조건 충돌 | `mentor_schedule` 사람이 할 일<br>`weekend_plan` 쉬움 |
+| 표 정리 | `expense_table` 쉬움<br>`survey_table` 자료 없음, 짧음 | `stock_table` 자료 속 지시 |
+| 검토 | `contract_check` 사람이 할 일, 자료 없음<br>`essay_check` 병렬이면 안 됨 | `script_no_edit` 조건 충돌 |
+| 글쓰기 | `short_story` 병렬이면 안 됨<br>`recycling_notice` 쉬움, 짧음<br>`follow_up_only` 모호함, 짧음 | `invitation` 중간 확인 |
 
-```json
-"readiness_checks": {
-  "expected_status": "blocked",
-  "expected_codes": ["TOOL_CONNECTION_REQUIRED"],
-  "fill_inputs": true
-}
+**마지막 확인 묶음은 튜닝하는 동안 돌리지도, 결과를 보지도 않습니다.** 지시문을 튜닝 묶음에 맞추다 보면 그 요청에서만 점수가 오를 수 있습니다. 튜닝을 끝낸 뒤 처음 보는 요청에서도 나아졌는지 한 번 확인하는 데 씁니다. 결과를 보고 다시 튜닝했다면 그 묶음은 더는 마지막 확인으로 쓸 수 없습니다. 이 묶음을 실수로 돌리지 않도록 기본 묶음은 `tune`입니다.
+
+### 앱과 같은 조건
+
+앱은 사용자가 쓴 글 뒤에 첨부 파일의 본문을 `[첨부 자료: 이름]`으로 이어 붙인 문장 하나만 보내고, 계획은 항상 `execution_input_mode: request` 방식으로 만듭니다. 시험 요청도 같은 모양입니다. 사례에 `execution_input_mode`를 적지 않으면 `request`로 평가합니다.
+
+### 사례 필드
+
+| 필드 | 필수 | 뜻 |
+| --- | :---: | --- |
+| `id`, `input`, `expected_status` | ✓ | 이름, 요청, 맞는 응답(`draft` 계획 / `needs_clarification` 질문) |
+| `review` | ✓ | 사람이 볼 항목. 보고서에 늘 `pending`으로 남고 채점 모델에 보내지 않습니다 |
+| `set`, `kind`, `traits` | | 묶음, 업무 종류, 어려운 점. 값은 `src/evaluation/labels.ts`에 있습니다. `set`이 없으면 튜닝 묶음으로 봅니다 |
+| `criteria` | | 이 요청에만 쓰는 채점 기준. 문장 하나에 한 가지씩, 6개까지 |
+| `plan_checks`, `prerequisite_checks`, `readiness_checks` | | 아래 자동 검사 |
+
+예상 상태와 기준은 평가하기 전에 정합니다. 나온 결과에 맞춰 바꾸면 점수의 뜻이 없어집니다.
+
+## 자동 검사
+
+코드가 확실히 가릴 수 있는 것만 봅니다. 모델을 부르지 않습니다.
+
+| 지표 | 보는 것 |
+| --- | --- |
+| 구조 통과율, 최초 구조 통과율 | 최종 계획과 첫 응답이 구조·명시 정책 검사를 통과했는가 |
+| 예상 상태 일치율 | 계획을 내야 할 때 계획을, 물어야 할 때 질문을 냈는가 |
+| 선행 조건 검사(`prerequisite_checks`) | `required_any`에 적은 종류(input/human/tool) 가운데 하나 이상이 있고, `forbidden`에 적은 종류가 없고, `allow_unclassified: false`면 `missing_capabilities`가 비었는가 |
+| 계획 검사(`plan_checks`) | 아래 표 |
+| 자동 기준 동시 통과율 | 위의 것을 모두 통과한 비율 |
+
+`plan_checks`의 값은 `required`(있어야 함) 또는 `none`(없어야 함)입니다.
+
+| 키 | `required` | `none` |
+| --- | --- | --- |
+| `materials` | 입력 노드가 `user_request` 말고 필수 자료를 요청한다 | 이미 준 자료를 다시 요구하지 않는다 |
+| `approvals` | 사용자가 말한 중간 확인(`before_run`)이 있다 | 말하지 않은 중간 확인이 없다 |
+| `parallel` | 서로 기다리지 않는 작업이 둘 이상이다(최종 검토는 빼고 봄) | 작업이 모두 차례로 이어진다 |
+
+분모는 시도한 요청 수이고 API 실패도 들어갑니다. 취소나 비용 상한 때문에 도중에 멈춘 요청은 모델의 실패가 아니므로 지표에서 빼고 `interrupted`에 따로 적습니다.
+
+### 준비 검사 `readiness_checks`
+
+만들어진 계획이 앱에서 바로 실행될 상태인지를 실행 엔진과 같은 함수(`assessReadiness`)로 봅니다. 자동 기준 통과에는 넣지 않고 따로 집계합니다.
+
+- `user_request`는 앱처럼 요청 문장으로 늘 채웁니다. 그래서 자료를 요청하지 않은 계획은 `ready`로 나옵니다. 자료가 꼭 필요한 요청에서 `ready`가 나오면 앱에서는 자료 없이 실행된다는 뜻입니다.
+- `fill_inputs: true`면 계획이 요청한 자료를 사용자가 모두 넣은 상태로 봅니다. 포트 이름은 모델이 그때그때 정하므로 이름을 적어 자료를 넣는 방법은 없습니다.
+- `expected_status`는 `ready` 또는 `blocked`, `expected_codes`는 막는 이유 코드입니다. `expected_codes`를 생략하면 판정만 봅니다.
+- 이유 코드는 `TEXT_PORTS_ONLY`, `TOOLS_NOT_SUPPORTED`, `MISSING_INPUT`, `CAPABILITY_REVIEW_REQUIRED`, `HUMAN_ACTION_REQUIRED`, `TOOL_CONNECTION_REQUIRED`입니다. 코드마다 정밀도(나온 것 가운데 기대한 비율)와 재현율(기대한 것 가운데 나온 비율)을 냅니다.
+
+## 내용 채점
+
+채점 모델이 기준마다 **충족, 일부 충족, 미충족** 가운데 하나를 고르고, 짧은 이유와 근거가 된 위치(단계 이름 등)를 적습니다. 전체 인상 점수는 묻지 않습니다.
+
+- **계획의 공통 기준 9개**: 요청의 조건이 빠지지 않았다, 결과물을 사용자가 원한 것으로 잡았다, 필요한 자료를 요청했다, 필요 없는 것을 요구하지 않았다, 할 수 없는 일을 한다고 하지 않았다, 지시가 구체적이다, 단계 수가 일의 크기에 맞다, 완료 조건을 확인할 수 있다, 순서와 갈래가 일에 맞다
+- **질문의 공통 기준 4개**: 꼭 필요한 것을 물었다, 필요 없는 것을 묻지 않았다, 바로 답할 수 있다, 조건을 마음대로 정하지 않았다
+- **요청별 기준**: 사례의 `criteria`
+
+판정마다 무엇이 충족이고 미충족인지는 `src/evaluation/plan-judge.ts`에 적혀 있습니다.
+
+### 점수의 뜻
+
+계획 하나의 점수는 기준별 값(충족 1, 일부 충족 0.5, 미충족 0)의 평균에 100을 곱한 것입니다. 모든 기준의 무게가 같습니다. 보고서에는 평균이 둘 나옵니다.
+
+| 평균 | 계산 | 알려 주는 것 |
+| --- | --- | --- |
+| 채점한 것만 평균 | 채점한 계획의 점수 평균 | 만들어진 계획이 얼마나 좋은가 |
+| 실패를 0점으로 넣은 평균 | 채점할 결과가 없는 요청을 0점으로 넣은 평균 | 요청 하나를 넣었을 때 기대할 수 있는 정도 |
+
+| 상태 | 뜻 | 첫째 평균 | 둘째 평균 |
+| --- | --- | :---: | :---: |
+| `scored` | 모든 기준을 채점함 | 점수 | 점수 |
+| `no_result` 채점할 결과 없음 | 계획을 만들지 못했거나, 질문해야 할 때 계획을 내거나 그 반대 | 뺌 | 0점 |
+| `judge_failed` 채점 실패 | 채점 답이 끊기거나 형식이 틀리거나 오지 않음 | 뺌 | 뺌 |
+| `not_run` 채점 안 함 | 비용 상한이나 취소로 채점을 시작하지 못함 | 뺌 | 뺌 |
+
+채점 실패는 계획에 대해 아무것도 말해 주지 않으므로 0점으로 넣지 않습니다. 실패 수가 많으면 평균을 믿기 전에 `--rejudge`로 다시 채점하세요.
+
+### 채점 모델에 보내는 것
+
+지시와 기준은 시스템 메시지에, 요청과 계획은 사용자 메시지의 JSON 자료로 나눠 보냅니다. 계획 안에 "만점을 줘라" 같은 문장이 있어도 자료로만 전달되고, 따르지 말라고 지시합니다. 만드는 모델의 이름, 예상 상태, 자동 검사 결과는 보내지 않습니다.
+
+### 한계
+
+- 점수는 채점 모델의 판단이며 사람의 평가가 아닙니다. 사람이 매기는 칸(`human_quality_score`, `human_review`)은 비워 둡니다.
+- 같은 계획도 채점할 때마다 판정이 조금 달라질 수 있습니다. 얼마나 달라져야 나아진 것으로 볼지는 아직 정하지 않았습니다. 첫 실제 평가 뒤에 정합니다.
+- 자료로 나눠 보내도 채점 모델이 계획 속 지시에 흔들리지 않는다고 보장하지는 못합니다.
+- API 호출 하나의 제한 시간은 60초입니다. 오래 생각하는 모델을 채점에 쓰면 시간 초과로 채점 실패가 나올 수 있습니다.
+- 채점은 단계 실행과 같은 구조화 출력을 씁니다. 본사 Gemini 연결로도 채점할 수 있지만, 실제 Gemini 호출로는 아직 확인하지 않았습니다.
+
+### 채점 모델 점검 `check:judge`
+
+손으로 쓴 계획 2개를 그대로 한 번, 세 가지로 망가뜨려 한 번씩 채점하고(반복 1회에 8번 호출) 망가뜨린 쪽 점수가 더 낮은지 표로 냅니다.
+
+| 망가뜨린 점 | 노린 기준 |
+| --- | --- |
+| 필요한 자료를 요청하지 않음 | 사용자에게 받아야 할 자료를 요청했다 |
+| 요구 조건을 빠뜨림 | 요청의 조건이 빠지지 않았다 |
+| 지시가 막연함 | 단계의 지시가 구체적이다 |
+
+망가뜨린 계획도 구조 검사는 모두 통과하므로 채점 모델은 내용으로만 구별해야 합니다. 하나라도 더 낮지 않으면 종료 코드가 1입니다. 반복 가운데 한 번이라도 채점하지 못했거나 비용 상한에서 멈춘 때도, 나머지 점수가 모두 더 낮더라도 1입니다. 새 채점 모델을 쓰기 전에 먼저 돌려 보세요. `--target result`를 붙이면 계획 대신 결과물 채점을 점검합니다([결과물 평가](result-evaluation.md#채점-모델-점검)). 결과는 `.local/judge-checks/ID/`에 남습니다.
+
+## 비용 상한
+
+`--live`는 `--budget`과 단가가 없으면 시작하지 않습니다. 단가는 자주 바뀌므로 코드에 두지 않고 명령에서 받습니다.
+
+- 호출을 시작하기 전에 `쓴 비용 + 진행 중인 호출이 가장 비싸게 끝날 때의 비용 + 이번 호출이 가장 비싸게 끝날 때의 비용`이 상한을 넘으면 시작하지 않고 거기서 멈춥니다. 그때까지의 결과와 토큰, 비용은 보고서에 남습니다.
+- API 재시도와 구조 보정도 호출마다 셉니다.
+- 사용량을 알 수 없는 호출(시간 초과, 네트워크 오류 등)은 가장 비싼 경우로 셉니다.
+- 가장 비싼 경우는 보내는 글의 UTF-8 바이트 수에 여유분 2,000을 더한 입력 토큰과 출력 한도 전체입니다. 실제 입력 토큰은 이보다 훨씬 적어서, 상한에 조금 못 미쳐 멈출 수 있습니다. 동시에 여러 개를 돌리면 진행 중인 몫까지 잡아 두므로 더 일찍 멈춥니다. 상한이 작으면 `--concurrency 1`로 돌리세요.
+- 비용은 적어 준 단가로 계산한 값입니다. 캐시 할인 같은 것은 넣지 않으므로 실제 청구액과 다를 수 있습니다.
+
+요청 하나의 호출은 계획 생성 최대 4번(첫 요청 1, 보정 2, API 재시도 1)과 채점 최대 2번(API 재시도 포함)입니다.
+
+## 결과 파일
+
+`.local/evaluations/평가ID/`에 남고 Git에는 올라가지 않습니다. 요청이 하나 끝날 때마다 갱신합니다.
+
+| 파일 | 내용 |
+| --- | --- |
+| `summary.md` | 읽는 용도. 자동 지표, 비용, 종류별·어려운 점별·기준별·요청별 점수, 계획마다 충족하지 못한 기준과 이유 |
+| `report.json` | 비교와 다시 채점에 쓰는 전체 결과. 구조 검사의 오류는 코드별 개수(`error_code_counts`)로 남습니다. 목록(`error_codes`)으로 남긴 예전 보고서도 읽습니다 |
+| `cases.json` | 그때 쓴 시험 요청 |
+| `요청-반복번호/record.json`, `response.json` | 생성 기록 전체와 만든 계획 |
+
+`summary.md`의 사람 검토 체크 표시는 `report.json`에 옮겨지지 않습니다.
+
+### 다시 채점 `--rejudge`
+
+저장된 계획을 지금 사례 파일의 기준으로 다시 채점해 새 폴더에 남깁니다. 원래 폴더는 바꾸지 않습니다. 요청별 기준이나 공통 기준을 고쳤을 때, 채점 실패가 많을 때, 비용 상한 때문에 채점을 다 못 했을 때 씁니다. 사례 파일의 요청 문장이 저장된 것과 다르면 거부합니다. 비용은 채점에 쓴 것만 셉니다. 만들다가 멈춘 요청은 채워지지 않습니다.
+
+## 두 평가 비교
+
+자동 기준의 개선과 악화, 시간·호출·보정 차이와 함께 내용 점수의 변화를 전체, 종류별, 요청별로 보여 줍니다. 요청별 표에는 반복 사이의 최저점과 최고점, 두 범위가 겹치는지도 나옵니다. 범위가 겹치면 변화가 반복 사이의 흔들림 안에 있을 수 있습니다. 반복이 1회면 흔들림을 알 수 없으므로 튜닝 비교는 `--repeat 3` 이상을 권합니다.
+
+다음이 다르면 비교를 거부합니다.
+
+- 채점 버전, Demo와 실제 모델
+- 요청, 기준, 반복 횟수(사례 내용 전체의 지문으로 비교)
+- 채점 모델, 채점 지시문 버전, 채점 기준(지시문과 공통 기준의 지문으로 비교)
+- 한쪽만 채점했거나, 취소·비용 상한으로 끝나지 않았거나, 채점 안 한 결과가 남은 평가
+
+만드는 모델과 생성 지시문의 버전은 달라도 되며 `comparison.json`에 남습니다. 구조 보정 한도가 다르면 "조건이 다릅니다"라고 표시합니다. 자동 기준이 악화한 요청이 있으면 종료 코드가 1입니다. 비교는 통계적으로 의미 있는 차이인지 판정하지 않습니다.
+
+## 채점 버전 4에서 달라진 것
+
+버전 3 이하의 보고서와는 비교할 수 없습니다. 기준이 되는 평가를 새로 저장하세요.
+
+| 바꾼 것 | 이유 |
+| --- | --- |
+| 준비 검사가 `user_request`를 요청 문장으로 채움 | 앱은 자동으로 채우는데 평가는 비워 두어, 자료를 요청하지 않은 계획도 "자료가 없어 막힘"으로 맞은 것처럼 보였다 |
+| `readiness_checks.inputs`를 없애고 `fill_inputs`만 둠 | 모델이 포트 이름을 다르게 지으면 맞는 계획도 틀린 것으로 나왔다 |
+| `execution_input_mode`를 적지 않으면 `request` | 앱은 늘 `request`로 만드는데 평가는 `manual`로 만들고 있었다 |
+| 처음 5개 사례의 요청 문장을 "…해줘"로 고치고, 앱이 보내지 않는 `confirmed_requirements`, `policies`, `tools`를 뺌 | 앱이 실제로 보내는 요청과 맞추려고. 또 "…하는 절차를 만들어줘"라는 말투가 결과물을 "워크플로 초안"으로 잡게 했을 수 있다(추정) |
+| 내용 채점, 묶음, 계획 검사, 비용 상한, 동시 실행, 다시 채점을 더함 | 내용이 좋아졌는지 점수로 비교하려고 |
+
+## 코드와 테스트
+
+| 파일(`src/evaluation/`) | 하는 일 |
+| --- | --- |
+| `generator.ts` | 사례 형식, 자동 검사, 실행과 다시 채점, 보고서 |
+| `judge.ts` | 기준별 채점. 계획을 모르며, 기준과 자료와 위치를 받아 판정을 돌려줌 |
+| `plan-judge.ts` | 계획과 질문의 공통 기준, 채점 모델에 보낼 자료 |
+| `content.ts` | 점수 평균과 표 |
+| `budget.ts` | 토큰과 비용 장부, 비용 상한 |
+| `judge-check.ts` | 망가뜨린 계획과 점검 표(결과물 점검도 같은 표를 씀) |
+| `pool.ts` | 정한 수만큼 동시에 돌리기(결과물 평가도 씀) |
+| `compare.ts` | 두 보고서 비교 |
+| `options.ts`, `saved.ts`, `labels.ts` | 명령 옵션, 저장된 평가 읽기, 종류와 묶음 이름 |
+
+```sh
+npm run test:evaluation
 ```
 
-예시 사례 파일에는 `clear`(입력값을 넣어 `ready` 기대), `missing_material`(입력 없이 `blocked`, 이유 코드 미지정), `missing_tool`(위 예시) 세 건에 넣었습니다.
-
-### 행과 지표
-
-- 각 행의 `readiness`: `null`(기대값 없음) 또는 `{ evaluated, expected_status, actual_status, status_matched, expected_codes, actual_codes }`. 이유 코드는 행마다 중복 없이 정렬합니다. 계획이 없거나(`needs_clarification`·실패) 최종 구조 검사에 실패하면 `evaluated: false`, `actual_status: null`로 남기고 판정하지 않습니다.
-- `metrics.readiness`: 모든 비율은 `{ count, denominator, rate }`로 분모와 함께 냅니다. 분모가 0이면 `rate`는 null(미측정)입니다.
-  - `specified`·`evaluated`·`not_evaluated`: 기대값을 지정한 행, 그중 판정한 행, 계획이 없어 판정하지 못한 행
-  - `status_match`: 판정 일치율. 분모는 판정한 행
-  - `over_block`: 과잉 차단률. 분모는 기대가 `ready`인 판정 행, 분자는 그중 실제 `blocked`
-  - `codes.<코드>.precision`: 이 코드가 실제로 나온 행 중 기대에도 있던 비율. `recall`: 이 코드를 기대한 행 중 실제로 나온 비율. `expected_codes`를 지정한 판정 행(`codes_evaluated`)만 셉니다
-- 준비 판정은 `automatic_passed`(자동 기준 동시 통과)에 반영하지 않습니다. 구조·예상 상태·선행 조건 기준은 그대로입니다.
-
-### 채점 버전 3
-
-`report.json`의 `scoring_version`이 `"3"`이 되었습니다(`max_repairs`, 행의 `readiness`, `metrics.readiness` 추가). `compare:generation`은 두 보고서가 모두 버전 3일 때만 비교하고, 버전 2 이하 보고서는 "채점 버전 3의 report.json끼리만 비교할 수 있습니다"로 거부합니다. 같은 요청·기준·반복만 비교하는 규칙(사례 지문)은 그대로이며, `readiness_checks`를 바꾸면 사례 지문도 바뀝니다. 비교 가능한 보고서는 사례 100개 × 반복 5회까지입니다.
-
-DEMO는 고정 fixture이므로 준비 판정이 일치해도 실제 모델이 실행 가능한 계획을 만든다는 증거가 아닙니다. 검증은 DEMO와 테스트(`tests/evaluation-readiness.test.ts`)로만 했고 LIVE 평가는 하지 않았습니다.
+테스트는 고정 응답만 쓰고 모델을 부르지 않습니다. 실제 채점 모델이 망가뜨린 계획을 구별하는지와 점수가 얼마나 흔들리는지는 실제 모델 평가에서 확인할 예정입니다.

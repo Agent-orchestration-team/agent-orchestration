@@ -21,7 +21,7 @@ defineStructuredOutput(이름, 검증 스키마(zod), 요청 스키마(JSON Sche
 
 실행 단계의 정의는 `stepOutput`(`src/execution/schema.ts`)이 출력 포트와 검토 여부로 만든다. 단계 하나를 실행하는 `runStep`(`src/execution/step.ts`)은 그 정의로 요청하고 같은 정의로 응답을 검증한다.
 
-요청 스키마는 검증 스키마보다 느슨할 수 있다. 실행 단계는 선택 포트도 키를 요구하되 빈 문자열을 허용하고, 일반 작업의 verdict는 로컬에서 null로 바꾼다. 계획 생성은 승인 표시 두 필드(`hitl_policy`·`hitl_reason`)를 모두 요구하고, 로컬은 `hitl_reason`의 `null`을 받아 필드를 뺀 계획으로 읽는다(KAN-75). `hitl_policy`가 빠진 응답은 로컬에서도 거부한다. 저장한 계획은 `DraftResponseSchema`로 읽고, 이 스키마는 표시가 없는 옛 계획도 받는다. relaxed 방식은 글자 수·범위·개수 제한을 요청에서만 설명으로 옮긴다. 판단은 항상 로컬 검증 스키마가 하므로 옮긴 제약도 그대로 검사한다.
+요청 스키마는 검증 스키마보다 느슨할 수 있다. 실행 단계는 선택 포트도 키를 요구하되 빈 문자열을 허용하고, 일반 작업의 verdict는 로컬에서 null로 바꾼다. 최종 검토에는 의견 자리 `review_notes`를 요구하지만 로컬은 없어도 받고 값을 쓰지 않는다(KAN-105, [최종 결과 고르기](final-output.md)). 계획 생성은 승인 표시 두 필드(`hitl_policy`·`hitl_reason`)를 모두 요구하고, 로컬은 `hitl_reason`의 `null`을 받아 필드를 뺀 계획으로 읽는다(KAN-75). `hitl_policy`가 빠진 응답은 로컬에서도 거부한다. 저장한 계획은 `DraftResponseSchema`로 읽고, 이 스키마는 표시가 없는 옛 계획도 받는다. relaxed 방식은 글자 수·범위·개수 제한을 요청에서만 설명으로 옮긴다. 판단은 항상 로컬 검증 스키마가 하므로 옮긴 제약도 그대로 검사한다.
 
 ## 요청 방식
 

@@ -7,6 +7,10 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 - 규격을 바꿔야 하는 점은 코드를 고치지 않고 [열린 문제](#열린-문제)에 모았습니다.
 - 개발 중에 쓰던 상세 메모는 [Runtime IPC 계약 초안](../../packages/agent-runtime/docs/ipc-contract.md)에 있습니다. 두 문서가 다르면 코드가 기준이고, 이 문서를 고칩니다.
 - 앱의 현재 실행 경로(`desktop-cli`)와 이 경로의 차이, 그리고 두 경로를 합치는 방안은 [Runtime 실행 경로 비교와 통합 방안](runtime-execution-paths.md)에 있습니다.
+- **최종 결과 고르기(KAN-105, 2026-12-30):** 통과한 최종 검토의 답이 결과물이 아니라 의견이면 Runtime이 검토한 결과물을 `output`에 넣고, 실행 기록에 선택 필드 `output_from`을 더합니다([3.10](#310-taskrun의-실행-기록-executionjson-kan-29)). 요청과 응답 형식은 그대로입니다.
+- **고친 계획의 실행 바탕(KAN-103, 2026-12-30):** `task.run`과 `agent_task`의 `run`이 `plan.json`이 있으면 그 계획으로 돌고, 읽지 못하면 `PLAN_UNREADABLE`로 거부합니다([3.9](#39-taskrun-kan-28)). `request_updates`를 실행 기록과 단계 문맥에 넣고, 빈 곳 채우기 함수를 더했습니다([3.13](#313-taskrevise-kan-96)). `plan.json`을 쓰는 기능은 아직 없습니다(KAN-98).
+- **고친 계획의 실행(KAN-95, 2026-12-30):** `task.run`에 선택 params `planRevision`과 오류 `PLAN_CHANGED`·`PLAN_UNREADABLE`을 코드보다 먼저 정합니다([3.9](#39-taskrun-kan-28)). `PLAN_UNREADABLE`은 KAN-103이 구현했고, `planRevision`과 `PLAN_CHANGED`는 KAN-98부터입니다. 저장 형식은 [계획 관리](plan-management.md)에 있습니다.
+- **말로 계획 고치기(KAN-96, 2026-12-30):** 새 메서드 `task.revise`와 `agent_task`의 `revise`, 저장된 계획으로 빈 곳을 채우는 규칙, 고친 계획을 실행이 최신 기준으로 읽는 `request_updates`를 코드보다 먼저 정합니다([3.13](#313-taskrevise-kan-96)). 빈 곳 채우기 함수와 `request_updates`는 KAN-103이 구현했습니다. `task.revise`와 `agent_task`의 `revise`는 KAN-101이 구현하기 전에는 코드에 없습니다. 있는 메서드의 규칙은 바꾸지 않습니다.
 - **승인 거절(KAN-72, 2026-12-22):** `task.approve`의 `reject`가 동작합니다([3.12](#312-taskapprove-kan-64)). 거절한 단계를 빼고 확보된 결과로 새 실행을 잇고, 최종 검토까지 막히면 모델 호출 없이 `cancelled` + `APPROVAL_REJECTED`로 끝냅니다. 기록 `skip_reason: "rejected"`·`approvals[].decision: "rejected"`·`resume.rejected`·`partial.rejected`·`approval_request.reject_impact`, 이벤트 `Skipped` + `reason: "rejected"`, 조회 값 `approvalDecided`를 더합니다([3.10](#310-taskrun의-실행-기록-executionjson-kan-29)).
 - **실행 중 승인(KAN-64, 2026-12-18):** 계획의 `task.hitl_policy: "before_run"` 단계 앞에서 실행이 `waiting_approval`로 끝나고, 새 메서드 `task.approve`가 새 실행으로 잇습니다([3.12](#312-taskapprove-kan-64)). 실행·단계 상태 값 `waiting_approval`, 기록 `node_runs[].approval_request`·`approvals[]`·`resume.kind: "approval"`·`resume.approved`, 이벤트 `Attention` + `reason: "approval"`, 저장 구조 `desktop-tasks/<taskId>/approvals/`를 더합니다. 설계는 [실행 중 승인 설계](approval-design.md)(R1)입니다.
 - **확보된 결과로 계속(KAN-49, 2026-12-17):** `task.resume`·`task.resumePlan`에 선택 params `exclude`, 미리보기 `canExclude`, 기록 `partial`·`resume.kind: "partial"`·`resume.excluded`·`node_runs[].skip_reason`, 이벤트 `reason: "excluded"`를 더합니다([3.10](#310-taskrun의-실행-기록-executionjson-kan-29), [3.11](#311-taskresume--taskresumeplan-kan-46)).
@@ -21,7 +25,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | 이벤트 `sequence`, `Skipped`의 `reason`(2.4, 4.4) | 안 나감 | `task.run`에서 나감 |
 | 동시에 `Running`인 단계가 여럿(4.4) | 없음(동시 1개 고정) | 있음(기본 4, `AGENT_RUN_CONCURRENCY` 1~8) |
 | 선행 실패 뒤 시작 안 한 단계의 기록 상태 | `skipped`(실행이 실패에서 멈춤) | `blocked` + `blocked_by`(독립 갈래는 계속) |
-| API 재시도(429·5xx 1회), `attempts[].cause: "retry"`, `queued` 상태 | 없음 | 있음 |
+| API 재시도(429·5xx 최대 2회), `attempts[].cause: "retry"`, `queued` 상태 | 없음 | 있음 |
 | 응답 `data`(`task.run`·`agent_task`) | 그대로 | 그대로 |
 
 ## 1. 프로세스와 전송
@@ -49,6 +53,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 ```
 
 - DB를 연 뒤 보냅니다. DB를 열지 못하면 ready 없이 stderr 한 줄을 쓰고 종료 코드 1로 끝납니다(`src/ipc/sidecar.ts:11-23`).
+- KAN-101부터 `methods`에 `task.revise`가 더해집니다([3.13](#313-taskrevise-kan-96)).
 - `methods`는 `METHODS` 상수 그대로입니다(`src/ipc/protocol.ts:5`). 호스트는 필요한 메서드가 목록에 있는지 확인합니다.
 
 ### 2.2 요청 (호스트 → Runtime)
@@ -105,7 +110,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 
 ## 3. 메서드
 
-동시 실행 규칙(`src/ipc/service.ts:38-41`): 실행 메서드는 `run.start`·`run.resume`·`run.rerun`·`run.approve`·`task.run`, 그리고 KAN-46부터 `task.resume`, KAN-64부터 `task.approve`입니다. 한 프로세스에서 한 번에 하나만 돌고, 실행 중에 다른 실행 메서드가 오면 `BUSY`입니다. `run.get`·`run.list`·`run.cancel`과 `task.resumePlan`(KAN-46)은 실행 중에도 처리합니다.
+동시 실행 규칙(`src/ipc/service.ts:38-41`): 실행 메서드는 `run.start`·`run.resume`·`run.rerun`·`run.approve`·`task.run`, 그리고 KAN-46부터 `task.resume`, KAN-64부터 `task.approve`, KAN-101부터 `task.revise`입니다. 한 프로세스에서 한 번에 하나만 돌고, 실행 중에 다른 실행 메서드가 오면 `BUSY`입니다. `run.get`·`run.list`·`run.cancel`과 `task.resumePlan`(KAN-46)은 실행 중에도 처리합니다.
 
 공통 제약:
 
@@ -231,6 +236,9 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | --- | --- |
 | `taskId` | UUID. `agent_task` 계획 생성 응답의 `taskId` |
 | `inputs` | 입력 포트 이름(최대 100자) → 텍스트(최대 20,000자). 계획의 Input 노드가 요구하는 포트만. `user_request`는 넣지 않음(저장된 요청을 씀) |
+| `planRevision` | **KAN-98부터.** 선택. UUID 또는 `null`. 사용자가 확인한 계획의 `revision`이고, 고쳐서 저장한 적이 없는 계획은 `null`. 지금 저장된 것과 다르면 `PLAN_CHANGED`. 보내지 않으면 비교하지 않음. 지금 코드는 모르는 필드로 보아 `INVALID_REQUEST`로 거부함 |
+
+KAN-103부터 실행은 고쳐서 저장한 계획(`plan.json`)이 있으면 그것을, 없으면 `record.json`의 계획을 씁니다([계획 관리](plan-management.md) 3.2, 7.3, `src/task/saved-plan.ts`). `task.resume`과 `task.approve`는 실행 당시의 계획을 쓰므로 `planRevision`을 받지 않습니다.
 
 `mode`는 받지 않습니다. 계획을 만들 때 저장한 `session.json`의 mode를 따릅니다(`src/task/desktop.ts:65`).
 
@@ -263,6 +271,8 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `INVALID_REQUEST` | `taskId`가 UUID가 아님, 입력 값이 20,000자 초과, 추가 필드 |
 | `TASK_NOT_FOUND` | `task.run` 전용. 계획 ID의 폴더·기록이 없음("계획 ID를 찾을 수 없습니다.")(`src/ipc/service.ts:13,18`) |
 | `SAVE_ERROR` | `task.run` 전용. 실행 기록 저장 실패(디스크 공간·쓰기 권한)(`src/ipc/service.ts:13,17`) |
+| `PLAN_CHANGED` | **KAN-98부터.** `planRevision`이 지금 저장된 계획과 다름. 실행 기록을 만들지 않음 |
+| `PLAN_UNREADABLE` | **KAN-103부터.** `plan.json`이 있는데 읽을 수 없음(열 수 없음, 2MB 초과, [계획 관리](plan-management.md) 3.2의 형식과 다름, 담긴 계획이 `validateDraft`를 통과하지 못함). `record.json`의 계획으로 대신 실행하지 않고, 실행 기록을 만들지 않음 |
 | `OPERATION_FAILED` | 저장된 계획이 실행할 수 없는 기록(질문 응답·형식 오류·2MB 초과)이거나 `inputs`에 `user_request`가 있음, Live 설정 오류 |
 | `BUSY` | 다른 실행 중 |
 | `INTERNAL_ERROR` | 그 밖의 예외 |
@@ -279,6 +289,8 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `record_version` | `2`. 이 필드가 없으면 그 전 기록 |
 | `started_at` · `completed_at` | 실행 시작·끝 시각(ISO). 실행 중에는 `completed_at: null` |
 | `concurrency` | 이 실행에서 동시에 돌린 작업 단계 수. KAN-29 ②는 `1`, KAN-40부터 기본 4 |
+| `snapshot.generation.request_updates` | KAN-103부터. 고친 계획이 처음 계획과 달라진 목적·결과물·조건·가정([3.13](#결과물과-조건이-바뀔-때)). 달라진 것이 없거나 고치지 않은 계획의 실행에는 없습니다. 이어하기와 승인은 이 값을 그대로 이어받습니다 |
+| `output_from` | KAN-105부터. Runtime이 최종 결과(`output`)를 바꾼 실행에만 있습니다. `{kind, nodes}`: `kind`가 `drafts`면 검토의 답 대신 검토가 읽은 결과물을 썼고, `review_and_drafts`면 검토의 답 뒤에 안내 한 줄과, 답에 없던 끝 작업의 결과를 붙였습니다. `nodes`는 그 결과물을 낸 단계 ID(계획 순서)입니다. **이 필드가 없으면 `output`은 검토의 답을 그대로 쓴 것입니다**(그 전 기록 포함). 검토의 원래 답은 어느 경우에도 `steps`에 있습니다. 규칙은 [최종 결과 고르기](../../packages/agent-runtime/docs/final-output.md) |
 | `node_runs[]` | 작업 단계마다 하나(Input·Output 노드는 없음). 계획의 노드 순서 |
 | `node_runs[].node_id` · `status` | 노드 ID와 상태: `pending` · `queued` · `running` · `completed` · `attention` · `failed` · `blocked` · `cancelled` · `skipped`, KAN-64부터 `waiting_approval`(승인 지점에서 기다림, 시도 없음) |
 | `status: "waiting_approval"` | KAN-64부터. 실패 없이 돌 단계가 다 끝났고 승인을 기다리는 단계가 남은 실행. `completed_at`이 있고 `current_node`는 `null`입니다(중단된 `running`과 구분). 기다리는 단계 때문에 아직 시작하지 않은 뒤 단계는 `pending`으로 남습니다. KAN-74(#150) 전에 만든 기록에서는, 뺀 단계나 거절한 단계가 있는 병렬 계획이면 그 단계가 `queued`로 남은 것도 있습니다. 읽는 쪽은 둘 다 시작하지 않은 단계로 봅니다. 뺀 단계나 거절한 단계 때문에 막힌 단계는 기다리는 단계 뒤에 있어도 `blocked`입니다(아래 "확보된 결과로 계속"·「거절」). 실패가 함께 있으면 실행은 `failed`이고 기다리던 단계는 `waiting_approval`로 남습니다 |
@@ -290,12 +302,25 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `resume` | 이어한 실행을 무엇으로 만들었는지: `{kind: "resume"}`(그냥 이어하기). 원래 기록이 `running`이었으면(중단된 실행 복구) `recovered_interrupted: true`가 더 붙습니다. "이 단계부터 다시"로 만든 실행은 `{kind: "from_step", from: [고른 노드 ID]}`입니다(KAN-47부터). 이어한 실행에만 있습니다. KAN-46부터. 확보된 결과로 계속으로 만든 실행은 `{kind: "partial", excluded: [이번 요청에서 뺀 노드 ID]}`입니다(KAN-49부터, 계획 순서). 부분 기록을 그냥 이어하거나 `from`으로 다시 돌린 실행은 `resume`·`from_step`이고, 이어받아 계속 뺀 단계는 `partial`에만 남습니다. 승인으로 만든 실행은 `{kind: "approval", approved?: [이번에 승인한 노드 ID], rejected?: [이번에 거절한 노드 ID]}`입니다(KAN-64부터, `rejected`는 KAN-72부터). 이번에 고른 것이 없는 쪽은 필드가 없습니다. 이어받은 결정은 `approvals[]`에만 있습니다 |
 | `partial` | `{excluded: [뺀 노드 ID], rejected?: [거절한 노드 ID]}`(계획 순서. `rejected`는 KAN-72부터, 아래 「거절」). 그 실행에서 빠진 모든 단계입니다. 이번 요청에서 뺀 것과 부분 기록에서 이어받은 것을 함께 적습니다. 빠진 단계가 있는 실행에만 있습니다. 결과가 일부 갈래 없이 만들어졌다는 근거로, 결과 화면·보고서가 부분 결과로 표시할 때 씁니다(표시는 프런트 몫). KAN-49부터 |
 | `node_runs[].reused_from` | 이어한 실행에서 그 노드가 원래 기록의 결과를 재사용했을 때 출처 `{run_id, step_index}`: 원래 실행 ID와, 그 노드의 **가장 최근에 완료된** 재사용 시도가 쓴 원래 기록 `steps`의 위치. 완료된 재사용 시도가 하나도 없는 노드에는 없음(재사용하지 않은 노드, 재사용 시도가 재생 중(`running`)이거나 재생 중 취소로 닫힌(`cancelled`) 것뿐인 노드). 같은 노드를 여러 번 재사용하다(자동 수정으로 두 번 완료된 작성 단계 등) 뒤 시도가 재생 중이거나 취소로 닫혀도, 앞서 완료된 재사용의 출처를 유지합니다. 재생 중 취소로 닫힌 시도는 `cause: reused`와 원래 `sequence`를 그대로 가집니다(KAN-55). 체크포인트와 최종 기록이 같은 규칙입니다. KAN-45부터 |
-| `node_runs[].attempts[]` | 시도마다 하나: `sequence`(1부터, 실패한 시도까지 셈), `cause`(`initial` · `revision`(자동 수정으로 다시) · `retry`(429·5xx 뒤 다시, KAN-40부터) · `reused`(이어한 실행이 원래 기록의 완료 결과를 모델 호출 없이 씀, KAN-45부터)), `status`(`running` · `completed` · `failed` · `cancelled`), `started_at` · `completed_at`, 실패 시 `error: {code, phase}`, 완료 시 `step_index`(`steps`에서의 위치) |
+| `node_runs[].attempts[]` | 시도마다 하나: `sequence`(1부터, 실패한 시도까지 셈), `cause`(`initial` · `revision`(자동 수정으로 다시) · `retry`(429·5xx 뒤 다시, KAN-40부터) · `reused`(이어한 실행이 원래 기록의 완료 결과를 모델 호출 없이 씀, KAN-45부터)), `status`(`running` · `completed` · `failed` · `cancelled`), `started_at` · `completed_at`, 실패 시 `error: {code, phase}`, 완료 시 `step_index`(`steps`에서의 위치), 모델을 불렀으면 `usage`(KAN-106부터, 아래 「토큰 사용량」) |
 
 - 기존 필드는 뜻이 그대로입니다.
-  - `steps`는 **완료된 시도만** 완료 순서대로 담고, 단계 출력은 여기에만 있습니다. 실패한 시도는 `steps`에 없고 `attempts`에만 남습니다.
+  - `steps`는 **완료된 시도만** 완료 순서대로 담고, 단계 출력은 여기에만 있습니다(최종 결과 `output`에는 그 글이 들어갑니다). 실패한 시도는 `steps`에 없고 `attempts`에만 남습니다.
   - `steps[].attempt`는 그 노드의 완료된 시도 수입니다. API 재시도가 있으면 `attempts[].sequence`와 다를 수 있으므로 둘은 `step_index`로 잇습니다.
   - `current_node`는 가장 최근에 시작한 노드입니다. 동시 실행에서는 `node_runs[].status === "running"`으로 읽습니다.
+- **토큰 사용량(KAN-106부터):** `node_runs[].attempts[].usage`는 그 시도의 모델 호출 한 번이 쓴 토큰입니다. 이름은 계획 기록의 `stats.usage`와 같습니다.
+  - 값은 셋 중 하나입니다.
+
+    | `usage` | 뜻 |
+    | --- | --- |
+    | `{input_tokens, output_tokens, total_tokens}` | 공급자가 알려 준 값. 답이 끊기거나 거절되거나 형식이 틀려 실패한 시도, 답이 온 뒤 취소된 시도에도 남습니다 |
+    | `null` | 모델 호출을 시도했지만 공급자가 사용량을 알려 주지 않았습니다(HTTP 오류, 시간 초과, 호출 중 취소, 사용량이 없는 응답, 연결 설정 오류). 0이라는 뜻이 아닙니다 |
+    | 필드 없음 | 모델을 부르지 않은 시도(`cause: reused`, 입력 확인에서 실패, 호출 전에 취소, Demo의 고정 응답)이거나, 아직 답을 받지 못한 `running` 시도이거나, KAN-106 전에 만든 기록입니다 |
+
+  - 자동 수정과 API 재시도는 시도가 따로이므로 값도 따로 남습니다.
+  - **실행 전체의 합은 저장하지 않습니다.** 그 기록의 시도별 값을 더해서 얻습니다(`src/execution/usage.ts`의 `runUsage`가 `{usage, usage_complete}`를 냅니다. 이름은 계획 기록의 `stats`와 같습니다). 이어한 실행이 재사용한 시도에는 값이 없으므로 원래 실행이 쓴 토큰을 다시 세지 않고, 이어진 실행들의 합을 더해도 겹치지 않습니다.
+  - `usage_complete: false`는 사용량을 모르는 시도가 섞였다는 뜻입니다. 실제로 쓴 양은 합보다 많을 수 있습니다. `null`인 시도, 그리고 필드가 없는 시도 중 모델을 부르지 않은 것이 분명하지 않은 시도가 있으면 `false`입니다. 분명한 것은 `cause: reused`와 `error.phase: input_routing`(호출 전에 실패) 둘입니다. `node_runs`가 없는 기록도 `false`입니다. 그래서 KAN-106 전의 기록은 0이 아니라 알 수 없음으로 읽힙니다. Demo 기록도 같으므로, Demo인지는 계획 폴더 `session.json`의 `mode`로 구분합니다.
+  - 응답 `data`, 이벤트, `workspace_query`에는 넣지 않습니다. 화면에 보이려면 Rust `Attempt` 구조체와 화면 `decode`에 더해야 합니다.
 - 상태와 이벤트: `running`↔`Running`, `completed`↔`Completed`, `attention`↔`Attention`(needs_review로 끝난 검토), `waiting_approval`↔`Attention` + `reason: "approval"`(KAN-64부터), `failed`↔`Failed`, `cancelled`↔`Cancelled`, `skipped`↔`Skipped`, `blocked`↔`Skipped` + `upstream_failed`(KAN-40부터). `queued`(준비됐지만 자리를 기다림)는 KAN-40부터 쓰고 이벤트가 없습니다.
 - KAN-29 ②에서 다른 점:
   - 실행이 실패·취소에서 멈추므로, 시작하지 않은 단계는 `skipped`로 남습니다(`blocked`·`queued`는 KAN-40부터).
@@ -494,6 +519,241 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 
 오류(`ok: false`): 위 유효성 표의 코드와 `SAVE_ERROR`(새 실행 기록 저장 실패), `BUSY`, `INTERNAL_ERROR`입니다.
 
+### 3.13 `task.revise` (KAN-96)
+
+저장된 계획이나 화면에서 고치던 계획을 사용자의 말로 고쳐, **고친 계획과 바뀐 곳**을 돌려줍니다(FR-EDIT-03·05). 이 절은 코드보다 먼저 정한 규격입니다. **KAN-101이 구현하기 전에는 이 메서드가 없습니다.** 이 절에서 "지금"이라고 적은 것만 현재 코드의 사실입니다. 「빈 곳 채우기」의 함수(`src/task/plan-fill.ts`)와 「실행과 최종 검토의 기준」은 KAN-103이 먼저 구현했습니다. 채우기 함수를 부르는 요청은 아직 없습니다.
+
+총괄 결정(2026-12-30):
+
+- 말로 결과물의 모양까지 바꿀 수 있습니다(예: 보고서를 발표 개요로). 전혀 다른 업무로 바꾸는 요청이면 고치지 않고 새로 요청하라고 답합니다.
+- 단계를 지워 맡은 단계가 없어진 조건은 마지막 검토에서도 뺍니다. AI는 그 조건을 채우려고 지운 단계를 되살리지 않습니다.
+
+기본 규칙:
+
+- **아무 파일도 쓰지 않습니다.** 원본 계획, 저장된 계획, `plan.md`, 실행 기록은 성공·질문·실패·취소 어느 경우에도 그대로입니다. 버리기는 화면이 응답을 버리는 것으로 끝납니다. 적용한 계획의 저장과 실행은 `docs/architecture/plan-management.md`(KAN-95)를 따릅니다.
+- 한 번 실행 경로(`agent_task` → `desktop-cli`, 요청 `{"action":"revise", ...}`)와 상주 sidecar의 `task.revise`가 같은 함수(`src/task/desktop.ts` `desktopTask`)를 씁니다. 아래 요청 필드와 응답 `data`는 두 경로가 같습니다.
+- 실행 메서드입니다. 다른 실행 중이면 `BUSY`이고, 취소는 `run.cancel`입니다. `step.status` 이벤트는 보내지 않습니다. 한 번 실행 경로에는 지금처럼 취소가 없습니다.
+- `mode`는 받지 않습니다. `task.run`처럼 계획의 `session.json`을 따릅니다.
+- 바뀐 것은 모두 보여 주고, 사용자는 통째로 적용하거나 버립니다. 하나씩 고르는 형식은 두지 않습니다.
+
+#### 요청
+
+| 필드 | 규격 |
+| --- | --- |
+| `taskId` | 필수. UUID. 저장된 계획의 ID |
+| `feedback` | 필수. 수정 요청 문장. 앞뒤 공백을 뺀 1~2,000자 |
+| `workflow` | 선택. 화면에서 고치던 계획 `{name, nodes, edges}`. 없으면 저장된 계획에서 시작. 노드 1~30개, 연결 200개까지 |
+| `intent` | 선택. 고치던 계획의 `{goal, deliverable, requirements, assumptions}`. 없으면 저장된 계획의 값 |
+| `droppedRequirements` | 선택. 고치던 계획에서 이미 뺀 조건의 원문 배열. 없으면 저장된 계획의 값 |
+| `baseRevision` | 선택. 문자열 또는 `null`. 고치기 시작한 저장 판의 `revision`(UUID, `docs/architecture/plan-management.md` 3.2)이고, `plan.json`이 없는 처음 계획은 `null`. 지금 저장된 판과 다르면 `PLAN_CHANGED`. 필드가 없으면 비교하지 않음 |
+| `clarifications` | 선택. 이번 수정 요청에 대한 질문과 답 `[{questions, answer}]`, 최대 10개. 화면이 들고 있다가 같은 `feedback`과 함께 다시 보냄 |
+
+정의에 없는 필드는 거부합니다. `workflow` 안의 단계·포트·작업에서 필드가 빠진 것은 거부하지 않습니다(아래 「빈 곳 채우기」).
+
+```json
+{"protocolVersion":1,"requestId":"revise-1","method":"task.revise","params":{"taskId":"<taskId>","feedback":"보고서 대신 발표 개요로 바꿔 줘"}}
+```
+
+#### 고치던 계획의 빈 곳 채우기
+
+지금 `workspace_query`는 완료 기준, 설계 근거, 필요 도구, 요구사항 연결, 포트 내부 필드를 빼고 화면에 넘깁니다(`apps/desktop/src-tauri/src/workspace/mod.rs:79-118`). 화면의 계획은 그대로는 검증을 통과하지 못합니다. 그래서 Runtime이 저장된 계획으로 빈 곳을 채웁니다. **계획 저장(KAN-98)도 같은 함수 하나를 씁니다.** 모델은 부르지 않습니다. 저장에서는 검증보다 먼저, 수정에서는 모델을 부르기 전에 아래 순서대로 한 번 돌립니다. 1~4는 화면이 모르던 값을 채우는 일이고, 5~7은 **계획을 바꾸는 일**이라 수정의 바뀐 곳에 나옵니다([바뀐 곳](#바뀐-곳changes)).
+
+1. 기준은 지금 저장된 계획입니다. 고쳐 저장한 계획이 있으면 그것, 없으면 `record.json`의 계획입니다.
+2. 단계는 ID와 종류(`type`)가 모두 같을 때, 포트는 그 단계 안에서 방향과 이름이 같을 때 짝으로 봅니다. 화면에서 새로 더한 단계와 입력은 쓴 적 없는 ID와 이름을 갖습니다(`docs/architecture/plan-management.md` 8장).
+3. 화면이 보낸 값이 우선입니다. 빈 문자열도 보낸 값입니다. **필드가 아예 없을 때만** 저장된 값을 넣습니다. 화면이 모르는 필드가 와도 지우지 않습니다. 예외는 하나입니다. `hitl_reason`은 채운 뒤의 `hitl_policy`가 `before_run`일 때만 저장된 값을 넣습니다. 말로 고쳐 확인을 끈 계획에 옛 이유가 다시 붙으면 `APPROVAL_REASON_WITHOUT_POINT`로 막히는데 화면에 고칠 자리가 없기 때문입니다. 화면이 보낸 `hitl_reason`은 지우지 않습니다.
+4. 짝이 없는 단계와 포트(손으로 더한 것)는 온 그대로 둡니다. 내용을 지어내지 않고, 빠진 필드의 목록을 결과와 함께 돌려줍니다. 저장할 때만 넣는 정해진 값은 KAN-95 문서가 정합니다.
+5. **맡은 단계가 없어진 조건을 뺍니다.** `intent.requirements` 가운데 어느 `kind: "work"` 단계의 `requirement_refs`에도 없는 조건을 `requirements`와 모든 `requirement_refs`(최종 검토 포함)에서 빼고, 원문을 뺀 조건 목록에 더합니다. 검증 규칙(`REQUIREMENT_NOT_MAPPED`)은 느슨하게 하지 않습니다.
+6. 뺀 조건 목록과 `requirements`에 같은 원문이 함께 있지 않습니다. 조건이 다시 들어오면 목록에서 뺍니다. 저장할 때의 자리는 `plan.json`의 `dropped_requirements`입니다(KAN-95).
+7. `partial_input`이 `true`인데 연결된 앞 작업 단계가 둘보다 적은 단계(갈래를 지운 경우)는 `false`로 바꿉니다. 화면에 이 값을 고칠 자리가 없어 `PARTIAL_INPUT_NOT_FAN_IN`으로 계속 막히기 때문입니다.
+
+채운 뒤에도 남은 문제(빠진 필드, 끊긴 연결 등)는 수정을 막지 않습니다. 고칠 곳으로 모델에 함께 넘깁니다. 고친 **결과**는 새로 만든 계획과 같은 검증(`validateDraft`)과 보정을 거쳐야 하고, 하나라도 남으면 `VALIDATION_FAILED`입니다.
+
+#### 결과물과 조건이 바뀔 때
+
+- 모델은 부탁받은 만큼 `intent`(목적, 결과물, 조건, 가정)를 바꿀 수 있습니다. 지금의 수정 기능은 이것을 막습니다(`INTENT_CHANGED_DURING_REPAIR`, `src/generator/generate.ts:48,81`). 수정에서는 첫 응답의 `intent`를 기준으로 삼고, 그 뒤의 **보정 중에** 바꾸는 것만 막습니다.
+- 수정 요청 문장을 조건에 자동으로 넣지 않습니다. 지금은 넣습니다(`src/generator/revise.ts:15`). "둘로 나눠 줘" 같은 절차 요청이 최종 검토의 조건이 되고, "다시 합쳐 줘"를 하면 서로 어긋나는 조건이 쌓이기 때문입니다. "영어로 써 줘"처럼 결과물이 지킬 조건이면 모델이 조건으로 더합니다.
+- 말로 고쳐 빠진 조건도 뺀 조건 목록에 더합니다. 조건의 문장을 고치면 앞 문장은 빠지고 새 문장이 더해진 것으로 봅니다.
+- 이미 뺀 조건은 모델에 "사용자가 뺀 조건"으로 따로 알립니다. 수정 요청이 다시 넣으라고 할 때만 조건이나 단계를 되살릴 수 있습니다. 되살린 것은 바뀐 곳에 추가로 나옵니다.
+- 계획 이름(`workflow.name`)은 바꾸지 않습니다. 모델이 바꾸면 Runtime이 원래 이름으로 되돌립니다. 지금 편집본은 이름이 달라지면 읽히지 않고(`apps/desktop/src/app/graphDraftStorage.ts:21`), 이름은 「이름 바꾸기」(KAN-97)가 맡습니다.
+
+**실행과 최종 검토의 기준.** 처음 요청 글(`record.json`의 `request.request`)은 고치지 않습니다. 실행할 때 `user_request` 입력에도 지금처럼 그 글이 갑니다(`src/task/session.ts:15`). 단계 문맥의 `intent`는 고친 계획의 것이므로, 둘이 다를 때 무엇이 최신인지 단계마다 알립니다.
+
+1. 저장된 계획을 읽을 때 `record.json`의 처음 `intent`와 지금 계획의 `intent`를 비교해 `request_updates`를 만듭니다. **바뀐 곳의 `changes.intent`와 같은 함수, 같은 형식입니다.** 목적, 결과물, 조건, 가정 가운데 무엇이 바뀌어도 담깁니다.
+
+   ```json
+   {
+     "deliverable": {"before": "비교 보고서", "after": "발표 개요"},
+     "requirements": {"added": ["발표 개요는 10장 이내"], "removed": ["비교표를 포함한 보고서"]},
+     "assumptions": {"added": ["발표 시간은 10분이다"], "removed": []}
+   }
+   ```
+
+   - `goal`·`deliverable`은 `{before, after}`, `requirements`·`assumptions`는 `{added, removed}`입니다. 달라진 항목만 담습니다. 여러 번 고쳐도 견주는 쪽은 늘 처음 계획입니다.
+   - `requirements.removed`에는 뺀 조건 목록(`dropped_requirements`)도 합칩니다. 말로 더했다가 뺀 조건은 처음 `intent`에 없어 비교만으로는 나오지 않기 때문입니다.
+   - 담을 항목이 하나도 없으면 만들지 않습니다. 단계만 고치고 `intent`가 그대로인 계획이 그렇습니다. 결과물이 지킬 기준은 처음 요청과 같고, 고친 지시는 지금처럼 단계 문맥의 `task`로 갑니다.
+2. `request_updates`를 실행 기록의 `snapshot.generation`에 함께 저장합니다. 이어하기와 승인이 실행 당시와 같은 기준을 쓰게 하려는 것입니다. `executeDraft`가 `outcome`·`request`·`response`와 함께 남깁니다(KAN-103). 필드가 없는 예전 기록은 지금처럼 읽습니다.
+3. 모든 작업 단계와 최종 검토의 문맥에 `request_updates`와 고정 규칙 문구(`request_updates_rules`)를 넣습니다. 규칙의 뜻은 셋입니다.
+   - 처음 요청 글과 `intent`·`task`가 다르면 `intent`와 `task`를 따른다. 더한 조건과 바뀐 가정도 같다.
+   - 뺀 조건(`requirements.removed`)은 처음 요청 글에 적혀 있어도 채우지 않고, 최종 검토에서 지적하지 않는다.
+   - 지금 `intent.requirements`에 있는 내용은 뺀 조건과 겹쳐 보여도 지킨다.
+4. 고치지 않은 계획의 단계 문맥은 지금과 한 글자도 다르지 않습니다. 있는 키는 빼거나 이름을 바꾸지 않습니다([에이전트 내부 설계](agent-internals.md) D4). 단계 문맥의 길이 한도(40,000자)도 그대로입니다.
+
+#### 전혀 다른 업무
+
+| 판단 | 기준 | 예(기획안 셋을 비교하는 보고서 계획) | 응답 |
+| --- | --- | --- | --- |
+| 같은 업무 | 다루는 대상과 자료가 이어지고, 결과물의 형식·구성·언어·분량이나 절차가 바뀜 | "발표 개요로 바꿔 줘", "비교표만 남겨 줘", "영어로 써 줘" | `draft` |
+| 분명하지 않음 | 대상과 자료, 쓰는 목적 가운데 하나만 이어짐 | "이 기획안들로 모집 공고를 써 줘" | `needs_clarification` |
+| 전혀 다른 업무 | 대상과 자료도, 쓰는 목적도 이어지지 않음 | "다음 달 여행 일정을 짜 줘" | `different_task` |
+
+- 이 판단은 모델만 합니다. 기준을 프롬프트에 적지만 코드로는 확인할 수 없습니다. 맞게 가르는지는 **테스트로 확인 예정**입니다(Live 평가).
+- 모델의 응답 형식에는 수정 전용 상태 `different_task`를 더합니다. 계획 생성의 형식(`workflow_draft`)은 바꾸지 않고, 수정에는 이름이 다른 출력 정의를 씁니다. 이 상태면 `workflow`는 `null`, `questions`는 빈 배열이어야 합니다.
+
+#### 응답 `data`
+
+아래는 `source → write → review → output`인 계획에 "보고서 대신 10장 이내 발표 개요로 바꾸고, 장별 구성을 따로 정리해 줘"라고 했을 때입니다. `workflow`의 `nodes`·`edges`만 줄여 빈 배열로 적었고, 나머지는 실제로 오는 모양입니다.
+
+```json
+{
+  "taskId": "<taskId>", "mode": "live", "status": "draft",
+  "workflow": {"name": "기획안 비교", "nodes": [], "edges": []},
+  "intent": {
+    "goal": "기획안 셋을 비교한다", "deliverable": "발표 개요",
+    "requirements": ["발표 개요는 10장 이내"], "assumptions": []
+  },
+  "droppedRequirements": ["비교표를 포함한 보고서"],
+  "changes": {
+    "structural": true,
+    "intent": {
+      "deliverable": {"before": "비교 보고서", "after": "발표 개요"},
+      "requirements": {"added": ["발표 개요는 10장 이내"], "removed": ["비교표를 포함한 보고서"]}
+    },
+    "steps": [
+      {"id": "write", "change": "modified", "name": {"before": "보고서 작성", "after": "발표 개요 작성"},
+       "fields": [
+         {"field": "instructions", "before": "기획안을 비교해 보고서를 쓴다", "after": "기획안을 비교해 발표 개요를 쓴다"},
+         {"field": "requirement_refs", "before": ["비교표를 포함한 보고서"], "after": ["발표 개요는 10장 이내"]}
+       ]},
+      {"id": "slides", "change": "added", "name": {"before": null, "after": "장별 구성"}},
+      {"id": "review", "change": "modified", "name": {"before": "최종 검토", "after": "최종 검토"},
+       "fields": [
+         {"field": "requirement_refs", "before": ["비교표를 포함한 보고서"], "after": ["발표 개요는 10장 이내"]}
+       ]}
+    ],
+    "edges": [
+      {"change": "added", "source_node": "write", "source_port": "result", "target_node": "slides", "target_port": "draft"},
+      {"change": "added", "source_node": "slides", "source_port": "result", "target_node": "review", "target_port": "draft"},
+      {"change": "removed", "source_node": "write", "source_port": "result", "target_node": "review", "target_port": "draft"}
+    ]
+  },
+  "questions": [], "inputs": [], "blockers": [], "message": null, "error": null
+}
+```
+
+| `status` | 뜻 | 함께 오는 것 |
+| --- | --- | --- |
+| `draft` | 고친 계획. 새 계획과 같은 검증을 통과함 | `workflow`·`intent`·`droppedRequirements`·`changes`·`inputs`·`blockers` |
+| `needs_clarification` | 설명이 더 필요하거나, 요청이 정책이나 다른 조건과 부딪힘 | `questions` 1~3개 |
+| `different_task` | 전혀 다른 업무. 고치지 않음 | `message`: Runtime의 고정 문구 「지금 계획과 다른 업무로 보입니다. 새 요청으로 계획을 만들어 주세요.」 |
+| `failed` | 실패 | `error`에 코드. `VALIDATION_FAILED`면 `validationCodes`도 |
+
+- `draft`가 아니면 `workflow`·`intent`·`changes`는 `null`이고 `droppedRequirements`·`inputs`·`blockers`는 빈 배열입니다. 어느 경우에도 고치던 계획은 그대로입니다.
+- `workflow`에는 화면이 모르는 필드까지 모두 담습니다. 화면은 `workflow`·`intent`·`droppedRequirements`를 함께 편집본에 넣고, 다음 수정이나 저장 때 함께 보냅니다. 화면이 아는 필드만 남기면 AI가 새로 만든 단계의 완료 기준 등이 사라집니다.
+- `inputs`·`blockers`는 계획 생성 응답과 같은 뜻이고(`src/task/desktop.ts:79-83`), 고친 계획으로 다시 계산합니다.
+- 응답은 보낸 계획을 기준으로 합니다. 화면은 보낸 계획과 지금 편집본이 같을 때만 적용합니다. 그러지 않으면 기다리는 동안 한 편집이 사라집니다.
+
+#### 바뀐 곳(`changes`)
+
+Runtime이 두 계획을 비교해 계산합니다. **모델에게 무엇을 바꿨는지 묻지 않습니다.** 부탁하지 않은 곳이 바뀌어도 모두 나옵니다. 어느 것이 부탁하지 않은 변경인지는 계산으로 알 수 없어 표시하지 않습니다.
+
+- **앞쪽은 화면이 보낸 계획, 뒤쪽은 적용될 계획입니다.** 보낸 계획에 아예 없던 필드는 저장된 값으로 채워(「빈 곳 채우기」 1~4) 견줍니다. 화면이 몰랐을 뿐 바뀐 것이 아니기 때문입니다. `workflow`나 `intent`를 보내지 않았으면 저장된 값이 앞쪽입니다.
+- 「빈 곳 채우기」 5~7이 바꾼 것은 모델이 바꾼 것과 똑같이 나옵니다. 맡은 단계를 지워 빠진 조건은 `intent.requirements.removed`와 최종 검토의 `requirement_refs`에, 꺼진 일부 입력 허용은 `partial_input`에 나옵니다. **모델이 아무것도 바꾸지 않았어도 이것이 있으면 바뀐 것이 있는 응답이고, 화면은 적용할 수 있게 합니다.**
+
+| 필드 | 내용 |
+| --- | --- |
+| `structural` | 단계나 연결이 하나라도 추가·삭제되면 `true` |
+| `intent` | 달라진 것만. `goal`·`deliverable`은 `{before, after}`, `requirements`·`assumptions`는 `{added, removed}`. 없으면 빈 객체. 화면은 결과물과 조건의 변경을 맨 위에 보임 |
+| `steps[]` | `id`, `change`(`added`·`removed`·`modified`), `name {before, after}`, `fields[] {field, before, after}`. `fields`는 `modified`에만 있고(이름만 바뀌었으면 빈 배열), `added`·`removed`에는 필드 자체가 없음. 이름은 `name`에만 적음. 앞쪽에 없던 값은 `null`. 순서는 고친 계획의 노드 순서, 그 뒤에 삭제된 단계 |
+| `edges[]` | `change`(`added`·`removed`)와 연결의 네 필드 |
+
+`field`는 계획의 필드 이름 그대로입니다(`type`, `kind`, `purpose`, `instructions`, `completion_criteria`, `input_ports`, `output_ports`, `prerequisites`, `required_tools`, `missing_capabilities`, `partial_input`, `hitl_policy`, `hitl_reason`, `requirement_refs`, `rationale`). 표시가 없는 `hitl_policy`는 `none`과 같습니다. 실행 전 확인 표시의 변경은 화면이 접지 않고 보여 줍니다. `requirement_refs`와 `rationale`은 접어도 됩니다.
+
+| 경우 | 처리 |
+| --- | --- |
+| 노드·포트·연결·조건(`requirement_refs` 포함)·가정의 배열 순서만 바뀜 | 변경이 아님 |
+| 이름만 바뀜 | ID가 같으므로 `modified`, `name`에 전후 |
+| 내용은 같고 ID만 바뀜 | Runtime이 단계와 연결을 **원래 ID로 되돌린 뒤** 비교하므로 변경이 아님. 화면의 카드 위치도 유지됨. 조건은 아래 「ID를 되돌리는 조건」 |
+| ID가 바뀌고 그 조건에 맞지 않음 | 짐작으로 잇지 않고 삭제 + 추가. 실행 전 확인 표시 하나만 달라도 같음 |
+| 한 단계를 둘로 나눔 | 프롬프트로 한쪽에 원래 ID를 남기게 하므로 보통 변경 1 + 추가 1. 지키지 않으면 삭제 1 + 추가 2. "나눴다"고 따로 표시하지 않음 |
+| 두 단계를 합침 | 보통 변경 1 + 삭제 1 |
+| 연결의 끝을 바꿈 | 삭제 + 추가 |
+| 바뀐 것이 없음(「빈 곳 채우기」 5~7이 바꾼 것도 없음) | `structural: false`, `intent`는 빈 객체, `steps`·`edges`는 빈 배열. 화면은 바뀐 곳이 없다고 알리고 적용할 것을 두지 않음 |
+
+**ID를 되돌리는 조건.** `changes`를 계산하기 전에, 모델에 보낸 계획(「빈 곳 채우기」를 마친 것)과 검증을 통과한 답을 견줍니다. 보낸 계획에만 있는 단계와 답에만 있는 단계가 다음 둘을 모두 만족하면 되돌립니다.
+
+1. 이름과 위 `field` 목록의 값이 **하나도 빠짐없이** 같습니다. 포트와 실행 전 확인 표시도 들어갑니다. 연결은 보지 않고, 달라졌으면 되돌린 뒤 `edges`에 나옵니다.
+2. 그런 상대가 양쪽에서 서로 하나뿐입니다. 똑같은 단계가 둘이면 되돌리지 않습니다.
+
+#### 글이 지시로 섞이지 않게 하는 방법
+
+지금 첨부 자료는 화면이 요청 글 뒤에 붙여 `user_request` 하나로 보냅니다(`apps/desktop/src/domain/attachments.ts:30-34`). 계획 생성 지시문은 `user_request`를 작업 요청으로 읽게 하므로(`src/generator/prompt.ts:7`), 수정할 때 그대로 쓰면 첨부 속 문장이 수정 지시로 읽힐 수 있습니다.
+
+1. 모델에 보내는 문맥은 지금처럼 JSON 하나이고, 글마다 필드를 나눕니다. **무엇을 고칠지 정하는 글은 `feedback`과 이번 질문의 답뿐**이라고 지시문에 적습니다.
+2. 처음 요청 글(첨부 포함), 처음 계획을 만들 때의 질문과 답, 지금 계획 안의 글, 뺀 조건, 자료는 모두 참고 데이터입니다. 이번 질문의 답은 처음 계획 때의 답과 다른 필드에 둡니다.
+3. `feedback`도 계획을 고치는 요청일 뿐입니다. 출력 형식, 검증, 외부 검색 금지 정책을 바꾸는 지시로 쓰지 않습니다.
+4. 등록되지 않은 도구와 외부 검색 금지 정책은 모델의 답과 관계없이 지금 검증이 막습니다.
+5. 남은 위험은 사용자가 봅니다. 바뀐 곳을 모두 보여 주고, 적용하기 전에는 저장하거나 실행하지 않습니다.
+
+모델이 첨부 속 지시를 실제로 무시하는지는 **테스트로 확인 예정**입니다(Live 평가).
+
+#### 오류
+
+계획을 찾은 뒤의 실패는 두 경로 모두 정상 응답(`ok: true`)의 `data.status: "failed"`와 `data.error`로 옵니다.
+
+| `data.error` | 언제 |
+| --- | --- |
+| `REVISION_INPUT_INVALID` | 저장된 계획이 완성된 초안이 아님, 자료형은 맞지만 `workflow`의 내용으로 계획을 읽을 수 없음(아래 표). 모델을 부르지 않음 |
+| `PLAN_UNREADABLE` | 고쳐 저장한 계획(`plan.json`)이 있는데 읽지 못함. 처음 계획으로 대신하지 않음(`docs/architecture/plan-management.md` 3.2). 모델을 부르지 않음 |
+| `PLAN_CHANGED` | `baseRevision`이 지금 저장된 판과 다름. 모델을 부르지 않음 |
+| `CONTEXT_LIMIT` | 모델에 보낼 문맥이 한도를 넘음. 자르거나 요약하지 않음 |
+| `VALIDATION_FAILED` | 보정 뒤에도 검증을 통과하지 못함 |
+| `GENERATION_TIMEOUT` · `CANCELLED` | 시간 한도 초과 · `run.cancel` |
+| `CONFIG_MISSING`, `MODEL_REFUSAL`, `NETWORK_ERROR`, `HTTP_<상태>` 등 | 계획 생성과 같은 코드와 뜻 |
+
+`ok: false`로 오는 것은 `INVALID_REQUEST`(형식이 틀린 params), `TASK_NOT_FOUND`, `BUSY`, `INTERNAL_ERROR`입니다. 한 번 실행 경로에서는 다른 요청처럼 `RUNTIME_ERROR`로 오므로(`BUSY`는 Rust가 답함) 화면이 글자 수를 먼저 검사합니다. 지운 계획(KAN-95)은 Runtime에 보내기 전에 Rust가 `TASK_DELETED`로, 그 계획이 실행·저장 중이면 `TASK_BUSY`로 거부합니다(`docs/architecture/plan-management.md` 7.3, 9장).
+
+틀린 입력은 셋으로 나눕니다. **params의 형식과 자료형은 계획을 찾기 전에** 보고, 계획의 내용은 찾은 뒤에 봅니다. 둘 다 틀렸으면 `INVALID_REQUEST`입니다.
+
+| 나눔 | 예 | 결과 |
+| --- | --- | --- |
+| params의 형식이나 자료형이 틀림 | 정의에 없는 params 필드. 빈 `feedback`이나 2,000자 초과. `clarifications` 11개. `baseRevision`이 숫자. `workflow`가 글이거나 `nodes`가 배열이 아님. 단계의 `name`이 숫자. `intent`에 `deliverable`이 없거나 `requirements`가 글 | `INVALID_REQUEST` |
+| 자료형은 맞지만 계획으로 읽을 수 없음 | 같은 ID의 단계가 둘. 단계 31개나 연결 201개. 단계에 `id`나 `type`이 없음. 연결의 네 필드 가운데 하나가 없음 | `REVISION_INPUT_INVALID` |
+| 읽을 수 있지만 아직 완성되지 않음 | 필수 입력이 끊김. 없는 단계로 가는 연결. 손으로 더한 단계의 지시가 비었음 | 거부하지 않고 고칠 곳으로 모델에 넘김 |
+
+#### 한도
+
+| 항목 | 값 |
+| --- | --- |
+| 요청 | 1,000,000바이트([6장](#6-크기와-개수-한도)) |
+| 모델 문맥 | 60,000자(계획 생성과 같음, `src/generator/generate.ts:14`) |
+| 전체 시간 | 120초(계획 생성과 같음, `src/generator/generate.ts:12`) |
+| 보정 · API 재시도 | 2회 · 1회(계획 생성과 같음) |
+| 출력 토큰 | 8,192, 학교 Gateway 16,384(계획 생성과 같음) |
+
+#### 실제 모델 없이 확인하는 방법
+
+- **Demo:** 지금의 Demo 생성기는 문맥을 읽지 않고 늘 같은 계획을 돌려주므로 수정에 쓸 수 없습니다. 수정 전용 고정 동작을 둡니다. 받은 계획에서 작업 단계 하나의 지시를 고치고, 최종 검토 앞에 단계 하나를 끼우고, 결과물 문구를 고칩니다. 화면이 변경·추가·연결·결과물의 전후를 모두 그려 볼 수 있습니다. 요청을 이해한 결과가 아니라 고정 예시라고 결과물 문구에 적습니다.
+- **고정 응답:** 질문, 다른 업무, 검증 실패, 부탁하지 않은 변경, 단계 나누기·합치기, ID만 바뀜.
+- **모의 HTTP:** 요청 본문에서 `feedback`과 자료가 다른 필드에 있는지, 거절·끊긴 답·429·형식 오류의 코드.
+
+**테스트로 확인 예정(Live 평가):** 요청을 제대로 반영하는지, 부탁하지 않은 곳을 얼마나 바꾸는지, 원래 단계 ID를 지키는지, 뺀 조건을 최종 검토가 다시 지적하지 않는지, 지운 단계를 되살리지 않는지, 큰 계획의 답이 출력 한도에 잘리는지, 걸리는 시간.
+
+**추후 결정 사항:**
+
+- 바뀐 부분만 모델에게 받는 방식: Live 평가에서 답이 잘리거나 불필요한 변경이 많으면 AI 담당이 검토합니다.
+- 실패한 수정의 진단 기록: 첫 버전은 남기지 않습니다. Live 평가를 시작할 때 총괄과 AI 담당이 정합니다.
+- 첨부 자료를 요청 글과 나눠 보내기: 계획 생성의 형식도 바뀌므로 별도 작업으로 정합니다(매니저).
+
 ## 4. 단계 상태 이벤트 (`step.status`)
 
 ### 4.1 상태 값
@@ -617,7 +877,9 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
   - 실패로 이미 `Failed`·`Skipped(upstream_failed)`를 받은 단계에는 다시 보내지 않습니다.
 - 자동 수정: 검토 앞의 작성 단계(검토에만 들어가는 작업 단계)가 여럿이면 모두 다시 돕니다. 그들의 이벤트는 섞여 옵니다. 수정 한도는 그대로입니다.
 - API 재시도:
-  - 다시 시도할 수 있는 API 오류(`API_HTTP_429`, `API_HTTP_5xx`)는 잠깐(기본 1초) 기다렸다가 한 번 더 시도합니다.
+  - 다시 시도할 수 있는 API 오류(`API_HTTP_429`, `API_HTTP_5xx`)는 첫 시도 뒤 최대 2번 다시 시도합니다(KAN-54).
+  - 서버가 `Retry-After`(초 또는 HTTP-date)를 주면 그 값만큼, 없거나 읽을 수 없으면 지수 백오프(기본 1초, 2초)로 기다립니다.
+  - 서버가 60초보다 긴 대기를 요구하면 다시 시도하지 않고 그 API 오류로 단계가 실패합니다.
   - 재시도 동안 단계는 `Running`으로 남고 `Running`을 다시 보내지 않습니다. 시도마다 실행 기록 `attempts[]`에 남습니다(`cause: "retry"`).
   - 출력 계약 위반·JSON 오류·그 밖의 HTTP 오류·취소된 단계는 다시 시도하지 않습니다.
 
@@ -646,12 +908,13 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `BUSY` | 실행 중에 실행 메서드가 또 옴 | 요청 ID | `src/ipc/service.ts:39` |
 | `NOT_RUNNING` | `run.cancel` 대상이 지금 실행 중이 아님 | 요청 ID | `src/ipc/service.ts:47-49` |
 | `RUN_NOT_FOUND` | 없는 `runId`(`run.get`·`run.resume`·`run.rerun`·`run.approve`). KAN-46부터 `task.resume`·`task.resumePlan`, KAN-64부터 `task.approve`에서 그 계획 아래에 실행 기록이 없을 때도 씀 | 요청 ID | `src/ipc/service.ts`, `src/task/desktop.ts` `RunNotFoundError` |
-| `TASK_NOT_FOUND` | `task.run`·`task.resume`·`task.resumePlan`·`task.approve` 전용. 계획 ID의 폴더·기록이 없음 | 요청 ID | `src/ipc/service.ts` |
+| `TASK_NOT_FOUND` | `task.run`·`task.resume`·`task.resumePlan`·`task.approve`, KAN-101부터 `task.revise` 전용. 계획 ID의 폴더·기록이 없음 | 요청 ID | `src/ipc/service.ts` |
 | `SAVE_ERROR` | `task.run`·`task.resume`·`task.approve` 전용. 실행 기록 저장 실패(디스크 공간·쓰기 권한) | 요청 ID | `src/ipc/service.ts` |
+| `PLAN_CHANGED` · `PLAN_UNREADABLE` | `task.run` 전용([3.9](#39-taskrun-kan-28)). `PLAN_CHANGED`는 KAN-98부터, `PLAN_UNREADABLE`은 KAN-103부터. 확인한 계획과 저장된 계획이 다름 · 고쳐 저장한 계획을 읽을 수 없음. `task.revise`에서는 `data.error`로 옴(3.13) | 요청 ID | `src/ipc/service.ts`(`PLAN_UNREADABLE`) |
 | `OPERATION_FAILED` | Runtime이 거부한 명령: Live 설정 누락, mode 불일치, 상태가 맞지 않음, 기록 저장 실패, 저장된 기록 손상 등 | 요청 ID | `src/ipc/service.ts:91`, `src/workflow/runner.ts:11-12,20-25,44-49,67-72,100`, `src/workflow/sqlite-store.ts:42` |
 | `INTERNAL_ERROR` | 그 밖의 예외 | 요청 ID | `src/ipc/service.ts:91-92` |
 
-이 표는 요청을 거부할 때(`ok: false`)의 코드입니다. 실행이 끝난 결과의 오류는 `ok: true` 응답의 `data.error`(`task.run`) 또는 `data.run.steps[].errorCode`(`run.start` 계열)에 옵니다. `task.run`의 멈춤 코드는 `CANCELLED`(사용자 취소)·`RUN_TIMEOUT`(전체 제한 시간)이고, KAN-42 전 기록에는 `CANCELLED_OR_TIMEOUT`이 있을 수 있습니다([3.9](#39-taskrun-kan-28)).
+이 표는 요청을 거부할 때(`ok: false`)의 코드입니다. 실행이 끝난 결과의 오류는 `ok: true` 응답의 `data.error`(`task.run`) 또는 `data.run.steps[].errorCode`(`run.start` 계열)에 옵니다. `task.run`의 멈춤 코드는 `CANCELLED`(사용자 취소)·`RUN_TIMEOUT`(전체 제한 시간)이고, KAN-42 전 기록에는 `CANCELLED_OR_TIMEOUT`이 있을 수 있습니다([3.9](#39-taskrun-kan-28)). `task.revise`의 실패도 `data.error`로 옵니다([3.13](#313-taskrevise-kan-96)).
 
 `requestId` 소비 규칙(`src/ipc/service.ts:33-39`): `INVALID_JSON`·`INVALID_REQUEST`로 거부된 ID는 기록되지 않아 다시 쓸 수 있습니다. 검사를 통과한 ID는 그 뒤 `BUSY`·`NOT_RUNNING`·`RUN_NOT_FOUND` 등으로 실패해도 다시 쓸 수 없습니다. 재시도할 때는 새 ID를 씁니다.
 
@@ -670,6 +933,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | Live 단계 입력 | 목표와 앞 단계 결과를 합친 프롬프트가 UTF-16 10,000자를 넘으면 그 단계는 `Failed` | `src/workflow/executors.ts:14-16` |
 | 단계 제한 시간 | 선택, 100~300,000ms. HTTP 한 번의 60초 제한은 따로 있음 | `src/workflow/schema.ts:13`, `src/workflow/step-execution.ts:17-23` |
 | `run.list` | 최근 100개 | `src/workflow/sqlite-store.ts:35` |
+| `task.revise`의 `feedback` | 1~2,000자. 문맥·시간·보정 한도는 3.13 | [3.13](#313-taskrevise-kan-96), KAN-101부터 |
 
 ## 7. 종료 동작
 
@@ -691,7 +955,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 - 실행 요청의 `requestId`를 보관해 두었다가 취소할 때 `targetRequestId`로 씁니다.
 - 실행 결과는 `ok`가 아니라 `data.run.status`로 판단합니다.
 - 응답·이벤트 한 줄의 크기 한도는 호스트가 정합니다.
-- `ready.methods`에 KAN-46부터 `task.resume`·`task.resumePlan`, KAN-64부터 `task.approve`가 더해집니다. 메서드 목록을 고정해 비교하지 말고 들어 있는지로 확인합니다.
+- `ready.methods`에 KAN-46부터 `task.resume`·`task.resumePlan`, KAN-64부터 `task.approve`, KAN-101부터 `task.revise`가 더해집니다. 메서드 목록을 고정해 비교하지 말고 들어 있는지로 확인합니다.
 - `running`으로 남은 `task.run` 기록을 이어할 때는 원래 실행 프로세스가 끝났음을 확인한 뒤에만 `recoverInterrupted: true`를 보냅니다(3.11).
 - 한 저장 폴더를 여러 프로세스가 써도 같은 대기 기록의 결정은 Runtime이 하나로 막습니다(3.12). 다만 360초 복구 기준은 Runtime을 345초 안에 끝내는 호스트를 전제로 합니다.
 - 연결이 끊겼으면 다시 보내기 전에 `run.list`·`run.get`으로 기록부터 확인합니다. 재시작한 뒤의 중복 방지는 없습니다.

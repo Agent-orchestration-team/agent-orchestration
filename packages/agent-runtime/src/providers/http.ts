@@ -9,6 +9,18 @@ export const MAX_RESPONSE_BYTES = 1_000_000;
 const TOO_LARGE = "API 응답 크기 한도(1MB)를 초과했습니다. 출력 한도 설정을 확인하세요.";
 const CONNECTION = "네트워크 연결 또는 API 응답 형식을 확인하세요.";
 
+/**
+ * `Retry-After` in milliseconds: whole seconds or an HTTP-date (RFC 9110). A past date is 0. Anything else is null, so the
+ * caller uses its own delay. The format is checked first because Date.parse also accepts values such as "-5".
+ */
+export function retryAfterMs(value: string | null, now = Date.now()): number | null {
+  const raw = value?.trim() ?? "";
+  if (/^\d+$/.test(raw)) return Number(raw) * 1000;
+  if (!/^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(raw)) return null;
+  const at = Date.parse(raw);
+  return Number.isNaN(at) ? null : Math.max(0, at - now);
+}
+
 async function readJson(response: Response, signal: AbortSignal): Promise<unknown> {
   if (Number(response.headers.get("content-length")) > MAX_RESPONSE_BYTES) {
     await response.body?.cancel().catch(() => {});
@@ -52,6 +64,7 @@ export async function post(url: string, headers: Record<string, string>, body: u
         : "공급자 서비스 상태를 확인하세요.";
       throw new ProviderError("http", `API HTTP ${response.status}: ${hint}`, {
         status: response.status, retryable: response.status === 408 || response.status === 429 || response.status >= 500,
+        retryAfterMs: retryAfterMs(response.headers.get("retry-after")),
       });
     }
     return object(await readJson(response, signal));

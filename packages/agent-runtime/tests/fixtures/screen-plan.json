@@ -1,0 +1,537 @@
+{
+ "saved": {
+  "schema_version": "0.1",
+  "status": "draft",
+  "questions": [],
+  "intent": {
+   "goal": "기획안을 비교한다",
+   "deliverable": "비교 보고서",
+   "requirements": [
+    "비교표를 포함한 보고서",
+    "근거의 위치를 적는다"
+   ],
+   "assumptions": [
+    "기준은 셋이다"
+   ]
+  },
+  "workflow": {
+   "name": "기획안 비교",
+   "nodes": [
+    {
+     "id": "input",
+     "type": "input",
+     "name": "요청",
+     "input_ports": [],
+     "output_ports": [
+      {
+       "name": "user_request",
+       "type": "text",
+       "description": "user_request 자료",
+       "required": true,
+       "fields": []
+      }
+     ],
+     "task": null
+    },
+    {
+     "id": "facts",
+     "type": "work_step",
+     "name": "근거 정리",
+     "input_ports": [
+      {
+       "name": "source",
+       "type": "text",
+       "description": "source 자료",
+       "required": true,
+       "fields": []
+      }
+     ],
+     "output_ports": [
+      {
+       "name": "result",
+       "type": "text",
+       "description": "result 자료",
+       "required": true,
+       "fields": []
+      }
+     ],
+     "task": {
+      "kind": "work",
+      "purpose": "facts 목적",
+      "instructions": "facts 지시",
+      "completion_criteria": [
+       "위치가 있다",
+       "빠진 값이 표시된다"
+      ],
+      "rationale": {
+       "kind": "model_proposal",
+       "reference_id": null,
+       "location": null,
+       "reason": "facts 이유"
+      },
+      "prerequisites": [
+       {
+        "kind": "human",
+        "description": "담당자가 기획안을 모은다",
+        "input_port": null
+       }
+      ],
+      "required_tools": [],
+      "missing_capabilities": [
+       "원문 파일 읽기"
+      ],
+      "requirement_refs": [
+       "근거의 위치를 적는다"
+      ],
+      "partial_input": false
+     }
+    },
+    {
+     "id": "table",
+     "type": "work_step",
+     "name": "비교표",
+     "input_ports": [
+      {
+       "name": "source",
+       "type": "text",
+       "description": "source 자료",
+       "required": true,
+       "fields": []
+      },
+      {
+       "name": "notes",
+       "type": "text",
+       "description": "메모",
+       "required": false,
+       "fields": []
+      }
+     ],
+     "output_ports": [
+      {
+       "name": "result",
+       "type": "table",
+       "description": "result 자료",
+       "required": true,
+       "fields": [
+        {
+         "name": "criterion",
+         "type": "text",
+         "required": true
+        },
+        {
+         "name": "score",
+         "type": "number",
+         "required": false
+        }
+       ]
+      }
+     ],
+     "task": {
+      "kind": "work",
+      "purpose": "table 목적",
+      "instructions": "table 지시",
+      "completion_criteria": [
+       "table 완료 기준"
+      ],
+      "rationale": {
+       "kind": "model_proposal",
+       "reference_id": null,
+       "location": null,
+       "reason": "table 이유"
+      },
+      "prerequisites": [],
+      "required_tools": [],
+      "missing_capabilities": [],
+      "requirement_refs": [
+       "비교표를 포함한 보고서"
+      ],
+      "partial_input": false
+     }
+    },
+    {
+     "id": "merge",
+     "type": "work_step",
+     "name": "보고서 작성",
+     "input_ports": [
+      {
+       "name": "facts",
+       "type": "text",
+       "description": "facts 자료",
+       "required": true,
+       "fields": []
+      },
+      {
+       "name": "table",
+       "type": "table",
+       "description": "table 자료",
+       "required": true,
+       "fields": [
+        {
+         "name": "criterion",
+         "type": "text",
+         "required": true
+        },
+        {
+         "name": "score",
+         "type": "number",
+         "required": false
+        }
+       ]
+      }
+     ],
+     "output_ports": [
+      {
+       "name": "draft",
+       "type": "text",
+       "description": "draft 자료",
+       "required": true,
+       "fields": []
+      }
+     ],
+     "task": {
+      "kind": "work",
+      "purpose": "merge 목적",
+      "instructions": "merge 지시",
+      "completion_criteria": [
+       "merge 완료 기준"
+      ],
+      "rationale": {
+       "kind": "model_proposal",
+       "reference_id": null,
+       "location": null,
+       "reason": "merge 이유"
+      },
+      "prerequisites": [],
+      "required_tools": [],
+      "missing_capabilities": [],
+      "requirement_refs": [
+       "근거의 위치를 적는다"
+      ],
+      "partial_input": true,
+      "hitl_policy": "before_run",
+      "hitl_reason": "쓰기 전에 확인"
+     }
+    },
+    {
+     "id": "review",
+     "type": "work_step",
+     "name": "최종 검토",
+     "input_ports": [
+      {
+       "name": "draft",
+       "type": "text",
+       "description": "draft 자료",
+       "required": true,
+       "fields": []
+      },
+      {
+       "name": "original",
+       "type": "text",
+       "description": "original 자료",
+       "required": true,
+       "fields": []
+      }
+     ],
+     "output_ports": [
+      {
+       "name": "report",
+       "type": "text",
+       "description": "report 자료",
+       "required": true,
+       "fields": []
+      }
+     ],
+     "task": {
+      "kind": "final_review",
+      "purpose": "review 목적",
+      "instructions": "review 지시",
+      "completion_criteria": [
+       "review 완료 기준"
+      ],
+      "rationale": {
+       "kind": "model_proposal",
+       "reference_id": null,
+       "location": null,
+       "reason": "review 이유"
+      },
+      "prerequisites": [],
+      "required_tools": [],
+      "missing_capabilities": [],
+      "requirement_refs": [
+       "비교표를 포함한 보고서",
+       "근거의 위치를 적는다"
+      ],
+      "partial_input": false
+     }
+    },
+    {
+     "id": "output",
+     "type": "output",
+     "name": "결과",
+     "input_ports": [
+      {
+       "name": "report",
+       "type": "text",
+       "description": "report 자료",
+       "required": true,
+       "fields": []
+      }
+     ],
+     "output_ports": [],
+     "task": null
+    }
+   ],
+   "edges": [
+    {
+     "source_node": "input",
+     "source_port": "user_request",
+     "target_node": "facts",
+     "target_port": "source"
+    },
+    {
+     "source_node": "input",
+     "source_port": "user_request",
+     "target_node": "table",
+     "target_port": "source"
+    },
+    {
+     "source_node": "facts",
+     "source_port": "result",
+     "target_node": "merge",
+     "target_port": "facts"
+    },
+    {
+     "source_node": "table",
+     "source_port": "result",
+     "target_node": "merge",
+     "target_port": "table"
+    },
+    {
+     "source_node": "merge",
+     "source_port": "draft",
+     "target_node": "review",
+     "target_port": "draft"
+    },
+    {
+     "source_node": "input",
+     "source_port": "user_request",
+     "target_node": "review",
+     "target_port": "original"
+    },
+    {
+     "source_node": "review",
+     "source_port": "report",
+     "target_node": "output",
+     "target_port": "report"
+    }
+   ]
+  }
+ },
+ "screen": {
+  "edges": [
+   {
+    "source_node": "input",
+    "source_port": "user_request",
+    "target_node": "facts",
+    "target_port": "source"
+   },
+   {
+    "source_node": "input",
+    "source_port": "user_request",
+    "target_node": "table",
+    "target_port": "source"
+   },
+   {
+    "source_node": "facts",
+    "source_port": "result",
+    "target_node": "merge",
+    "target_port": "facts"
+   },
+   {
+    "source_node": "table",
+    "source_port": "result",
+    "target_node": "merge",
+    "target_port": "table"
+   },
+   {
+    "source_node": "merge",
+    "source_port": "draft",
+    "target_node": "review",
+    "target_port": "draft"
+   },
+   {
+    "source_node": "input",
+    "source_port": "user_request",
+    "target_node": "review",
+    "target_port": "original"
+   },
+   {
+    "source_node": "review",
+    "source_port": "report",
+    "target_node": "output",
+    "target_port": "report"
+   }
+  ],
+  "name": "기획안 비교",
+  "nodes": [
+   {
+    "id": "input",
+    "input_ports": [],
+    "name": "요청",
+    "output_ports": [
+     {
+      "description": "user_request 자료",
+      "name": "user_request",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "task": null,
+    "type": "input"
+   },
+   {
+    "id": "facts",
+    "input_ports": [
+     {
+      "description": "source 자료",
+      "name": "source",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "name": "근거 정리",
+    "output_ports": [
+     {
+      "description": "result 자료",
+      "name": "result",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "task": {
+     "instructions": "facts 지시",
+     "kind": "work",
+     "partial_input": false,
+     "purpose": "facts 목적"
+    },
+    "type": "work_step"
+   },
+   {
+    "id": "table",
+    "input_ports": [
+     {
+      "description": "source 자료",
+      "name": "source",
+      "required": true,
+      "type": "text"
+     },
+     {
+      "description": "메모",
+      "name": "notes",
+      "required": false,
+      "type": "text"
+     }
+    ],
+    "name": "비교표",
+    "output_ports": [
+     {
+      "description": "result 자료",
+      "name": "result",
+      "required": true,
+      "type": "table"
+     }
+    ],
+    "task": {
+     "instructions": "table 지시",
+     "kind": "work",
+     "partial_input": false,
+     "purpose": "table 목적"
+    },
+    "type": "work_step"
+   },
+   {
+    "id": "merge",
+    "input_ports": [
+     {
+      "description": "facts 자료",
+      "name": "facts",
+      "required": true,
+      "type": "text"
+     },
+     {
+      "description": "table 자료",
+      "name": "table",
+      "required": true,
+      "type": "table"
+     }
+    ],
+    "name": "보고서 작성",
+    "output_ports": [
+     {
+      "description": "draft 자료",
+      "name": "draft",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "task": {
+     "hitl_policy": "before_run",
+     "hitl_reason": "쓰기 전에 확인",
+     "instructions": "merge 지시",
+     "kind": "work",
+     "partial_input": true,
+     "purpose": "merge 목적"
+    },
+    "type": "work_step"
+   },
+   {
+    "id": "review",
+    "input_ports": [
+     {
+      "description": "draft 자료",
+      "name": "draft",
+      "required": true,
+      "type": "text"
+     },
+     {
+      "description": "original 자료",
+      "name": "original",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "name": "최종 검토",
+    "output_ports": [
+     {
+      "description": "report 자료",
+      "name": "report",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "task": {
+     "instructions": "review 지시",
+     "kind": "final_review",
+     "partial_input": false,
+     "purpose": "review 목적"
+    },
+    "type": "work_step"
+   },
+   {
+    "id": "output",
+    "input_ports": [
+     {
+      "description": "report 자료",
+      "name": "report",
+      "required": true,
+      "type": "text"
+     }
+    ],
+    "name": "결과",
+    "output_ports": [],
+    "task": null,
+    "type": "output"
+   }
+  ]
+ }
+}
