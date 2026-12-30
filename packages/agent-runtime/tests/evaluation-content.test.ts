@@ -285,7 +285,7 @@ globalThis.fetch = async (_url, init) => {
   } finally { await rm(work, { recursive: true, force: true }); }
 });
 
-test('보고서: 가장 많은 사례와 반복, 가장 긴 채점 이유로 만든 결과도 비교하고 다시 채점할 수 있다', async () => {
+test('보고서: 가장 많은 사례와 반복, 가장 긴 채점 이유, 오류가 아주 많은 계획으로 만든 결과도 비교하고 다시 채점할 수 있다', async () => {
   // JSON에서 한 글자가 6바이트가 되는 제어 문자로 가장 큰 보고서를 만든다.
   const long = (n: number) => '\u0001'.repeat(n), base = byId('meeting_summary'), criteria = Array.from({ length: MAX_CASE_CRITERIA }, () => long(MAX_CRITERION_CHARS));
   const list = Array.from({ length: MAX_CASES }, (_, i) => ({ ...base, id: `case_${i}`, criteria, review: [long(500)] }));
@@ -297,6 +297,12 @@ test('보고서: 가장 많은 사례와 반복, 가장 긴 채점 이유로 만
       const folder = resolve(work, `${row.case_id}-${row.repetition}`); await mkdir(folder); await writeFile(resolve(folder, 'record.json'), JSON.stringify(record));
     });
     assert.equal(report.metrics.content!.all.scored, MAX_CASES * MAX_REPEAT);
+    // 계획 하나에서 구조 오류가 9,000개 나온 결과를 실제로 만들어 모든 행에 넣는다. 목록으로 적으면 한도를 넘는 크기다.
+    const good = (await fixtureProvider(base).generate({} as never)).value as { workflow: { nodes: { type: string }[] } }, broken = structuredClone(good), step = good.workflow.nodes.find(n => n.type === 'work_step')!, ports = Array.from({ length: 30 }, () => ({}));
+    broken.workflow.nodes = Array.from({ length: 30 }, () => ({ ...step, input_ports: ports, output_ports: ports }));
+    const bad = await evaluateSuite([base], { mode: 'demo' }, () => ({ ...fixtureProvider(base), async generate() { return { value: broken, usage: null, response_id: null }; } }), sig(), async () => {}), counts = bad.rows[0]!.error_code_counts;
+    assert.ok(counts.SCHEMA_INVALID! >= 9000, JSON.stringify(counts));
+    for (const row of report.rows) row.error_code_counts = counts;
     await writeFile(path, JSON.stringify(report, null, 2));
     const size = (await stat(path)).size; assert.ok(size > 50_000_000 && size <= MAX_REPORT_BYTES, `${size} / ${MAX_REPORT_BYTES}`);
     const read = await readJson(path); assert.equal(compareReports(read, read).content!.all.delta, 0);

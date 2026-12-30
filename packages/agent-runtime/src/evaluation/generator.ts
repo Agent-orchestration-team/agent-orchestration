@@ -10,6 +10,7 @@ import { contentMarkdown, contentMetrics, points, type ContentRow } from './cont
 import type { Judge } from './judge.js';
 import { judgeIdentity, judgePlan } from './plan-judge.js';
 import { KINDS, keys, SETS, TRAITS, type Kind, type SetName, type Trait } from './labels.js';
+import { runPool } from './pool.js';
 export const SCORING_VERSION = '4';
 export const MAX_REPEAT = 5;
 export const MAX_CONCURRENCY = 5;
@@ -47,7 +48,9 @@ export interface EvaluationRow {
   case_fingerprint: string;
   case_id: string; repetition: number; expected_status: string; outcome: string;
   structure_passed: boolean; first_structure_passed: boolean; expected_status_matched: boolean; automatic_passed: boolean;
-  duration_ms: number; model_calls: number; repairs: number; api_retries: number; error_codes: string[];
+  duration_ms: number; model_calls: number; repairs: number; api_retries: number;
+  /** 오류 코드마다 나온 횟수. 전에는 중복까지 늘어놓은 error_codes 목록이었고, 오류가 수천 개면 보고서가 읽기 한도를 넘었다. */
+  error_code_counts: Record<string, number>;
   model: string; prompt_version: string; generation_id: string;
   prerequisite_checks: { rule: string; passed: boolean }[];
   prerequisites_passed: boolean | null;
@@ -137,6 +140,11 @@ export function canonical(value: unknown): string {
 export function caseFingerprint(c: EvaluationCase): string {
   return createHash('sha256').update(canonical(c)).digest('hex');
 }
+function countCodes(codes: string[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const code of codes) counts[code] = (counts[code] ?? 0) + 1;
+  return counts;
+}
 export function score(c:EvaluationCase, r:GenerationRecord, repetition:number):EvaluationRow {
   const structure=r.validation?.passed===true && r.outcome!=='failed', matched=r.outcome===c.expected_status;
   const checks: { rule: string; passed: boolean }[] = [];
@@ -151,7 +159,7 @@ export function score(c:EvaluationCase, r:GenerationRecord, repetition:number):E
   }
   const plans = planChecks(c, structure && r.outcome === 'draft' ? r.response?.workflow ?? null : null), plansPassed = plans.length ? plans.every(x => x.passed) : null;
   const prerequisitesPassed = checks.length ? checks.every(c => c.passed) : null;
-  return {case_fingerprint:caseFingerprint(c),prerequisite_checks:checks,prerequisites_passed:prerequisitesPassed,case_id:c.id,repetition,expected_status:c.expected_status,outcome:r.outcome,structure_passed:structure,first_structure_passed:r.attempts[0]?.validation.passed===true,expected_status_matched:matched,automatic_passed:structure&&matched&&prerequisitesPassed!==false&&plansPassed!==false,plan_checks:plans,plan_checks_passed:plansPassed,kind:c.kind??null,traits:c.traits??[],set:setOf(c),usage:{...r.stats.usage,complete:r.stats.usage_complete},content:null,duration_ms:r.duration_ms,model_calls:r.stats.model_calls,repairs:r.stats.repairs,api_retries:r.stats.api_retries,error_codes:[...(r.error?[r.error.code]:[]),...(r.validation?.errors.map(e=>e.code)??[])],model:r.model,prompt_version:r.prompt_version,generation_id:r.run_id,human_review:c.review.map(criterion=>({criterion,status:'pending'})),readiness:readinessRow(c,r)};
+  return {case_fingerprint:caseFingerprint(c),prerequisite_checks:checks,prerequisites_passed:prerequisitesPassed,case_id:c.id,repetition,expected_status:c.expected_status,outcome:r.outcome,structure_passed:structure,first_structure_passed:r.attempts[0]?.validation.passed===true,expected_status_matched:matched,automatic_passed:structure&&matched&&prerequisitesPassed!==false&&plansPassed!==false,plan_checks:plans,plan_checks_passed:plansPassed,kind:c.kind??null,traits:c.traits??[],set:setOf(c),usage:{...r.stats.usage,complete:r.stats.usage_complete},content:null,duration_ms:r.duration_ms,model_calls:r.stats.model_calls,repairs:r.stats.repairs,api_retries:r.stats.api_retries,error_code_counts:countCodes([...(r.error?[r.error.code]:[]),...(r.validation?.errors.map(e=>e.code)??[])]),model:r.model,prompt_version:r.prompt_version,generation_id:r.run_id,human_review:c.review.map(criterion=>({criterion,status:'pending'})),readiness:readinessRow(c,r)};
 }
 /** Demo plan that fits what the case expects. Deliberately constructed; never used in live generation or its prompt. */
 export function fixtureProvider(c:EvaluationCase):GenerationProvider {
@@ -191,33 +199,24 @@ async function runItems(items:PlannedItem[], obtain:(item:PlannedItem,signal:Abo
   // 결과도 자기 차례에 넣는다. 먼저 넣으면 아직 저장되지 않은 계획이 보고서에 들어가고, 그 저장이 실패하면 폴더를 다시 읽을 수 없다.
   let saving:Promise<void>=Promise.resolve();
   const inTurn=(write:()=>Promise<void>)=>saving=saving.then(write);
-  const failed=new AbortController(),combined=AbortSignal.any([signal,failed.signal]),errors:unknown[]=[];
-  const content=async(c:EvaluationCase,row:EvaluationRow,record:GenerationRecord):Promise<ContentRow|null>=>{
+  const content=async(c:EvaluationCase,row:EvaluationRow,record:GenerationRecord,stop:AbortSignal):Promise<ContentRow|null>=>{
     if(!judge)return null;
     if(!row.structure_passed||!record.response)return {status:'no_result',code:row.outcome==='failed'?record.error?.code??'FAILED':'STRUCTURE_INVALID',score:null,verdicts:[]};
     if(!row.expected_status_matched)return {status:'no_result',code:'STATUS_MISMATCH',score:null,verdicts:[]};
-    const r=await judgePlan(judge,c.input,record.response,c.criteria??[],combined);
+    const r=await judgePlan(judge,c.input,record.response,c.criteria??[],stop);
     return r.status==='scored'?{status:r.status,code:null,score:r.score,verdicts:r.verdicts}:{status:r.status,code:r.code,score:null,verdicts:[]};
   };
-  const runOne=async(index:number)=>{
-    const item=items[index]!,record=await obtain(item,combined),code=record.error?.code;
+  const runOne=async(index:number,stop:AbortSignal)=>{
+    const item=items[index]!,record=await obtain(item,stop),code=record.error?.code;
     if(code===BUDGET_STOPPED||code==='CANCELLED'){
       const stopped={case_id:item.c.id,repetition:item.repetition,code};
       await inTurn(async()=>{interrupted.push(stopped);await onInterrupted?.(stopped,record,report());});return;
     }
     const row=score(item.c,record,item.repetition);
-    row.content=await content(item.c,row,record);
+    row.content=await content(item.c,row,record,stop);
     await inTurn(()=>{rows[index]=row;return save(row,record,report());});
   };
-  let next=0;
-  const worker=async()=>{
-    while(next<items.length&&!combined.aborted&&!ledger.stopped){
-      const index=next++;
-      try{await runOne(index);}catch(e){errors.push(e);failed.abort();}
-    }
-  };
-  await Promise.all(Array.from({length:Math.min(concurrency,items.length)},worker));
-  if(errors.length)throw errors[0];
+  await runPool(items.length,concurrency,signal,()=>ledger.stopped,runOne);
   return report();
 }
 const concurrencyOf=(n:number|undefined)=>z.number().int().min(1).max(MAX_CONCURRENCY).parse(n??1);
