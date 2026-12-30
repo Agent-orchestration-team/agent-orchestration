@@ -1,4 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ReactFlow,
   BaseEdge,
@@ -10,7 +11,6 @@ import {
   Handle,
   Position,
   MarkerType,
-  Controls,
   type Edge,
   type NodeProps,
   type Node,
@@ -21,8 +21,9 @@ import {
   useNodesInitialized,
   useReactFlow,
   useStore,
+  useStoreApi,
 } from "@xyflow/react";
-import { GripVertical, FileInput, Sparkles, FileOutput, ShieldCheck } from "lucide-react";
+import { GripVertical, FileInput, Sparkles, FileOutput, Maximize, Minus, Plus, ShieldCheck } from "lucide-react";
 import { Status, StepBadge } from "./ui";
 import type { ActiveStep } from "../domain/stepProgress";
 import { isApprovalPoint, planNote, type StepNote } from "../domain/stepStatus";
@@ -44,19 +45,91 @@ type StepData = {
   outputs: PortPlacement[];
 };
 
+/** The width of a card, as in .graph-step in styles.css. */
+export const cardWidth = 216;
+
+/** The room for a name in a card. */
+const nameWidth = 190;
+/** The widest space measured is 5.13px. The letters below are counted wide enough to cover the rest. */
+const spaceWidth = 5;
 /**
- * The tallest a card gets on any screen, from the .graph-step sizes in styles.css: three lines of
- * purpose, a row of badges once it runs, and a second row when an approval pill does not fit beside
- * them. Letter widths are rounded up, so a long name is counted with a line too many rather than too few.
+ * No letter is wider than this at 15px in any font measured (docs/validation/workflow-bar.md), so a
+ * name is counted with a line too many rather than too few. The first match counts.
+ */
+const letterWidths: [RegExp, number][] = [
+  [/[a-ln-vx-z0-9\u200b-\u200d\ufe0f]/, 11],
+  [/[mwW@]/, 17.1],
+  [/[ -$&-~·가-힣ㄱ-ㆎᄀ-ᇿ]/, 15],
+  [/[‐-—‘-…\u3000-\u301f\uff01-\uffe6\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u, 17],
+  [/[%\u00a0-\u052f\u1e00-\u2027\u202a-\u2bff\p{Script=Latin}\p{Extended_Pictographic}\p{Emoji}]/u, 28],
+  [/\p{Script=Cuneiform}/u, 70],
+  [/\ufdfd/, 98],
+  // WebKit starts a new line after these.
+  [/[\u2028\u2029]/, nameWidth],
+];
+const letterWidth = (letter: string) => letterWidths.find(([letters]) => letters.test(letter))?.[1] ?? 42;
+/** Marks and joined emoji stay with their letter. */
+const graphemes = new Intl.Segmenter("ko", { granularity: "grapheme" });
+
+/** Letters that no engine separates inside a word. */
+const joined = /^[\p{N}\p{M}\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u;
+/** Where a line may end inside a word. Chromium ends one after a hyphen or a middle dot, WebKit does not. */
+const mayBreak = (left: string, right: string) =>
+  /^[!-~]{2}$/.test(left + right) ? /[-?|/]/.test(left) || /[(<[{]/.test(right) : !joined.test(left + right);
+
+/**
+ * How many lines a name takes at most. Names wrap between words, and a word longer than the line is broken.
+ * Chromium also breaks a shorter word after a hyphen. That fills the line before and never adds one, so it is not counted.
+ */
+function nameLines(name: string) {
+  let lines = 1;
+  let used = 0;
+  // Other spaces, such as the no-break space, are letters of a word.
+  for (const word of name.split(/[ \t\n\r\f]+/)) {
+    const letters = Array.from(graphemes.segment(word), part => part.segment);
+    const widths = letters.map(letter => [...letter].reduce((sum, part) => sum + letterWidth(part), 0));
+    const width = widths.reduce((sum, letter) => sum + letter, 0);
+    if (used && used + spaceWidth + width > nameWidth) {
+      lines++;
+      used = 0;
+    }
+    used += (used && spaceWidth) + width;
+    if (used <= nameWidth) continue;
+    // The word has a line of its own and does not fit. Which breaks an engine takes differs, so each line
+    // ends as early as it can: at the first break the line before did not reach, or else when it is full.
+    used = 0;
+    let reached = 0;
+    let next = 0;
+    for (let i = 0; i < letters.length; i++) {
+      if (!next && i > reached && mayBreak(letters[i - 1], letters[i])) next = i;
+      if (used && used + widths[i] > nameWidth) {
+        reached = i;
+        lines++;
+        used = 0;
+        i = (next || i) - 1;
+        next = 0;
+      } else used += widths[i];
+    }
+  }
+  return lines;
+}
+
+/**
+ * The tallest a card gets on any screen, from the .graph-step sizes in styles.css: two lines of
+ * purpose and a row of badges once it runs. The badges take a second row when an approval pill or
+ * the one for partial input joins them.
  */
 export function cardHeight(node: GraphNode) {
-  const nameWidth = [...node.name].reduce((sum, letter) => sum + (letter.charCodeAt(0) < 128 ? 9 : 12), 0);
-  const nameLines = Math.max(1, Math.ceil(nameWidth / 162));
-  return 121 + nameLines * 18 + (isApprovalPoint(node) ? 2 : 1) * 29;
+  const twoRows = isApprovalPoint(node) || node.task?.partial_input === true;
+  return 126 + nameLines(node.name) * 20 + (twoRows ? 26 : 0);
 }
 
 /** The least room between two cards of a column. */
-export const cardGap = 12;
+export const cardGap = 20;
+/** From one column to the next. */
+export const columnWidth = 254;
+/** What a band adds below its last card and cardGap. */
+const bandGap = 22;
 
 /** Folded left-to-right layout in bands of three columns, as in the prototype canvas. */
 export function defaultPositions(graph: Plan): Positions {
@@ -80,14 +153,14 @@ export function defaultPositions(graph: Plan): Positions {
     const end = offset + cardHeight(node) + cardGap;
     cards.push({ id: node.id, level, offset });
     stacks.set(level, end);
-    if (linked(node)) bandHeights[band] = Math.max(bandHeights[band] ?? 345, end + 25);
+    if (linked(node)) bandHeights[band] = Math.max(bandHeights[band] ?? 0, end + bandGap);
   }
   const positions: Positions = {};
   for (const { id, level, offset } of cards) {
     const band = Math.floor(level / 3);
     const column = band % 2 === 0 ? level % 3 : 2 - (level % 3);
     const top = bandHeights.slice(0, band).reduce((sum, height) => sum + height, 25);
-    positions[id] = { x: column * 235 + 30, y: top + offset };
+    positions[id] = { x: column * columnWidth + 30, y: top + offset };
   }
   return positions;
 }
@@ -117,6 +190,52 @@ function StartView() {
     void setViewport(startViewport(getNodesBounds(getNodes()), width, height));
   }, [ready, width, height, getNodes, getNodesBounds, setViewport]);
   return null;
+}
+
+/** Calls `show` when the selected step was not in the plan before: it was just added. */
+function useAddedStep(graph: Plan, selected: string | undefined, show: (added: GraphNode) => void) {
+  const known = useRef(graph.nodes);
+  useLayoutEffect(() => {
+    const before = known.current;
+    known.current = graph.nodes;
+    const added = graph.nodes.find(node => node.id === selected);
+    if (added && !before.some(node => node.id === added.id)) show(added);
+  });
+}
+
+/** Moves the canvas, at the zoom it has, so that a step just added to the draft is in view. */
+function ShowAdded({ graph, positions, selected }: { graph: Plan; positions: Positions; selected?: string }) {
+  const store = useStoreApi();
+  const { setViewport } = useReactFlow();
+  useAddedStep(graph, selected, added => {
+    const { width, height, transform: [x, y, zoom] } = store.getState();
+    const into = (from: number, length: number, at: number, space: number) => {
+      const start = at + from * zoom;
+      return at + Math.max(12, Math.min(start, space - 12 - length * zoom)) - start;
+    };
+    const point = positions[added.id];
+    void setViewport({ x: into(point.x, cardWidth, x, width), y: into(point.y, cardHeight(added), y, height), zoom });
+  });
+  return null;
+}
+
+function ZoomButtons() {
+  const { zoomIn, zoomOut, fitView } = useReactFlow();
+  const largest = useStore(state => state.transform[2] >= state.maxZoom);
+  const smallest = useStore(state => state.transform[2] <= state.minZoom);
+  return (
+    <>
+      <button className="icon-button" aria-label="확대" title="확대" disabled={largest} onClick={() => void zoomIn()}>
+        <Plus size={15} />
+      </button>
+      <button className="icon-button" aria-label="축소" title="축소" disabled={smallest} onClick={() => void zoomOut()}>
+        <Minus size={15} />
+      </button>
+      <button className="icon-button" aria-label="모두 보기" title="모두 보기" onClick={() => void fitView()}>
+        <Maximize size={14} />
+      </button>
+    </>
+  );
 }
 
 /** The badge and the pill of a step. A plan has no badge, only the pill of an approval point. */
@@ -219,8 +338,11 @@ export const Graph = memo(function Graph({
   onMove,
   list = false,
   editor,
+  tools,
 }: {
   editor?: Editing;
+  /** Where the zoom buttons go: a place outside the canvas, so that they never cover a card. */
+  tools?: HTMLElement | null;
   graph: Plan;
   positions: Positions;
   statuses?: Record<string, string>;
@@ -263,7 +385,7 @@ export const Graph = memo(function Graph({
             .filter(point => !!point);
           if (!neighbours.length) return { id: port, position: type === "input" ? Position.Left : Position.Right };
           const dx = neighbours.reduce((sum, point) => sum + point.x - position.x, 0) / neighbours.length;
-          return { id: port, position: dx <= -188 ? Position.Left : Position.Right };
+          return { id: port, position: dx <= -cardWidth ? Position.Left : Position.Right };
         });
       }
       return {
@@ -319,9 +441,11 @@ export const Graph = memo(function Graph({
       }),
     [graph.edges, nodes, selected, steps, running, editor],
   );
+  const rows = useRef<HTMLDivElement>(null);
+  useAddedStep(graph, list && editor ? selected : undefined, () => rows.current?.querySelector(".active")?.scrollIntoView?.({ block: "nearest" }));
   if (list)
     return (
-      <div className="step-list">
+      <div className="step-list" ref={rows}>
         {graph.nodes.map((node, i) => {
           const { step, note, status } = nodes[i].data;
           return (
@@ -397,7 +521,8 @@ export const Graph = memo(function Graph({
       proOptions={{ hideAttribution: true }}
     >
       <StartView />
-      <Controls showInteractive={false} />
+      {editor && <ShowAdded graph={graph} positions={positions} selected={selected} />}
+      {tools && createPortal(<ZoomButtons />, tools)}
     </ReactFlow>
   );
 });

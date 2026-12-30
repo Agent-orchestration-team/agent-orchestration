@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { cardGap, cardHeight, defaultPositions } from "../components/Graph";
+import { cardGap, cardHeight, cardWidth, columnWidth, defaultPositions } from "../components/Graph";
 import { connectionProblem, edgeId, newStep, withoutStep } from "../domain/graphEdit";
 import type { Graph, GraphEdge, GraphNode, Workflow } from "../domain/workspace";
 import type { Positions } from "./store";
@@ -10,11 +10,11 @@ function freePosition(node: GraphNode, graph: Graph, positions: Positions, prefe
   const room = cardHeight(node) + cardGap;
   const cards = graph.nodes.flatMap(other => positions[other.id] ? [{ ...positions[other.id], room: cardHeight(other) + cardGap }] : []);
   const available = (x: number, y: number) =>
-    !cards.some(card => Math.abs(card.x - x) < 205 && card.y - y < room && y - card.y < card.room);
+    !cards.some(card => Math.abs(card.x - x) < cardWidth + cardGap && card.y - y < room && y - card.y < card.room);
   if (preferred && available(preferred.x, preferred.y)) return preferred;
   for (let i = 0; ; i++) {
-    const x = 30 + (i % 3) * 235;
-    const y = 25 + Math.floor(i / 3) * 180;
+    const x = 30 + (i % 3) * columnWidth;
+    const y = 25 + Math.floor(i / 3) * room;
     if (available(x, y)) return { x, y };
   }
 }

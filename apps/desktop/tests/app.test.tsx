@@ -216,7 +216,7 @@ it("keeps draft steps and positions in memory and runs only the saved plan", asy
   expect(screen.getByText(/9단계 · 8개 연결/)).toBeVisible();
   fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
   fireEvent.change(screen.getByRole("textbox", { name: /회의록 원문/ }), { target: { value: "회의" } });
-  clickButton("Workflow 실행");
+  clickButton("실행");
   expect(screen.getByText(/편집본은 반영되지 않습니다/)).toBeVisible();
   clickButton("실행 승인");
   expect(await screen.findByText("최종 답변 본문")).toBeVisible();
@@ -313,7 +313,7 @@ it("keeps a draft through quota failure and retries even after finishing editing
   }
   clickButton("다시 저장");
   clickButton("편집본 열기");
-  expect(screen.getByText(/편집본 저장됨 ·/)).toBeVisible();
+  expect(document.querySelector(".workflow-title")).toHaveTextContent(/편집본 저장됨 ·/);
   expect(screen.getByText(/8단계 · 8개 연결/)).toBeVisible();
 });
 
@@ -634,7 +634,7 @@ it("turns a request into a saved plan, collects inputs, asks for approval and op
   expect(calls("agent_task")[0]).toEqual({ payload: { action: "plan", request: "회의록을 정리해줘", mode: "demo" } });
   expect(screen.getByText("회의 결정 사항 정리")).toBeVisible();
 
-  const run = screen.getByRole("button", { name: "Workflow 실행" });
+  const run = screen.getByRole("button", { name: "실행" });
   fireEvent.click(run);
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText("필수 자료를 입력하면 실행할 수 있습니다.")).toBeVisible();
@@ -642,7 +642,7 @@ it("turns a request into a saved plan, collects inputs, asks for approval and op
   fireEvent.click(within(dialog).getByRole("button", { name: "돌아가기" }));
 
   fireEvent.change(screen.getByRole("textbox", { name: /회의록 원문/ }), { target: { value: "결정: 금요일 배포" } });
-  fireEvent.click(screen.getByRole("button", { name: "Workflow 실행" }));
+  fireEvent.click(screen.getByRole("button", { name: "실행" }));
   const ready = await screen.findByRole("dialog");
   expect(within(ready).getByText("실행할 준비가 되었습니다")).toBeVisible();
   expect(within(ready).getByText(/회의록 원문 · 10자 전송/)).toBeVisible();
@@ -958,7 +958,7 @@ it("checks the Rust reception bridge from Settings and flags mismatched replies"
 it("keeps an open dialog open when its parent re-renders", async () => {
   history.replaceState(null, "", `/workflows/${taskId}`);
   render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: "Workflow 실행" }));
+  fireEvent.click(await screen.findByRole("button", { name: "실행" }));
   const dialog = await screen.findByRole("dialog", { name: "실행 전 확인" });
   const showModal = vi.spyOn(HTMLDialogElement.prototype, "showModal");
   const close = vi.spyOn(HTMLDialogElement.prototype, "close");
