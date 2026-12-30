@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { isTauri } from "@tauri-apps/api/core";
 import { useWorkspace } from "../src/app/store";
+import { Sidebar } from "../src/components/Sidebar";
 import { StepBadge } from "../src/components/ui";
 import { resumeDescription, runStatus } from "../src/domain/resumeDisplay";
 import { stepNotes } from "../src/domain/stepStatus";
@@ -78,7 +79,7 @@ it("renders partial output and exposes reuse, exclusion and actual missing ports
   expect(screen.getByText(/결과를 다시 쓴 단계 1개/)).toHaveTextContent("Run 12345678에서 실패한 단계를 빼고 계속했습니다");
   fireEvent.click(screen.getByText("실행 흐름 보기"));
   expect(view.container.querySelector(".graph-step[data-status='Skipped']")).toHaveTextContent("건너뜀");
-  expect(screen.getByText("시도 1 · 재사용")).toBeVisible();
+  expect(screen.getByRole("button", { name: /시도 1 · 재사용/ })).toBeVisible();
   fireEvent.click(screen.getByText("Steps"));
   fireEvent.click(screen.getByRole("button", { name: /정리.*완료 · 재사용됨/ }));
   expect(screen.getByText(/이 실행에서는 모델을/)).toHaveTextContent("Run 12345678");
@@ -103,7 +104,7 @@ it("keeps reuse in history only after failed revision and counts failed blockers
   expect(stepNotes(graph, record)["분석"].summary).toContain("앞 단계 ‘정리’ 외 1개");
   show(record);
   fireEvent.click(await screen.findByText("실행 흐름 보기"));
-  fireEvent.click(screen.getByText("시도 1 · 재사용"));
+  fireEvent.click(screen.getByRole("button", { name: /시도 1 · 재사용/ }));
   expect(screen.queryByText(/모델을 부르지/)).toBeNull();
   expect(screen.queryByText(/재사용됨/)).toBeNull();
   expect(screen.getByText("Run 12345678의 결과")).toBeVisible();
@@ -137,10 +138,10 @@ it("uses summary flags in Runs and never shows the source ID there", async () =>
     { ...run, partial: undefined, resumed_from: undefined },
     { ...run, runId: crypto.randomUUID(), files: [], status: "failed" },
   ], warnings: [] });
-  render(<RunsPage />);
-  expect(await screen.findAllByText(/이어한 실행/)).toHaveLength(2);
-  expect(screen.getAllByText(/부분 결과/)).toHaveLength(1);
-  expect(screen.queryByText(/12345678/)).toBeNull();
+  const { container } = render(<RunsPage />);
+  expect(await screen.findAllByRole("button", { name: /이어한 실행/ })).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: /부분 결과/ })).toHaveLength(1);
+  expect(container).not.toHaveTextContent("12345678");
 });
 
 it("asks for a run that an app closing cut off once its record can be told apart", async () => {
@@ -162,6 +163,24 @@ it("asks for a run that an app closing cut off once its record can be told apart
   } finally {
     vi.mocked(isTauri).mockReturnValue(false);
   }
+});
+
+it("names a run in the sidebar's recent runs as the Runs list does", async () => {
+  const cut: Run = { ...run, status: "running", files: [], hasPartial: false, resumed: false };
+  const own = (more: Partial<Run>): Run => ({ ...cut, taskId: crypto.randomUUID(), runId: crypto.randomUUID(), ...more });
+  vi.spyOn(backend, "query").mockResolvedValue({ warnings: [], items: [
+    own({ title: "멈춘 실행", previewInterrupted: true }), own({ title: "알 수 없는 실행" }),
+    own({ title: "이어한 실행의 완료", status: "completed", resumed: true }), own({ title: "이어한 실행의 승인", status: "waiting_approval", resumed: true }),
+  ] });
+  useWorkspace.setState({ route: { screen: "runs" } });
+  const { container } = render(<><Sidebar expanded /><RunsPage /></>);
+  const recent = within(await screen.findByRole("region", { name: "최근 실행" }));
+  await recent.findByText("멈춘 실행");
+  const states = recent.getAllByRole("button").map(row => [row.querySelector("span")!.textContent, row.querySelector("small")!.textContent]);
+  expect(states.map(([, state]) => state)).toEqual(["중단됨", "실행 중으로 기록됨", "완료", "승인 대기"]);
+  const listed = Array.from(container.querySelectorAll(".record-row"), row => [row.querySelector("strong")!.textContent, row.querySelector(".status")!.textContent]);
+  expect(listed).toHaveLength(4);
+  expect(listed).toEqual(expect.arrayContaining(states));
 });
 
 it("distinguishes legacy, recovered and multi-step restarts", () => {

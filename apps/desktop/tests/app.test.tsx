@@ -313,7 +313,7 @@ it("keeps a draft through quota failure and retries even after finishing editing
   }
   clickButton("다시 저장");
   clickButton("편집본 열기");
-  expect(screen.getByText(/편집본 저장됨 ·/)).toBeVisible();
+  expect(document.querySelector(".workflow-title")).toHaveTextContent(/편집본 저장됨 ·/);
   expect(screen.getByText(/8단계 · 8개 연결/)).toBeVisible();
 });
 
@@ -878,9 +878,56 @@ it("lists six recent results with a time for today and a day for older ones", as
     await list.findByText("결과 0");
     expect(list.getAllByRole("button").map(row => row.querySelector("small")!.textContent)).toEqual(
       ["오후 2:44", "어제", "12월 27일", "2025년 12월 27일", "시각 미확인", "1월 1일"]);
+    // The list screen beside it says the same: the title of the day, and today the time in the row.
+    const rows = await within(screen.getByRole("main")).findAllByRole("option");
+    expect(rows.slice(0, 6).map(row => {
+      const day = row.closest("[role=group]")!.getAttribute("aria-label");
+      return day === "오늘" ? row.querySelector("small")!.textContent!.split(" · ").pop() : day;
+    })).toEqual(list.getAllByRole("button").map(row => row.querySelector("small")!.textContent));
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("tells a run's draft and review apart in the recent results", async () => {
+  const time = new Date();
+  time.setDate(time.getDate() - 1);
+  const items = ["draft.md", "review.md", "answer.md"].map(name => ({
+    kind: "artifact", taskId, runId, title: "비교 보고서", status: "needs_review", mode: "demo", name, time: time.toISOString(),
+  }));
+  routes = call => (call.command === "workspace_query" ? { items, warnings: [] } : backend(call));
+  history.replaceState(null, "", "/artifacts");
+  render(<App />);
+  clickButton("사이드바 표시 또는 숨김");
+  const list = within(screen.getByRole("region", { name: "최근 결과물" }));
+  await list.findAllByText("비교 보고서");
+  // The kind is part of the visible text and of the name a screen reader says. A final answer has only its time.
+  expect(list.getAllByRole("button").map(row => row.querySelector("small")!.textContent)).toEqual(["초안 · 어제", "검토 의견 · 어제", "어제"]);
+  expect(list.getByRole("button", { name: /초안 · 어제$/ })).toBeVisible();
+  expect(list.getByRole("button", { name: /검토 의견 · 어제$/ })).toBeVisible();
+});
+
+it.each([
+  ["runs", "최근 실행", { kind: "run", hasWorkflow: true, files: ["answer.md"] }],
+  ["artifacts", "최근 결과물", { kind: "artifact", name: "answer.md" }],
+])("drops removed records from the recent %s even when two plans share a run ID", async (path, title, kind) => {
+  const row = (plan: number, run: number, name: string) => ({
+    ...kind, taskId: `00000000-0000-4000-8000-00000000000${plan}`, runId: `00000000-0000-4000-8000-00000000010${run}`,
+    title: name, status: "completed", mode: "demo", time: "2026-12-15T07:05:00Z",
+  });
+  const kept = [row(3, 1, "남은 기록 1"), row(4, 2, "남은 기록 2")];
+  let items = [row(1, 0, "지운 기록 1"), row(2, 0, "지운 기록 2"), ...kept];
+  routes = call => (call.command === "workspace_query" ? { items, warnings: [] } : backend(call));
+  history.replaceState(null, "", `/${path}`);
+  render(<App />);
+  clickButton("사이드바 표시 또는 숨김");
+  const list = within(screen.getByRole("region", { name: title }));
+  const titles = () => list.getAllByRole("button").map(button => button.querySelector("span")!.textContent);
+  await waitFor(() => expect(titles()).toEqual(["지운 기록 1", "지운 기록 2", "남은 기록 1", "남은 기록 2"]));
+  items = kept;
+  act(() => useWorkspace.getState().refresh());
+  await waitFor(() => expect(titles()).not.toContain("지운 기록 2"));
+  expect(titles()).toEqual(["남은 기록 1", "남은 기록 2"]);
 });
 
 it("shows a retryable error when the stored record cannot be read", async () => {
@@ -911,6 +958,35 @@ it("checks the Rust reception bridge from Settings and flags mismatched replies"
   expect(await screen.findByText("응답의 요청 ID가 보낸 요청과 다릅니다.")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Live" }));
   expect(useWorkspace.getState().mode).toBe("live");
+});
+
+it("opens the search with the focus in its field, and other dialogs as before", async () => {
+  // Browsers focus the first button of a dialog that opens; jsdom has no showModal.
+  const showModal = vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+    this.querySelector<HTMLElement>("button, input, select")?.focus();
+  });
+  try {
+    history.replaceState(null, "", `/workflows/${taskId}`);
+    render(<App />);
+    const run = await screen.findByRole("button", { name: "실행" });
+    const search = screen.getByRole("button", { name: "검색" });
+    search.focus();
+    fireEvent.click(search);
+    const dialog = await screen.findByRole("dialog", { name: "Workspace 검색" });
+    expect(within(dialog).getByRole("textbox", { name: "계획 또는 실행" })).toHaveFocus();
+    // Closing still gives the focus back to the button that opened it.
+    fireEvent.click(within(dialog).getByRole("button", { name: "닫기" }));
+    expect(search).toHaveFocus();
+    fireEvent.click(run);
+    expect(within(await screen.findByRole("dialog", { name: "실행 전 확인" })).getByRole("button", { name: "닫기" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+    fireEvent.click(await screen.findByRole("button", { name: "편집" }));
+    fireEvent.click(await screen.findByRole("button", { name: "연결 추가" }));
+    expect(within(await screen.findByRole("dialog", { name: "연결 추가" })).getByRole("button", { name: "닫기" })).toHaveFocus();
+  } finally {
+    showModal.mockRestore();
+  }
 });
 
 it("keeps an open dialog open when its parent re-renders", async () => {

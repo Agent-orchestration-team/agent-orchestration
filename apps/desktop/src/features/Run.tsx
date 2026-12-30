@@ -83,14 +83,15 @@ function ApprovalActions({ run, nodeId, choices, change }: {
   const rejecting = selected.some(step => choices.get(step.node_id) === "reject");
   const send = () => {
     setConfirming(false);
-    // Kept until the reply, so the button and the list go on naming what is being sent.
-    void submit(run, choices).then(() => change(new Map()));
+    // The job now holds what is being sent and shows it until the reply. After that the choice starts over.
+    void submit(run, choices);
+    change(new Map());
   };
   const mode = run.mode === "live" ? "Live · 이어 실행하면 모델 사용량이 발생할 수 있습니다." : "Demo · 고정 응답";
   return (
     <div className="approval-actions">
       <fieldset disabled={!!job}>
-        <legend>{stepName(run.graph, nodeId)} 단계 결정</legend>
+        <legend><span className="decision-name" title={stepName(run.graph, nodeId)}>{stepName(run.graph, nodeId)} 단계 결정</span></legend>
         {(["none", "approve", "reject"] as const).map(value => (
           <label key={value}>
             <input type="radio" name="approval-choice" value={value} checked={(choices.get(nodeId) ?? "none") === value}
@@ -109,7 +110,12 @@ function ApprovalActions({ run, nodeId, choices, change }: {
         <p className="subtle">{mode}{run.mode === "live" ? " " : <br />}원래 기록은 보존하고 새 실행으로 이어갑니다.</p>
         {waiting.length > 1 && <p className="subtle">선택한 단계만 함께 제출합니다. 실행이 계속되면 미선택 단계는 다시 승인을 기다립니다.</p>}
         <div role="status">
-          {selected.map(({ node_id }) => <div key={node_id}>{stepName(run.graph, node_id)} · {choices.get(node_id) === "approve" ? "승인" : "거절"}</div>)}
+          {selected.map(({ node_id }) => (
+            <div className="decision" key={node_id}>
+              <span className="decision-name" title={stepName(run.graph, node_id)}>{stepName(run.graph, node_id)}</span>
+              <span>{"\u00a0"}· {choices.get(node_id) === "approve" ? "승인" : "거절"}</span>
+            </div>
+          ))}
         </div>
       </div>
       <button className="button primary wide" disabled={!!job || !selected.length} onClick={() => rejecting ? setConfirming(true) : send()}>
@@ -343,7 +349,8 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
     // The failure is told in the panel, which may have been folded while waiting.
     if (failedHere) openPanel(true);
   }, [failedHere, openPanel]);
-  const submitting = useWorkspace(state => state.job?.kind === "approve" && state.job.taskId === taskId && state.job.runId === runId);
+  const sending = useWorkspace(state => state.job?.kind === "approve" && state.job.taskId === taskId && state.job.runId === runId ? state.job : undefined);
+  const submitting = !!sending;
   useLayoutEffect(() => {
     // Another step or tab starts at its top. That a decision is being sent, or was not, is also told there,
     // while its button stays in view however far the request is scrolled. The focus stays where it is.
@@ -383,6 +390,8 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
   }
   const selectedNode = graph?.nodes.find(node => node.id === s.selected);
   const activeTab = selectedNode ? "step" : tab;
+  // Nothing chosen yet: a step that waits for a decision comes before the first one.
+  const stepToOpen = selectedNode ?? workSteps.find(node => statuses[node.id] === "waiting_approval") ?? workSteps[0];
   // The last attempt first.
   const attempts = steps.filter(step => step.node_id === s.selected).reverse();
   const decision = decisionRun(run) ?? resumeDescription(run, id => stepName(graph, id));
@@ -390,7 +399,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
   const decided = selectedNode && decisionLine(run, selectedNode.id);
   const time = formatTime(run.time);
   const { metrics, notices, partial } = resultDetails(run);
-  const choices = draft?.run === run ? draft.choices : new Map<string, "approve" | "reject">();
+  const choices: Choices = sending?.choices ?? (draft?.run === run ? draft.choices : new Map());
   // While a decision can be made, its submit button is the one primary button.
   const deciding = isDesktop() && !!actionableRequests(run) && !failedHere && !retryPage;
   const summary = (
@@ -571,13 +580,12 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
                 active={activeTab}
                 tabs={[
                   { id: "activity", label: "Activity" },
-                  { id: "step", label: "Step", disabled: !graph },
+                  { id: "step", label: "Step", disabled: !stepToOpen },
                   { id: "artifacts", label: <>Artifacts <span>{run.files.length}</span></> },
                 ]}
                 onSelect={id => {
                   if (id !== "step") setTab(id);
-                  // Nothing chosen yet: a step that waits for a decision comes before the first one.
-                  s.select(id === "step" ? (selectedNode ?? workSteps.find(node => statuses[node.id] === "waiting_approval") ?? workSteps[0])?.id : undefined);
+                  s.select(id === "step" ? stepToOpen?.id : undefined);
                 }}
               />
               <PanelToggle panel={panel} />

@@ -175,6 +175,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
   const protectedStep = !!selectedNode && !canRemoveStep(selectedNode);
   const selectedEdge = selected?.startsWith("edge:") ? selected.slice(5) : undefined;
   const activeTab = selectedNode || selectedEdge ? "step" : tab;
+  const stepToOpen = selectedNode ?? graph?.nodes.find(node => node.type === "work_step");
   const lastError = s.runErrors;
   return (
     <div className="workflow-page">
@@ -327,10 +328,10 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
               <InspectorTabs
                 panel={panelId}
                 active={activeTab}
-                tabs={[{ id: "preview", label: "Preview" }, { id: "step", label: "Step", disabled: !graph }, { id: "plan", label: "Plan" }]}
+                tabs={[{ id: "preview", label: "Preview" }, { id: "step", label: "Step", disabled: !stepToOpen && !selectedEdge }, { id: "plan", label: "Plan" }]}
                 onSelect={id => {
                   if (id !== "step") setTab(id);
-                  select(id === "step" ? selectedNode?.id ?? graph?.nodes.find(node => node.type === "work_step")?.id : undefined);
+                  select(id === "step" ? stepToOpen?.id ?? selected : undefined);
                 }}
               />
               <PanelToggle panel={panel} />
@@ -678,9 +679,9 @@ function EdgeDetail({ graph, id }: { graph: Plan; id: string }) {
       <div className="eyebrow">CONNECTION</div>
       <h2>데이터와 의존성</h2>
       <p>
-        {name(edge.source_node)} · {edge.source_port}
+        {keepDots(`${name(edge.source_node)} · ${edge.source_port}`)}
         <ChevronRight size={12} />
-        {name(edge.target_node)} · {edge.target_port}
+        {keepDots(`${name(edge.target_node)} · ${edge.target_port}`)}
       </p>
       <p className="subtle">앞 단계의 결과가 다음 단계의 입력으로 전달됩니다.</p>
     </>

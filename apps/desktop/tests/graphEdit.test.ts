@@ -3,7 +3,7 @@ import { loadDraft, saveDraft } from "../src/app/graphDraftStorage";
 import { act, renderHook } from "@testing-library/react";
 import { useGraphEditor } from "../src/app/useGraphEditor";
 import { useGraphLayout } from "../src/app/useGraphLayout";
-import { defaultPositions } from "../src/components/Graph";
+import { cardHeight, defaultPositions } from "../src/components/Graph";
 import fixture from "../src/platform/browserDemo.fixture.json";
 import { connectionProblem, withoutStep } from "../src/domain/graphEdit";
 import type { Graph, Workflow } from "../src/domain/workspace";
@@ -122,6 +122,33 @@ it("spaces cards by the tallest each can get, and bands by their tallest column"
     expect(at(step("s2_0", { task }))).toEqual([[284, 25], [538, 25], [538, 217], [538, 383], [538, 571]]);
   // Names wrap between words: three words take three lines although their letters would fill only two.
   expect(at(step("s2_0", { name: "가나다라마바사아 자차카타파하가나 다라마바사아자차" }))[2]).toEqual([538, 231]);
+});
+
+// The most lines each name took in a browser, in nine font stacks of Chromium and WebKit (docs/validation/workflow-bar.md).
+it.each([
+  ["a wide letter", "m".repeat(270), 25],
+  ["short words of wide letters", Array(20).fill("mmm").join(" "), 7],
+  ["a word longer than its line after a short one", `회의록 ${"m".repeat(60)}`, 7],
+  ["percent signs", "%".repeat(40), 5],
+  ["emoji", "😀".repeat(40), 5],
+  ["a long word that Chromium breaks early, after its hyphens", "가나다-라마바사아자차카타파하거너더러-머버서어저처커터퍼허", 4],
+  ["line separators, which WebKit follows", "a\u2028b\u2028c", 3],
+])("never counts a card lower than it is drawn: %s", (_, name, lines) => {
+  expect(cardHeight({ id: "a", type: "work_step", name })).toBeGreaterThanOrEqual(126 + lines * 20);
+  // The next card of the column stays clear of it.
+  const plan = staged([2, 1], name);
+  const { s0_0: first, s0_1: second } = defaultPositions(plan);
+  expect(second.x).toBe(first.x);
+  expect(second.y - first.y).toBeGreaterThanOrEqual(126 + lines * 20 + 20);
+});
+
+it.each([
+  ["후보별 핵심 정보 추출", 1],
+  ["회의록에서 결정 사항과 담당자, 기한 추출", 2],
+  ["가나다라 마바사아 자차카타 파하가나 다라마바", 2],
+  ["세 가지 평가 기준별 점수와 근거를 한 표로 합친 비교 결과 작성", 3],
+])("does not make the card of an ordinary name taller than it needs: %s", (name, lines) => {
+  expect(cardHeight({ id: "a", type: "work_step", name })).toBe(126 + lines * 20);
 });
 
 it("keeps a saved arrangement until it is reset", () => {

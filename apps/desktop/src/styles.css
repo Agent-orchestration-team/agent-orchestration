@@ -128,6 +128,10 @@ textarea:focus,
 textarea {
   resize: vertical;
 }
+/* keepDots.tsx */
+.keep-dot {
+  white-space: nowrap;
+}
 h1,
 h2,
 h3,
@@ -311,6 +315,7 @@ code {
 .icon-button {
   width: 28px;
   height: 28px;
+  flex-shrink: 0;
   padding: 0;
   display: inline-grid;
   place-items: center;
@@ -1584,7 +1589,7 @@ code {
   color: var(--on-tint);
 }
 .inspector-footer {
-  padding: 16px 18px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -1823,6 +1828,7 @@ code {
   background: #f6f0e3;
 }
 .approval-actions fieldset {
+  flex: none;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -1833,6 +1839,20 @@ code {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+/* A name can be thousands of characters. The request above the box shows all of it. */
+.decision-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.decision {
+  display: flex;
+  align-items: flex-end;
+}
+.decision > :last-child {
+  flex: none;
+}
 .approval-actions label {
   display: inline-flex;
   align-items: center;
@@ -1840,7 +1860,7 @@ code {
   padding: 6px 14px 4px 0;
   cursor: pointer;
 }
-/* Only this part gives way when long names would leave no room for the request. */
+/* Only this part gives way when the box would leave no room for the request. */
 .approval-notes {
   min-height: 0;
   overflow: auto;

@@ -2,8 +2,9 @@ import { Home, Workflow, CirclePlay, Files, Settings, Plus, type LucideIcon } fr
 import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import type { Route, Screen } from "../app/routes";
-import { runStatus } from "../domain/approval";
-import { useQuery, type Item, type Query } from "../domain/workspace";
+import { dayLabel, shortTime } from "../domain/recordTime";
+import { runStatus } from "../domain/resumeDisplay";
+import { useQuery, type FileName, type Item, type Query } from "../domain/workspace";
 import { statusLabel } from "./ui";
 
 const nav = [
@@ -28,22 +29,20 @@ export function activeSection(screen: Screen): NavScreen {
 
 /** Today's records show the time and older ones the day: this short list has no day titles. */
 function recentTime(time: string) {
-  const date = new Date(time);
-  if (Number.isNaN(date.getTime())) return "시각 미확인";
-  const now = new Date();
-  if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
-  if (date.toDateString() === new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toDateString()) return "어제";
-  return date.toLocaleDateString("ko-KR", {
-    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric", month: "long", day: "numeric",
-  });
+  const day = dayLabel(time);
+  return day === "오늘" ? shortTime(time) : day;
 }
 
+// A run's draft and review have the same title and time, so their rows name the kind. A final answer needs no name.
+const recentKinds: Partial<Record<FileName, string>> = { "draft.md": "초안", "review.md": "검토 의견" };
+
+/** Two plans may hold the same run ID, so every key starts with the plan's own ID. */
 function recentRow(item: Item): { key: string; route: Route; detail?: string; hint?: string } {
   if (item.kind === "workflow") return { key: item.taskId, route: { screen: "workflow", taskId: item.taskId } };
   const route: Route = { screen: "run", taskId: item.taskId, runId: item.runId };
-  if (item.kind === "run") return { key: item.runId, route, detail: statusLabel(runStatus(item)) };
-  // A run's draft and review have the same title and time; the file name tells them apart.
-  return { key: `${item.runId}/${item.name}`, route, detail: recentTime(item.time), hint: `${item.title} · ${item.name}` };
+  if (item.kind === "run") return { key: `${item.taskId}/${item.runId}`, route, detail: statusLabel(runStatus(item)) };
+  const detail = [recentKinds[item.name], recentTime(item.time)].filter(Boolean).join(" · ");
+  return { key: `${item.taskId}/${item.runId}/${item.name}`, route, detail, hint: `${item.title} · ${item.name}` };
 }
 
 export function Sidebar({ expanded }: { expanded: boolean }) {

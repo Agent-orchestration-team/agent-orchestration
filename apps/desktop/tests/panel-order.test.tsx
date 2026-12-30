@@ -26,14 +26,17 @@ const tab = (name: string) => screen.getByRole("tab", { name });
 const active = () => screen.getAllByRole("tab").filter(item => item.getAttribute("aria-selected") === "true").map(item => item.textContent);
 const headings = () => all(":scope > h2, :scope > .inspector-section > h3, :scope > .intervention > h3", content()).map(item => item.textContent);
 
-function show(path: string, run: Run, workflow = {}, submit?: () => unknown) {
-  history.replaceState(null, "", path);
+function answer(run: Run, workflow = {}, submit?: () => unknown) {
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     if (command === "agent_task") return submit?.();
     const { action } = (args as { request: { action: string } }).request;
     const plan = { kind: "workflow", taskId: run.taskId, title: run.title, mode: "demo", status: "draft", time: run.time, request: "회의록을 정리해줘", goal: "결정 사항 정리", graph: run.graph, markdown: "본문", ...workflow };
     return { items: action === "get_run" ? [run] : action === "get_workflow" ? [plan, { ...run, steps: undefined }] : [], warnings: [] };
   });
+}
+function show(path: string, run: Run, workflow = {}, submit?: () => unknown) {
+  history.replaceState(null, "", path);
+  answer(run, workflow, submit);
   render(<App />);
 }
 async function openFlow(run: Run, submit?: () => unknown) {
@@ -66,6 +69,15 @@ describe("Preview", () => {
     act(() => useWorkspace.setState({ job: { kind: "run", title: run.title, taskId: run.taskId, startedAt: 0 } }));
     expect(content().firstElementChild).toHaveTextContent("실행 중입니다.");
     expect(content().children[1]).toHaveTextContent("필요한 자료");
+  });
+  it("never starts a line of a connection with a middle dot", async () => {
+    const run = await open();
+    const { source_node, source_port, target_node, target_port } = run.graph!.edges[0];
+    const name = (id: string) => run.graph!.nodes.find(node => node.id === id)!.name;
+    act(() => useWorkspace.getState().select("edge:0"));
+    const line = screen.getByRole("heading", { name: "데이터와 의존성" }).nextElementSibling!;
+    expect(line.textContent).toBe(`${name(source_node)} · ${source_port}${name(target_node)} · ${target_port}`);
+    expect(line.querySelectorAll(".keep-dot")).toHaveLength(2);
   });
   it("folds a request longer than four lines, and only that one", async () => {
     const height = vi.spyOn(Element.prototype, "scrollHeight", "get");
@@ -126,6 +138,53 @@ describe("the tabs", () => {
     fireEvent.keyDown(tab("Preview"), { key: "End" });
     expect(tab("Plan")).toHaveFocus();
     expect(active()).toEqual(["Plan"]);
+  });
+});
+
+describe("a plan without work steps", () => {
+  const empty = () => {
+    const run = finished();
+    const nodes = run.graph!.nodes.filter(node => node.type !== "work_step");
+    const [input, output] = nodes;
+    run.graph = { ...run.graph!, nodes, edges: [{ source_node: input.id, source_port: input.output_ports![0].name, target_node: output.id, target_port: output.input_ports![0].name }] };
+    return Object.assign(run, { steps: [], node_runs: undefined });
+  };
+  const skipsStep = (first: string, last: RegExp) => {
+    expect(tab("Step")).toBeDisabled();
+    fireEvent.click(tab("Step"));
+    expect(active()).toEqual([first]);
+    tab(first).focus();
+    fireEvent.keyDown(tab(first), { key: "ArrowRight" });
+    expect(document.activeElement).toHaveTextContent(last);
+    expect(document.activeElement).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+    expect(tab(first)).toHaveFocus();
+    expect(active()).toEqual([first]);
+  };
+  it("has no Step to open in a run until Input or Output is chosen", async () => {
+    const run = empty();
+    await openFlow(run);
+    skipsStep("Activity", /^Artifacts/);
+    act(() => useWorkspace.getState().select(run.graph!.nodes[0].id));
+    expect(tab("Step")).toBeEnabled();
+    expect(active()).toEqual(["Step"]);
+    expect(screen.getByRole("heading", { name: run.graph!.nodes[0].name })).toBeVisible();
+  });
+  it("has none in the preview and the editor either, and keeps a chosen connection open", async () => {
+    const run = empty();
+    show(`/workflows/${run.taskId}`, run);
+    await screen.findByRole("tab", { name: "Preview" });
+    skipsStep("Preview", /^Plan$/);
+    act(() => useWorkspace.getState().select("edge:0"));
+    fireEvent.click(tab("Step"));
+    expect(active()).toEqual(["Step"]);
+    expect(screen.getByRole("heading", { name: "데이터와 의존성" })).toBeVisible();
+    fireEvent.click(tab("Preview"));
+    fireEvent.click(screen.getByRole("button", { name: "편집" }));
+    skipsStep("Preview", /^Plan$/);
+    fireEvent.click(screen.getByRole("button", { name: "Steps" }));
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`01 ${run.graph!.nodes[0].name}`) }));
+    expect(active()).toEqual(["Step"]);
   });
 });
 
@@ -216,5 +275,54 @@ describe("the decision box", () => {
     expect(screen.queryByText("승인 선택")).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "거절" }));
     expect(screen.getByRole("button", { name: "거절 포함 결정 확인 · 1개" })).toBeEnabled();
+  });
+  it("shortens a long step name on screen only", async () => {
+    const run = waiting();
+    const long = "긴 이름 ".repeat(75).trim();
+    run.graph!.nodes.find(node => node.id === "review")!.name = long;
+    await openFlow(run);
+    act(() => useWorkspace.getState().select("review"));
+    fireEvent.click(screen.getByRole("radio", { name: "승인" }));
+    expect(screen.getByRole("group", { name: `${long} 단계 결정` })).toBe(box()!.querySelector("fieldset"));
+    const names = all(".decision-name", box()!);
+    expect(names.map(name => [name.title, name.textContent])).toEqual([[long, `${long} 단계 결정`], [long, long]]);
+    expect(names[1].parentElement!.textContent).toBe(`${long}\u00a0· 승인`);
+    expect(within(content()).getByText(`‘${long}’ 단계를 실행하기 전에 승인이 필요합니다.`)).toBeVisible();
+  });
+  it.each(["fails", "succeeds"])("shows what is being sent after leaving and coming back, only for that run, until it %s", async outcome => {
+    const run = waiting(), other = { ...waiting(), runId: "99999999-9999-4999-8999-999999999999" };
+    const next = "88888888-8888-4888-8888-888888888888";
+    const reply = { status: "completed", taskId: run.taskId, runId: next, mode: "demo", markdown: "끝난 결과", issues: [], recordPath: `/data/${run.taskId}/runs/${next}/execution.json` };
+    let settle!: () => void;
+    await openFlow(run, () => new Promise((resolve, reject) => {
+      settle = () => outcome === "fails" ? reject("failed") : resolve(reply);
+    }));
+    const box = () => [screen.getByRole("button", { name: /^승인 제출/ }).textContent, screen.getAllByRole<HTMLInputElement>("radio").find(radio => radio.checked)!.value];
+    const reopen = async (item: Run) => {
+      act(() => useWorkspace.getState().navigate({ screen: "runs" }));
+      // The run screen is only gone once the list has loaded.
+      await waitFor(() => expect(document.querySelector(".workflow-page")).toBeNull());
+      answer(item);
+      act(() => useWorkspace.getState().navigate({ screen: "run", taskId: item.taskId, runId: item.runId }));
+      fireEvent.click(await screen.findByRole("button", { name: "실행 흐름 보기" }));
+      act(() => useWorkspace.getState().select("review"));
+    };
+    act(() => useWorkspace.getState().select("review"));
+    fireEvent.click(screen.getByRole("radio", { name: "승인" }));
+    fireEvent.click(screen.getByRole("button", { name: "승인 제출 · 1개" }));
+    await reopen(run);
+    expect(box()).toEqual(["승인 제출 · 1개", "approve"]);
+    for (const radio of screen.getAllByRole("radio")) expect(radio).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "승인 제출 · 1개" }));
+    await reopen(other);
+    expect(box()).toEqual(["승인 제출 · 0개", "none"]);
+    expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === "agent_task")).toHaveLength(1);
+    await act(async () => settle());
+    await waitFor(() => expect(useWorkspace.getState().job).toBeUndefined());
+    expect(box()).toEqual(["승인 제출 · 0개", "none"]);
+    expect(!!useWorkspace.getState().approvalFailure).toBe(outcome === "fails");
+    act(() => useWorkspace.setState({ approvalFailure: undefined }));
+    await reopen(run);
+    expect(box()).toEqual(["승인 제출 · 0개", "none"]);
   });
 });

@@ -4,22 +4,30 @@ import type { Run } from "./workspace";
 export type PastRun = Run & {
   /** Which run of its task this is, counted from the first. Absent when the count cannot be trusted. */
   order?: number;
-  /** The same task has a newer run. */
+  /** The same task has a run with a later time. */
   rerun: boolean;
 };
 
 /**
  * Adds to each run its place among the runs of its task. `runs` is the reply of list_runs (newest first) and keeps
  * its order. `complete` is false when some records were not read: then no run is given a number.
+ * A run without a readable time leaves its task without numbers too, but the other times still tell which run came later.
  */
 export function pastRuns(runs: Run[], complete: boolean): PastRun[] {
-  const tasks = new Map<string, Run[]>();
-  for (const run of runs) tasks.set(run.taskId, [...(tasks.get(run.taskId) ?? []), run]);
+  const tasks = new Map<string, { items: Run[]; last: number; dated: boolean }>();
+  for (const run of runs) {
+    const task = tasks.get(run.taskId) ?? { items: [], last: -Infinity, dated: true };
+    const time = Date.parse(run.time);
+    task.items.push(run);
+    if (Number.isNaN(time)) task.dated = false;
+    else task.last = Math.max(task.last, time);
+    tasks.set(run.taskId, task);
+  }
   return runs.map(run => {
-    const items = tasks.get(run.taskId)!;
-    const at = items.indexOf(run);
-    const ordered = items.every(item => !Number.isNaN(Date.parse(item.time)));
-    return { ...run, order: ordered && complete ? items.length - at : undefined, rerun: ordered && at > 0 };
+    const { items, last, dated } = tasks.get(run.taskId)!;
+    // False for a run without a readable time: whether its task was run again after it is unknown.
+    const rerun = Date.parse(run.time) < last;
+    return { ...run, order: dated && complete ? items.length - items.indexOf(run) : undefined, rerun };
   });
 }
 

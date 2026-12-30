@@ -20,6 +20,9 @@
 .markdown-table-scroll { max-width: 100%; min-width: 0; overflow-x: auto; margin: 1em 0; }
 .markdown-content table { border-collapse: collapse; width: max-content; min-width: min(100%, 18rem); max-width: 100%; font-size: var(--font-size-body); }
 .markdown-content :is(th,td) { min-width: 0; padding: 10px 12px; border: 1px solid var(--border); white-space: normal; overflow-wrap: break-word; font-size: inherit; color: var(--text); }
+/* Only long words may break inside, so the table fits and other words stay whole (breakLongWords.ts). */
+.markdown-content .long-word { overflow-wrap: anywhere; }
+.markdown-content :is(th,td):has(.long-word) { min-width: 7rem; }
 .markdown-content th { font-weight: 650; background: var(--tint); }
 .markdown-content :is(blockquote, th, tr:nth-child(even)) { --secondary-text: var(--on-tint); }
 .markdown-content tr:nth-child(even) { background: var(--hover); }

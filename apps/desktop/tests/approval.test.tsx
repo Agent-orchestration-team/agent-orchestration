@@ -3,7 +3,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/app/App";
 import { useWorkspace } from "../src/app/store";
-import { keepDots } from "../src/components/keepDots";
 import { ApprovalRequestBox } from "../src/features/Run";
 import { formatTime, type NodeRun, type Run } from "../src/domain/workspace";
 import waitingReplies from "./fixtures/approval-waiting-reply.json";
@@ -103,7 +102,7 @@ describe("a run that waits for approval (spec 5.6.1, 5.6.2)", () => {
     expect(text).toEqual([
       "승인 요청", "‘review’ 단계를 실행하기 전에 승인이 필요합니다.", "목적: 목적", "확인 이유: 보내기 전에 확인",
       `${formatTime("2026-12-22T00:00:00.000Z")}에 요청`, "승인하면 받는 자료 2개",
-      keepDots("IN · in_a · a의 result · 4자") + "a 결과", keepDots("IN · in_input · 입력의 source · 5자") + "원본 자료",
+      "IN · in_a · a의 result · 4자a 결과", "IN · in_input · 입력의 source · 5자원본 자료",
       // The waiting step is the final review itself: nothing else is left to stop.
       "거절하면", "최종 검토를 할 수 없어, 최종 결과 없이 실행이 끝납니다.",
     ]);
@@ -124,7 +123,7 @@ describe("a run that waits for approval (spec 5.6.1, 5.6.2)", () => {
     select("review");
     const details = Array.from(boxes(inspector())[0].querySelectorAll("details"));
     expect(details.map(item => item.querySelector("summary")!.textContent)).toEqual([
-      keepDots("IN · in_input · 입력의 source · 5자"), keepDots(`IN · in_a · a의 result · ${long.length.toLocaleString()}자`)]);
+      "IN · in_input · 입력의 source · 5자", `IN · in_a · a의 result · ${long.length.toLocaleString()}자`]);
     expect(details.some(item => item.open)).toBe(false);
     expect(details[1].querySelector("pre")!.textContent).toBe(long);
   });
@@ -468,10 +467,10 @@ describe("the runs a rejection made (spec 5.6.4~5.6.6)", () => {
     expect(heading()).toBe("");
     expect(within(overview()).getByText("거절한 단계 1개를 빼고 만든 결과입니다: ‘a’. 빠진 갈래의 내용은 결과에 들어 있지 않습니다.")).toBeVisible();
     expect(metrics()).toEqual(["3/5 완료 단계", "1 거절한 단계", "1 결과물", "3 시도"]);
-    expect(within(overview()).getByText("Run 00000000에서 ‘a’을(를) 거절하고 이어 실행했습니다 · 결과를 다시 쓴 단계 1개").className).toBe("subtle");
+    expect(all(".subtle", overview()).map(line => line.textContent)).toContain("Run 00000000에서 ‘a’을(를) 거절하고 이어 실행했습니다 · 결과를 다시 쓴 단계 1개");
     expect(main().getByText("RESULT · DEMO · 승인 결정 후 이어한 실행")).toBeVisible();
     expect(main().getByText("answer.md · 최종 답변 · 부분 결과")).toBeVisible();
-    expect(main().getByText(/^Run 00000000 · 계획 00000000 · Run 00000000에서 이어함 · 변경되지 않는 실행 기록$/)).toBeVisible();
+    expect(all("main p").map(line => line.textContent)).toContain("Run 00000000 · 계획 00000000 · Run 00000000에서 이어함 · 변경되지 않는 실행 기록");
     fireEvent.click(screen.getByRole("button", { name: "실행 흐름 보기" }));
     expect(main().getByText("WORKFLOW RUN · DEMO · 승인 결정 후 이어한 실행 · 읽기 전용 기록")).toBeVisible();
     expect(cardText("a")).toEqual(["승인을 거절해서 실행하지 않은 단계입니다.", "건너뜀"]);
@@ -516,7 +515,7 @@ describe("the runs a rejection made (spec 5.6.4~5.6.6)", () => {
     run.approvals!.push({ ...run.approvals![0], node_id: "a", decision: "approved" }, { ...run.approvals![0], node_id: "review", decision: "approved" });
     update(run, "review", { status: "skipped", blocked_by: undefined });
     await open(run);
-    expect(within(overview()).getByText("Run 00000000에서 ‘a’ 외 1개을(를) 승인하고 ‘b’을(를) 거절해 이어 실행했습니다 · 결과를 다시 쓴 단계 1개")).toBeVisible();
+    expect(all(".subtle", overview()).map(line => line.textContent)).toContain("Run 00000000에서 ‘a’ 외 1개을(를) 승인하고 ‘b’을(를) 거절해 이어 실행했습니다 · 결과를 다시 쓴 단계 1개");
     fireEvent.click(screen.getByRole("button", { name: "실행 흐름 보기" }));
     expect(cardText("a")).toEqual(["목적", "완료 · 재사용됨", "승인함"]);
     expect(cardText("review")).toEqual(["실행이 멈춰서 실행하지 않았습니다.", "건너뜀", "승인함"]);
@@ -690,7 +689,7 @@ it("runs and counts the saved plan when the app opens again with an edited copy 
   expect(cardText("a")).toContain("승인 후 실행");
   await asksForSavedPlan();
   click("편집본 열기");
-  expect(screen.getByText(/^편집본 저장됨/)).toBeVisible();
+  expect(document.querySelector(".workflow-title")).toHaveTextContent(/편집본 저장됨/);
   expect(all(".graph-step strong").map(name => name.textContent)).not.toContain("a");
   await asksForSavedPlan();
 });

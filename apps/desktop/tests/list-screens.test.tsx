@@ -47,7 +47,7 @@ function open(path: string) {
 }
 const main = () => within(screen.getByRole("main"));
 /** The texts of a row, column by column. */
-const row = (name: RegExp) => Array.from(main().getByRole("button", { name }).querySelectorAll("strong, small, .status"), part => part.textContent!.replace(/\u00a0/g, " "));
+const row = (name: RegExp) => Array.from(main().getByRole("button", { name }).querySelectorAll("strong, small, .status"), part => part.textContent);
 
 it("writes days without seconds and keeps unreadable times in one group", () => {
   const times = [at(2026, 11, 29, 0, 1), at(2026, 11, 28, 23, 59), at(2026, 11, 27, 9, 0), at(2025, 11, 27, 9, 0), "언제인지 모름", ""];
@@ -58,7 +58,7 @@ it("writes days without seconds and keeps unreadable times in one group", () => 
 
 it("tells each plan's runs, its last state and what stopped it", async () => {
   open("/workflows");
-  await main().findByText(/실행 3번/);
+  await main().findByRole("button", { name: /실행 3번/ });
   expect(main().getByRole("heading", { level: 1 })).toHaveTextContent("Workflows 5");
   expect(row(/비교 보고서/)).toEqual(["비교 보고서", "실행 3번 · 마지막 실행 승인 대기 · 결정함", "오늘 오후 2:42"]);
   expect(row(/회의록 정리본/)).toEqual(["회의록 정리본", "아직 실행하지 않음", "오늘 오후 2:42"]);
@@ -87,7 +87,7 @@ it("keeps the plans when the runs cannot be read, and reads them again", async (
   open("/workflows");
   expect(await main().findByText(/저장 기록을 조회하지 못했습니다/)).toBeVisible();
   expect(row(/비교 보고서/)).toEqual(["비교 보고서", "오늘 오후 2:42"]);
-  expect(main().queryByText(/아직 실행하지 않음/)).toBeNull();
+  expect(screen.getByRole("main")).not.toHaveTextContent("아직 실행하지 않음");
   lists.list_runs = good;
   fireEvent.click(main().getByRole("button", { name: "다시 조회" }));
   expect(await main().findByText("아직 실행하지 않음")).toBeVisible();
@@ -157,6 +157,7 @@ it("groups the search by kind and tells how many were found and shown", async ()
   open("/");
   fireEvent.click(screen.getByRole("button", { name: "검색" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Workspace 검색" }));
+  expect(dialog.getByRole("textbox", { name: "계획 또는 실행" })).toHaveAttribute("placeholder", "검색어를 입력하세요");
   const group = (name: string) => within(dialog.getByRole("region", { name }));
   expect(await group("계획").findByText("7개 가운데 5개")).toBeVisible();
   expect(group("계획").getAllByRole("button")).toHaveLength(5);
@@ -198,7 +199,7 @@ async function openRuns(items = history_, warnings: unknown[] = []) {
 }
 /** The rows inside a named part, each as its texts. */
 const rows = (part: HTMLElement) =>
-  Array.from(part.querySelectorAll(".record-row"), item => Array.from(item.querySelectorAll(".status, strong, small, .run-action"), text => text.textContent!.replace(/\u00a0/g, " ")).filter(Boolean));
+  Array.from(part.querySelectorAll(".record-row"), item => Array.from(item.querySelectorAll(".status, strong, small, .run-action"), text => text.textContent).filter(Boolean));
 
 it("puts the runs that ask for something first and says where each leads", async () => {
   await openRuns();
@@ -239,8 +240,8 @@ it("does not say a decided run was run again, though its task goes on in a next 
 
 it("numbers no run when some records were not read", async () => {
   await openRuns(history_, [warning]);
-  expect(main().queryByText(/번째 실행/)).toBeNull();
-  expect(main().getByText(/^그 뒤 다시 실행함/)).toBeVisible();
+  expect(screen.getByRole("main")).toHaveTextContent("그 뒤 다시 실행함");
+  expect(screen.getByRole("main")).not.toHaveTextContent("번째 실행");
 });
 
 it("finds runs by title, number and state, and keeps the place each has in its task", async () => {
@@ -259,4 +260,37 @@ it("finds runs by title, number and state, and keeps the place each has in its t
 it("asks nothing for a run that is still recorded as running, and trusts no order without a time", () => {
   const items = pastRuns([run(1, id(1), { status: "running" }), run(2, id(1), { status: "failed", time: "언제인지 모름" })] as Run[], true);
   expect(items.map(item => [item.order, item.rerun, runTodo(item)?.action])).toEqual([[undefined, false, undefined], [undefined, false, "원인 보기"]]);
+});
+
+it("knows a run was run again although another run of its task has no readable time", async () => {
+  // As the query sorts them: times are compared as text, so the unreadable one comes first.
+  const lost = run(1, id(1), { title: "비교 보고서", status: "failed", time: "시각 미확인" });
+  const done = run(2, id(1), { title: "비교 보고서", files: ["answer.md"], time: at(2026, 11, 29, 12, 0) });
+  const failed = run(3, id(1), { title: "비교 보고서", status: "failed", time: at(2026, 11, 29, 10, 0) });
+  await openRuns([lost, done, failed]);
+  // Whether the run without a time was run again is unknown, so it still asks. No run is given a number.
+  const waiting = within(main().getByRole("region", { name: "확인할 실행 1" }));
+  expect(waiting.getByRole("button")).toHaveAttribute("title", `Run ${lost.runId}`);
+  expect(rows(main().getByRole("region", { name: "지난 실행 2" }))).toEqual([
+    ["완료", "비교 보고서", "결과물 1개", "오후 12:00"],
+    ["실패", "비교 보고서", "그 뒤 다시 실행함", "오전 10:00"],
+  ]);
+  // The place in the reply does not matter.
+  const judged = (items: unknown[]) => pastRuns(items as Run[], true).map(item => [item.runId, item.order, item.rerun]);
+  const expected = [[lost.runId, undefined, false], [done.runId, undefined, false], [failed.runId, undefined, true]];
+  expect(judged([lost, done, failed])).toEqual(expected);
+  expect(judged([done, failed, lost])).toEqual([expected[1], expected[2], expected[0]]);
+});
+
+it("tells apart runs of two tasks that have the same number", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const same = (n: number, status: string) => run(n, id(n), { runId: id(200), status });
+    await openRuns([same(1, "failed"), same(2, "failed"), same(3, "completed"), same(4, "completed")]);
+    fireEvent.click(screen.getByRole("button", { name: "검색" }));
+    expect(await within(await screen.findByRole("dialog")).findByText("4개 가운데 4개")).toBeVisible();
+    expect(errors.mock.calls.filter(call => String(call[0]).includes("same key"))).toEqual([]);
+  } finally {
+    errors.mockRestore();
+  }
 });

@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "test:typecheck": "tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p e2e/tsconfig.json",
+    "test:e2e": "pnpm run build && playwright test",
+    "test:e2e:install": "playwright install --only-shell chromium",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -24,6 +26,7 @@
     "zustand": "5.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@tauri-apps/cli": "2.12.4",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "7.0.1",

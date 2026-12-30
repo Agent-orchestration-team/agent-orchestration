@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
-import { CirclePlay, Search, Workflow, X } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { CirclePlay, Workflow, X } from "lucide-react";
+import { SearchField } from "../components/RecordList";
 import { Sidebar } from "../components/Sidebar";
 import { Titlebar } from "../components/Titlebar";
 import { Dialog, statusLabel } from "../components/ui";
@@ -49,6 +50,9 @@ function SearchGroup<T>({ title, list, items, none, row }: {
 function SearchDialog({ onClose }: { onClose(): void }) {
   const s = useWorkspace(useShallow(state => ({ navigate: state.navigate, revision: state.revision })));
   const [query, setQuery] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  // Runs after Dialog has opened: showModal() gives the focus to the first button, whatever autoFocus asked for.
+  useEffect(() => field.current?.focus(), []);
   const workflows = useQuery({ action: "list_workflows" }, s.revision);
   const runs = useQuery({ action: "list_runs" }, s.revision);
   const term = query.trim().toLowerCase();
@@ -59,10 +63,7 @@ function SearchDialog({ onClose }: { onClose(): void }) {
   };
   return (
     <Dialog title="Workspace 검색" onClose={onClose}>
-      <label className="search-field">
-        <Search size={15} aria-hidden="true" />
-        <input autoFocus aria-label="계획 또는 실행" value={query} onChange={e => setQuery(e.target.value)} placeholder="검색어를 입력하세요" />
-      </label>
+      <SearchField ref={field} label="계획 또는 실행" placeholder="검색어를 입력하세요" value={query} onChange={setQuery} />
       <div className="search-results">
         <SearchGroup
           title="계획"
@@ -83,7 +84,7 @@ function SearchDialog({ onClose }: { onClose(): void }) {
           items={(runs.page?.items ?? []).filter(item => item.kind === "run").filter(item => match(`${item.title} ${item.runId}`))}
           none={term ? "검색 결과가 없습니다" : "아직 실행 이력이 없습니다"}
           row={item => (
-            <button className="record-row search-row" key={item.runId} title={item.title} onClick={() => go({ screen: "run", taskId: item.taskId, runId: item.runId })}>
+            <button className="record-row search-row" key={`${item.taskId}/${item.runId}`} title={item.title} onClick={() => go({ screen: "run", taskId: item.taskId, runId: item.runId })}>
               <CirclePlay size={16} strokeWidth={1.6} aria-hidden="true" />
               <strong>{item.title}</strong>
               <small>{`${statusLabel(runStatus(item))} · ${dayTime(item.time)}`}</small>

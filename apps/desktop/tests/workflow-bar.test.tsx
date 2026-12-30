@@ -132,12 +132,15 @@ it("orders the toolbar and keeps discarding away from the button that folds the 
 // Vitest leaves imported CSS empty, so the file is read.
 const { readFileSync } = await vi.importActual<{ readFileSync(path: string, encoding: "utf8"): string }>("node:fs");
 const styles = readFileSync("src/styles.css", "utf8");
-/** The declarations of a rule, inside the block that starts with `within` if given. */
-function rule(selector: string, within = "") {
-  const from = styles.indexOf(within);
-  const at = styles.indexOf(`${selector} {`, from);
-  expect([from, at]).not.toContain(-1);
-  return styles.slice(styles.indexOf("{", at) + 1, styles.indexOf("}", at)).trim().split(/;\s*/).filter(Boolean);
+/** The declarations of a rule that hold where the container is this wide. */
+function rule(selector: string, width = Infinity) {
+  // Leaves the content of a container block only if the block applies at this width.
+  const open = /^@container \(max-width: (\d+)px\) \{\n([\s\S]*?)^\}\n/gm;
+  const css = styles.replace(open, (_, limit, content) => (width <= Number(limit) ? content : ""));
+  expect(css).not.toContain("@container");
+  return Array.from(css.matchAll(/([^{}]*)\{([^{}]*)\}/g))
+    .filter(([, selectors]) => selectors.replace(/\/\*[\s\S]*?\*\//g, "").split(/,\n/).some(item => item.trim() === selector))
+    .flatMap(([, , declarations]) => declarations.trim().split(/;\s*/).filter(Boolean));
 }
 
 it("gives the toolbar the whole width when the panel floats, and starts the panel under it", async () => {
@@ -152,14 +155,19 @@ it("gives the toolbar the whole width when the panel floats, and starts the pane
     expect(Array.from(grid.children, item => item.className)).toEqual([expect.stringContaining("canvas-side"), "inspector"]);
     expect(find(".canvas-side")!.firstElementChild!.className).toBe("canvas-toolbar");
   }
-  expect(rule("\n.canvas-toolbar")).toContain("height: var(--toolbar-height)");
+  expect(rule(".canvas-toolbar")).toContain("height: var(--toolbar-height)");
   expect(rule(".inspector-over > .inspector")).toContain("inset: var(--toolbar-height) 0 0 auto");
   // Only what is under the toolbar gives way to the panel.
   expect(rule(".inspector-over :is(.graph-container, .canvas-caption)")).toEqual(["margin-right: var(--inspector-width)"]);
   expect(styles).not.toMatch(/\.inspector-over \.canvas-(side|toolbar)/);
   // So there is room for the text of the button that discards, which turns into an icon below 640px.
   expect(button("편집본 버리기").textContent).toBe("편집본 버리기");
-  expect(rule(".discard-draft > span", "@container (max-width: 639px)")).toEqual(["display: none"]);
+  for (const width of [640, 690, Infinity]) {
+    expect(rule(".discard-draft > span", width)).toEqual([]);
+    expect(rule(":is(.discard-draft, .edit-connection) > svg", width)).toEqual(["display: none"]);
+  }
+  expect(rule(".discard-draft > span", 639)).toEqual(["display: none"]);
+  expect(rule(".discard-draft > svg", 639)).toEqual(["display: block"]);
   width.mockRestore();
 });
 
@@ -173,15 +181,19 @@ it("can show the buttons of a chosen connection as icons without losing their na
     expect([button(name).title, button(name).querySelector("span")!.textContent]).toEqual([name, name]);
     expect(icon(name)).toMatch(/lucide/);
   }
-  const narrow = "@container (max-width: 559px)";
-  expect(rule(".edit-connection > svg", narrow)).toEqual(["display: block"]);
-  expect(rule(".canvas-toolbar:has(.edit-connection) .view-tabs span", narrow)).toEqual(["display: none"]);
+  // Only the name goes out of sight, and only below 560px.
+  for (const text of [".edit-connection > span", ".canvas-toolbar:has(.edit-connection) .view-tabs span"]) {
+    expect(rule(text, 559)).toEqual(["display: none"]);
+    for (const width of [560, 639, Infinity]) expect(rule(text, width)).toEqual([]);
+  }
+  expect(rule(".edit-connection > svg", 559)).toEqual(["display: block"]);
+  for (const width of [560, 639, Infinity]) expect(rule(".edit-connection > svg", width)).toEqual([]);
   expect(button("연결 삭제").className).toContain("danger");
   expect(icon("연결 삭제")).not.toBe(icon("편집본 버리기"));
   expect(["Canvas", "Steps"].map(name => button(name).getAttribute("aria-pressed"))).toEqual(["false", "true"]);
   expect(button("Steps").className).toBe("active");
   // The toolbar has a fixed height and never wraps, so choosing a connection does not move the canvas.
-  expect(rule("\n.canvas-toolbar .actions")).toContain("flex-wrap: nowrap");
+  expect(rule(".canvas-toolbar .actions")).toContain("flex-wrap: nowrap");
 });
 
 it("puts the zoom buttons under the canvas, on the plan and on the run flow", async () => {
