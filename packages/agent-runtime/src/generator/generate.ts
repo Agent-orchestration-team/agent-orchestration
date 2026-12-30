@@ -67,8 +67,8 @@ export async function generateWorkflow(raw: unknown, provider: GenerationProvide
           account(reply.usage); break;
         } catch (e) {
           account(e instanceof GenerationError ? e.usage : null);
-          if (combined.aborted || !(e instanceof GenerationError) || !e.retryable || record.stats.api_retries >= limits.maxApiRetries) throw e;
-          record.stats.api_retries++;
+          if (combined.aborted || !(e instanceof GenerationError) || !(e.retryable || e.code === 'INCOMPLETE_RESPONSE') || record.stats.api_retries >= limits.maxApiRetries) throw e;
+          record.stats.api_retries++; // Connection errors and cut-off answers share one limit, so a plan never costs more than it allows (KAN-104).
           await delay(limits.retryDelayMs * record.stats.api_retries, undefined, { signal: combined });
         }
       }

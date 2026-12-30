@@ -31,9 +31,9 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 
 화면의 실행 요청은 `desktopTask`(`src/task/desktop.ts:39`)로 들어옵니다. 저장된 계획을 읽고, `runTask`(`src/task/session.ts:9-16`)를 거쳐 `executeDraft`를 부릅니다.
 
-1. **단계 호출 함수 만들기**(`src/task/desktop.ts:67-73`): `StepCall`은 `(prompt, signal, responseSchema) => Promise<string>`입니다(`src/execution/run.ts:10`).
-   - Demo: 프롬프트 JSON을 읽어 고정 응답을 만듭니다(`src/task/desktop.ts:68-70`).
-   - Live: `runModel`을 부릅니다(`src/task/desktop.ts:72`). 시스템 지시문은 호출하는 쪽이 정합니다(같은 줄. CLI는 다른 문구, `src/execution/cli.ts:43`).
+1. **단계 호출 함수 만들기**(`src/task/desktop.ts:67-73`): `StepCall`은 `(prompt, signal, output?) => Promise<string | {text, usage}>`입니다(`src/execution/step.ts`의 `StepCall`, KAN-106 기준). 글자만 돌려주면 사용량을 전하지 않는다는 뜻입니다.
+   - Demo: 프롬프트 JSON을 읽어 고정 응답을 글자로 돌려줍니다(`src/task/desktop.ts:68-70`).
+   - Live: `runModel`을 부르고 글과 사용량을 함께 돌려줍니다(`src/task/desktop.ts:72`). 시스템 지시문은 호출하는 쪽이 정합니다(같은 줄. CLI는 다른 문구, `src/execution/cli.ts:43`).
 2. **원 요청을 입력으로 넣기:** `user_request` 포트에 원 요청을 넣습니다(`src/task/session.ts:15`).
 3. **계획 다시 검증:** `validateDraft`(`src/execution/run.ts:46-48`).
 4. **준비 검사:** `assessReadiness`가 막으면 모델을 부르지 않고 끝납니다(`src/execution/run.ts:53-59`). 도구가 필요한 단계는 여기서 `TOOLS_NOT_SUPPORTED`로 막힙니다(`src/execution/readiness.ts:15-16`).
@@ -45,6 +45,7 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 10. **응답 해석:** JSON 파싱(`src/execution/run.ts:116`, `src/execution/errors.ts:18-23`) → 계약 검사(`src/execution/run.ts:118`) → 기록·저장(`:120-122`).
 11. **검토·자동 수정:** 최종 검토가 `needs_revision`이면 마지막 작업 노드와 검토 노드를 다시 대기열 앞에 넣습니다(`src/execution/run.ts:123-134`). 한도(기본 2, 최대 3, `:19`)를 넘으면 `needs_review`로 끝납니다(`:124`).
 12. **실패 분류:** 실패한 단계(phase)에 따라 오류 코드를 정합니다(`src/execution/run.ts:138-156`). 내용은 3장에 정리했습니다.
+13. **최종 결과(KAN-105):** Output 노드에 닿으면 `finalOutput`(`src/execution/final-output.ts`)이 검토의 답에 검토한 결과물이 들어 있는지 글자로 견줍니다. 의견뿐이면 검토가 읽은 결과물을 최종 결과로 쓰고, 끝 작업의 결과가 통째로 빠졌으면 안내와 함께 뒤에 붙입니다. 모델 호출은 늘지 않습니다. 규칙과 한계는 [최종 결과 고르기](../../packages/agent-runtime/docs/final-output.md)에 있습니다.
 
 ### 1.3 계획 생성 쪽(비교용)
 
@@ -59,21 +60,24 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 
 ### 2.1 지금 코드
 
-**단계 문맥의 내용과 순서** — `JSON.stringify` 한 번으로 만듭니다(`src/execution/run.ts:95-108`). 키 순서는 다음과 같습니다.
+**단계 문맥의 내용과 순서** — `JSON.stringify` 한 번으로 만듭니다(`src/execution/context.ts`의 `buildStepContext`). 키 순서는 다음과 같습니다.
 
 | 순서 | 키 | 내용 |
 | ---: | --- | --- |
 | 1 | `node` | `{id, name}` |
 | 2 | `intent` | 계획의 목적·산출물·필수 조건(계획 전체에 하나) |
-| 3 | `task` | 이 노드의 작업 정의 전체(`kind`·`purpose`·`instructions`·`completion_criteria` 등) |
+| 3 | `task` | 이 노드의 작업 정의 전체(`kind`·`purpose`·`instructions`·`completion_criteria` 등). 승인 표시(`hitl_policy`·`hitl_reason`)는 뺌 |
 | 4 | `inputs` | 연결로 받은 포트별 값. 수정 회차에는 `{}` |
-| 5 | `revision` | 수정 회차에만: 이전 산출물·검토 지적·원본 입력(`:128-130`) |
+| 5 | `revision` | 수정 회차에만: 이전 산출물·검토 지적·원본 입력(`src/execution/run.ts`가 만듦) |
 | 6 | `review_round` | 지금까지의 수정 횟수 |
-| 7 | `revision_rules` | 고정 문구 |
-| 8 | `output_ports` | 이 노드의 출력 포트 선언 |
-| 9 | `target_output_chars`, `length_guidance` | 후속 단계가 있는 포트만: 포트별 목표 글자 수(`:86-94,103-104`) |
-| 10 | `example`, `contract` | 응답 예시와 필드 설명 |
-| 11 | `rules` | 고정 규칙 문구(언어, 근거 인용, 입력 속 지시 무시, 검토 판정 규칙) |
+| 7 | `missing_inputs`, `missing_rules` | 일부 입력 없이 도는 단계만: 빠진 입력과 고정 문구(KAN-49) |
+| 8 | `request_updates`, `request_updates_rules` | 고친 계획의 목적·결과물·조건·가정이 처음 계획과 다를 때만: 달라진 내용과 고정 문구(KAN-103) |
+| 9 | `revision_rules` | 고정 문구 |
+| 10 | `output_ports` | 이 노드의 출력 포트 선언 |
+| 11 | `target_output_chars`, `length_guidance` | 후속 단계가 있는 포트만: 포트별 목표 글자 수(`outputLengthTargets`) |
+| 12 | `example`, `contract` | 응답 예시와 필드 설명 |
+| 13 | `review_notes_rules` | 최종 검토만: 검토 의견은 `review_notes`에, 결과물과 그 한계는 `outputs`에 적으라는 고정 문구(KAN-105) |
+| 14 | `rules` | 고정 규칙 문구(언어, 근거 인용, 입력 속 지시 무시, 검토 판정 규칙) |
 
 시스템 지시문은 문맥에 들어가지 않습니다. 호출하는 쪽이 따로 넘깁니다(`src/task/desktop.ts:72`).
 
@@ -149,6 +153,7 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 
 - `outputs`는 출력 포트 이름을 키로 갖고, 모든 포트가 필수입니다. 선택 포트는 빈 문자열을 허용합니다.
 - `verdict`는 검토 노드만 `pass`·`needs_revision`이고, 나머지는 `null`입니다.
+- 최종 검토에만 `review_notes`(의견 문자열 배열, 최대 30개)가 `outputs` 앞에 하나 더 있습니다(KAN-105). Runtime은 이 값을 읽거나 저장하지 않습니다.
 - `issues`는 최대 30개입니다(`src/execution/schema.ts:3-15`).
 
 **응답 검증은 두 겹입니다.**
@@ -298,7 +303,7 @@ HTTP 공통 처리(시간 제한·크기 상한·리다이렉트·원문 차단)
 
 **두 계약의 통합** — **[확정 D1]** 하나로 합칩니다. KAN-17이 계약과 단계 실행 쪽을, KAN-16이 계획 생성 쪽 이전을 맡습니다.
 
-**[제안] 사용량·재시도** — 단계 실행도 사용량을 받아 단계 기록에 남길 수 있게 계약에 자리를 둡니다. 실행 기록 형식에 필드를 더하는 일은 앱 연결 계약과 함께 정합니다(D1). 재시도 정책은 Provider가 아니라 호출하는 쪽(단계 실행·계획 생성)이 `retryable`을 보고 정합니다. 계획 생성은 지금 이렇게 하고 있습니다(`src/generator/generate.ts:70`). 단계 실행의 API 재시도는 KAN-40(KAN-29 다음 단계)에서 넣습니다(D7 확정). `runStep`의 `retryable`도 그때 더합니다(6.1 표 6번).
+**사용량·재시도** — 단계 실행도 사용량을 받아 시도(Attempt) 기록에 남깁니다(KAN-106). 기록 형식은 [Runtime Sidecar 계약](runtime-sidecar-contract.md) 3.10의 「토큰 사용량」에 있습니다. **[제안]** 재시도 정책은 Provider가 아니라 호출하는 쪽(단계 실행·계획 생성)이 `retryable`을 보고 정합니다. 계획 생성은 지금 이렇게 하고 있고, `retryable`이 아닌 끊긴 답(`incomplete`)도 같은 횟수 안에서 다시 시도합니다(KAN-104, `src/generator/generate.ts:70`). 단계 실행의 API 재시도는 KAN-40(KAN-29 다음 단계)에서 넣습니다(D7 확정). `runStep`의 `retryable`도 그때 더합니다(6.1 표 6번).
 
 **출력 토큰 한도** — **[확정 D9]** 단계 실행의 출력 토큰 한도는 고정값(`src/run.ts:19`)이 아니라 단계 계약의 설정값(`maxOutputTokens`)으로 두고, 기본값은 8,192로 합니다. 학교 Gateway의 값(지금 16,384)은 결정에 언급이 없어 9장에 확인할 것으로 남겼습니다.
 
@@ -373,18 +378,18 @@ HTTP 공통 처리(시간 제한·크기 상한·리다이렉트·원문 차단)
 | --- | --- | --- |
 | 무엇을 언제 | 다음 노드 고르기, 입력 모으기, 병렬·순서, 취소·시간 제한 | — |
 | 단계 상태 | `step.status` 이벤트(`Running`·`Completed`·`Attention`·`Failed`·`Cancelled`·`Skipped`. PR #67 브랜치 `src/execution/run.ts`의 `StepStatus`) | 상태를 직접 내지 않음. 결과·오류를 돌려줄 뿐 |
-| 기록 | `ExecutionRecord`·체크포인트 저장(`src/execution/run.ts:20-34,38-41`) | 단계 결과(`outputs`·`verdict`·`issues`), 사용량, 도구 기록을 돌려줌 |
+| 기록 | `ExecutionRecord`·체크포인트 저장(`src/execution/run.ts:20-34,38-41`) | 단계 결과(`outputs`·`verdict`·`issues`), 도구 기록을 돌려줌. 사용량은 `onUsage`로 알림(KAN-106) |
 | 검토·자동 수정 | 다시 돌릴 노드 정하기, 한도(`src/execution/run.ts:123-134`) | 검토 판정(`verdict`·`issues`)을 내는 것까지 |
 | 문맥·출력·Provider | — | 2·3·4장 |
 
 **경계면: `runStep`** — **[확정 D4]** 단계 하나를 부르는 함수 하나로 정합니다. KAN-29 ②가 이 경계를 먼저 만들었습니다(브랜치 `feat/KAN-29-parallel-run-model` @13fb4da, `src/execution/step.ts`. `develop`에는 아직 없음). 이 절의 줄 번호는 그 커밋 기준입니다. 동작을 바꾸지 않으려고 가장 작은 모양으로 만들었으므로, 아래에 **지금 모양**(구현)과 **가려는 모양**(제안)을 나눠 적습니다. 가려는 모양의 필드는 해당 작업이 정합니다.
 
-**지금 모양** (`src/execution/step.ts:7,13,18-40,62`)
+**지금 모양** (`src/execution/step.ts`의 `StepCall`·`StepRequest`·`StepResult`·`runStep`. 아래 블록은 처음 만든 커밋이 아니라 KAN-106의 코드에 맞춘 것입니다)
 
 ```
 runStep(request: StepRequest, call: StepCall) -> Promise<StepResult>
 
-StepCall = (prompt, signal, responseSchema?) -> Promise<string>   // 모델 호출. Runtime이 넘김
+StepCall = (prompt, signal, output?) -> Promise<string | {text, usage | null}>   // 모델 호출. Runtime이 넘김. output은 요청할 답 형식(이름과 JSON Schema)
 
 StepRequest
 ├─ node             // id, name, task, output_ports (input_ports는 넘기지 않음)
@@ -392,28 +397,33 @@ StepRequest
 ├─ inputs           // 포트별 값. 필수 입력 검사(MISSING_STEP_INPUT)는 Runtime이 먼저 함
 ├─ revision         // StepRevision | null
 ├─ reviewRound      // 이 실행의 자동 수정 횟수
+├─ missing?         // 비운 채 도는 입력 [{port, source_node, reason}] (KAN-49)
+├─ rejection?       // 그 입력이 거절 때문에 비었는지 (KAN-72)
+├─ requestUpdates?  // 고친 계획이 처음 계획과 달라진 것 (KAN-103)
 ├─ limits
 │  ├─ contextChars  // 문맥 한도 (40,000)
 │  └─ outputChars   // 포트별 목표 글자 수. 후속 단계 fan-in으로 Runtime이 계산(src/execution/run.ts:114-124)
+├─ sources?         // 입력이 온 곳. 문맥 한도 초과를 설명할 때만 씀
 ├─ signal
-└─ beforeCall?      // 문맥 검사 뒤·모델 호출 전에 Runtime이 체크포인트 저장과 Running 보고. 오류는 그대로 던짐
+├─ beforeCall?      // 문맥 검사 뒤·모델 호출 전에 Runtime이 체크포인트 저장과 Running 보고. 오류는 그대로 던짐
+└─ onUsage?         // 모델 호출이 답하거나 실패한 즉시 사용량(모르면 null)을 알림. StepCall이 글자만 돌려주면 부르지 않음 (KAN-106)
 
 StepResult
-├─ ok: true  → outputs, verdict (string | null), issues
-└─ ok: false → code, message, phase, fields, cause
+├─ ok: true  → outputs, verdict ('pass' | 'needs_revision' | null), issues
+└─ ok: false → code, message, phase, fields, retryable, cause
                // phase: input_routing | model_call | json_parse | output_validation
 ```
 
-**6.1 초안과의 차이와 정리** — (가)는 문서를 구현에 맞춘 것입니다. (나)는 구현이 나중에 문서 쪽으로 가야 하는 것입니다.
+**6.1 초안과의 차이와 정리** — KAN-29 ②의 첫 구현을 초안과 비교한 표입니다. 그 뒤에 들어간 것은 칸 안에 작업 번호로 적었습니다. (가)는 문서를 구현에 맞춘 것입니다. (나)는 구현이 나중에 문서 쪽으로 가야 하는 것입니다.
 
 | # | 차이 | 정리 | 가려는 모양과 맡을 작업 |
 | ---: | --- | --- | --- |
-| 1 | 모델 호출 함수 `call`을 두 번째 인자로 받음(`src/execution/step.ts:62`). 프롬프트 문자열을 받는 `StepCall` 그대로 | **(가)+(나)** | 모델 호출을 Runtime이 주입하는 구조는 유지합니다(가). 가짜 함수로 단계 실행을 시험하는 지금 방식(7장)도 이 구조 덕분입니다. 다만 `StepCall`은 프롬프트 문자열만 받아서 시스템 지시문·출력 토큰 한도·사용량이 오가지 못합니다. **KAN-17**에서 공통 계약의 `ModelRequest`를 받고 `ModelResponse`를 돌려주는 함수로 바꿉니다(나). 시스템 지시문은 지금 호출하는 쪽마다 다르므로(`src/task/desktop.ts:72`, `src/execution/cli.ts:43`) 그때 단계 내부로 옮깁니다 |
+| 1 | 모델 호출 함수 `call`을 두 번째 인자로 받음(`src/execution/step.ts:62`). 프롬프트 문자열을 받는 `StepCall` 그대로 | **(가)+(나)** | 모델 호출을 Runtime이 주입하는 구조는 유지합니다(가). 가짜 함수로 단계 실행을 시험하는 지금 방식(7장)도 이 구조 덕분입니다. 다만 `StepCall`은 프롬프트 문자열만 받아서 시스템 지시문·출력 토큰 한도가 오가지 못합니다. 사용량은 KAN-106부터 답과 함께 돌려줄 수 있습니다(`{text, usage}`. 글자만 돌려주는 함수도 그대로 받습니다). **KAN-17**에서 공통 계약의 `ModelRequest`를 받고 `ModelResponse`를 돌려주는 함수로 바꿉니다(나). 시스템 지시문은 지금 호출하는 쪽마다 다르므로(`src/task/desktop.ts:72`, `src/execution/cli.ts:43`) 그때 단계 내부로 옮깁니다 |
 | 2 | `reviewRound`, `limits.outputChars` 추가. 출력 토큰·도구 호출 한도는 없음 | **(가)+(나)** | 두 필드는 지금 문맥에 그대로 들어가는 값이라 문서에 넣습니다(가). `limits.outputTokens`(D9, 기본 8,192)는 Provider 쪽 자리를 **KAN-17**이 만든 뒤 Runtime이 넘깁니다. 넘기는 쪽은 **KAN-40** 또는 그 뒤의 Runtime 작업입니다(범위 조정 필요, `issue-edits.md`). 도구 호출 한도는 D8에 따라 Tool Gateway 뒤입니다(나) |
 | 3 | `beforeCall` hook 추가(`src/execution/step.ts:34-35,86`) | **(가)** | 문맥 한도 검사 → 저장·`Running` → 모델 호출 순서를 Runtime이 지키는 자리입니다. 이 순서 덕분에 문맥 초과는 `Running` 없이 `Failed`만 나갑니다. hook 오류(저장 실패)는 단계 실패가 아니라 Runtime 오류이므로 결과로 바꾸지 않고 던지는 것이 맞습니다 |
 | 4 | `phase`가 `context` 대신 `input_routing`(`src/execution/step.ts:37`) | **(가)** | `execution.json`의 `diagnostic.phase`에 저장되는 값이라 이름을 바꾸지 않습니다. `runStep` 안에서 `input_routing`은 "문맥 만들기와 한도 검사"를 뜻합니다(`:64-85`). `tool`은 도구 루프가 들어올 때(D8 뒤) 더합니다 |
 | 5 | `fields`·`cause` 추가(`src/execution/step.ts:40,56`) | **(가)** | `fields`는 계약 위반 위치(Zod 경로, 최대 10개)이고 진단에 저장합니다. `cause`는 원래 예외이며 Runtime 안에서만 씁니다. 공급자 원문이 들어 있을 수 있으므로 **저장하거나 이벤트로 내보내지 않습니다**(`src/execution/run.ts:175-179`가 지킴: 진단에는 `failure.message`·`fields`만 저장) |
-| 6 | `usage`·`toolTrace`·`retryable` 없음 | **(나)** | `retryable`은 **KAN-40**이 지금의 오류 코드로 더합니다(429·5xx·시간 초과 등). 코드 기반 분류(D2, **KAN-17**)가 들어오면 그 코드로 바꿉니다. `usage`는 공통 계약(**KAN-17**)이 사용량을 돌려준 뒤 더하고, Attempt 기록에 남기는 일은 Runtime 작업입니다. `toolTrace`는 D8에 따라 Tool Gateway 뒤입니다 |
+| 6 | `usage`·`toolTrace`·`retryable` 없음. `retryable`(KAN-40)과 `usage`(KAN-106)는 그 뒤에 들어감 | **(나)** | `retryable`은 **KAN-40**이 지금의 오류 코드로 넣었습니다(`API_HTTP_429`·`API_HTTP_5xx`). 공통 오류의 `retryable`(D2, **KAN-17**)로 바꾸는 일은 남아 있습니다. `usage`는 **KAN-106**이 넣었습니다. `runStep`의 결과에 싣지 않고, 모델 호출이 답하거나 실패한 즉시 `StepRequest.onUsage`로 Runtime에 알립니다. Runtime은 그 시도의 기록에 적습니다. 성공·실패·취소로 갈라지는 결과마다 싣지 않아도 되고, 결과를 만들기 전에 끊겨도 값이 남기 때문입니다. `toolTrace`는 D8에 따라 Tool Gateway 뒤입니다 |
 
 **가려는 모양** ([제안], 위 (나)를 모두 반영한 뒤)
 
@@ -423,9 +433,9 @@ runStep(request: StepRequest, model: ModelCall) -> Promise<StepResult>
 ModelCall = (ModelRequest) -> Promise<ModelResponse>   // 4.2의 공통 계약 (KAN-17)
 
 StepRequest   = 지금 모양 + limits.outputTokens (D9)  [+ limits.tools, 도구 루프 뒤]
-StepResult
-├─ ok: true  → outputs, verdict, issues, usage | null           [+ toolTrace, 도구 루프 뒤]
-└─ ok: false → code, message, phase, fields, retryable, usage | null, cause
+StepResult    = 지금 모양
+├─ ok: true  → outputs, verdict, issues                         [+ toolTrace, 도구 루프 뒤]
+└─ ok: false → code, message, phase, fields, retryable, cause
 ```
 
 **지금 모양에서도 지키는 규칙**
@@ -483,7 +493,7 @@ AI 쪽 작업은 실제 모델 호출 없이 개발·검증합니다. 목표는 
 | Agent Loop | Work Step `Execution: Auto/Model/Agent`, Tools `Auto/선택` | 앱 경로는 단발 호출만. 도구 루프는 Sidecar 경로에만(`src/workflow/executors.ts:17`) |
 | Tool 계약 | `ToolRequest`/`ToolResult`, Tool Registry → Local(Rust Gateway)·MCP·Remote | 계약과 등록 항목(`src/tools/contract.ts`, `registry/tools.json`). 실행하는 것은 Runtime 안의 `text_stats` 하나. Gateway·MCP 없음 |
 | 실행 기록 단위 | Run·NodeRun·Attempt, 재시도는 Attempt로 남김(05. 도메인 및 실행 모델) | `ExecutionRecord.steps[]`에 시도마다 한 줄(`attempt` 번호, `src/execution/run.ts:31,120`). API 재시도·형식 재시도는 기록 없음 |
-| 사용량 | `ModelResponse.usage` | 단계 실행은 버림(`src/types.ts:3`에 자리 없음). 계획 생성만 합계(`src/generator/generate.ts:50-53`) |
+| 사용량 | `ModelResponse.usage` | 단계 실행은 시도마다 기록(KAN-106, `src/execution/usage.ts`). 계획 생성은 합계(`src/generator/generate.ts:50-53`) |
 | 키 | `secret_ref` → Rust Secret Manager → Stronghold | `.env` 직접(`src/providers/config.ts:37`), 기록에서는 가림(`src/execution/report.ts:8`) |
 | 외부 전송 정책 | Provider 호출도 Outbound Policy 대상(05. 보안 및 권한 설계) | 정책 검사 없음 |
 | 스트리밍 | Token Stream은 Transient Event로 Tauri Channel(06. 구현 구조) | 스트리밍 없음(`stream: false`, `src/providers/factchat.ts:20`) |
@@ -536,5 +546,5 @@ AI 쪽 작업은 실제 모델 호출 없이 개발·검증합니다. 목표는 
 | KAN-18 Gemini (#54) | 구조화 출력 지원(D5), 안전 차단은 `MODEL_REFUSAL`(D6), 일반 호출과 도구 루프의 같은 분류 | 선행 KAN-16. 새 화면 코드는 생기지 않음 |
 | KAN-28 `task.run` (PR #67) | 단계 상태 이벤트는 Runtime 몫(6.1) | `StepObserver` 추가와 Context Builder 분리가 같은 함수 |
 | KAN-29 실행 형식 통합(C안) | ②(@13fb4da)에서 `runStep` 경계(D4)와 Run·NodeRun·Attempt 기록을 만듦. 6.1 초안과의 차이 6가지는 6.1 표에 정리 | 남은 일은 KAN-40: API 재시도·`retryable`(D7), 단계 `limits`의 출력 토큰(D9, 범위 조정 필요) |
-| KAN-17 (`runStep` 쪽) | 6.1 표 1·6번: `StepCall`을 공통 계약의 `ModelCall`로, `usage` 반환 | `runStep` 시그니처가 바뀌므로 dev-runtime과 함께 |
+| KAN-17 (`runStep` 쪽) | 6.1 표 1·6번: `StepCall`을 공통 계약의 `ModelCall`로(`usage`는 KAN-106에서 끝남) | `runStep` 시그니처가 바뀌므로 dev-runtime과 함께 |
 | KAN-30 평가 도구 (PR #69) | 단계 문맥 버전을 기록에 남기면 평가 비교에도 쓸 수 있음(2.2, 제안) | 없음 |

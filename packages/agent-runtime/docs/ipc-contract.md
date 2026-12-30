@@ -130,7 +130,7 @@ run.resume은 동일 Snapshot과 제한 시간으로 미완료 단계부터 새 
 {"protocolVersion":1,"type":"event","requestId":"task-1","event":"step.status","stepId":"review","status":"Completed","runId":"실행 UUID","sequence":10}
 ```
 
-최종 검토가 수정을 요청해 자동 수정이 이어지는 동안 검토 단계는 `Completed`이고, 작성·검토 단계에 `Running`이 다시 옵니다. 수정 한도를 넘거나 작성 단계를 찾지 못해 `needs_review`로 끝날 때만 검토 단계가 `Attention`입니다(사람이 봐야 함). `task.run` 전용 오류 코드: 계획을 찾지 못하면 `TASK_NOT_FOUND`, 실행 기록 저장 실패는 `SAVE_ERROR`입니다. 실행이 멈추면 응답은 `ok: true`, `data.status: cancelled`이고 `data.error`가 사용자 취소면 `CANCELLED`, 전체 300초 제한 시간이면 `RUN_TIMEOUT`입니다(KAN-42 전 기록은 `CANCELLED_OR_TIMEOUT`). 요청·응답·이벤트 순서와 오류 처리의 전체 규격은 `docs/architecture/runtime-sidecar-contract.md`(Runtime Sidecar 계약)에 있습니다.
+최종 검토가 수정을 요청해 자동 수정이 이어지는 동안 검토 단계는 `Completed`이고, 작성·검토 단계에 `Running`이 다시 옵니다. 수정 한도를 넘거나 작성 단계를 찾지 못해 `needs_review`로 끝날 때만 검토 단계가 `Attention`입니다(사람이 봐야 함). `task.run` 전용 오류 코드: 계획을 찾지 못하면 `TASK_NOT_FOUND`, 실행 기록 저장 실패는 `SAVE_ERROR`, 고쳐 저장한 계획(`plan.json`)이 있는데 읽지 못하면 `PLAN_UNREADABLE`(KAN-103부터, 실행 기록을 만들지 않음)입니다. 실행이 멈추면 응답은 `ok: true`, `data.status: cancelled`이고 `data.error`가 사용자 취소면 `CANCELLED`, 전체 300초 제한 시간이면 `RUN_TIMEOUT`입니다(KAN-42 전 기록은 `CANCELLED_OR_TIMEOUT`). 요청·응답·이벤트 순서와 오류 처리의 전체 규격은 `docs/architecture/runtime-sidecar-contract.md`(Runtime Sidecar 계약)에 있습니다.
 
 ## 앱 실행 이어하기 task.resume·task.resumePlan (KAN-46 추가)
 
@@ -159,7 +159,7 @@ run.resume은 동일 Snapshot과 제한 시간으로 미완료 단계부터 새 
 {"protocolVersion":1,"type":"response","requestId":"req-2","ok":false,"error":{"code":"RUN_NOT_FOUND","message":"실행 ID를 찾을 수 없습니다."}}
 ```
 
-오류 코드는 INVALID_JSON, INVALID_REQUEST, INVALID_UTF8, FRAME_TOO_LARGE, DUPLICATE_REQUEST, SESSION_LIMIT, RUN_NOT_FOUND, BUSY, NOT_RUNNING, OPERATION_FAILED, INTERNAL_ERROR, 그리고 `task.run`·`task.resume` 전용 TASK_NOT_FOUND, SAVE_ERROR입니다(`task.resumePlan`은 TASK_NOT_FOUND만). JSON/프레이밍 실패처럼 요청 ID를 신뢰할 수 없으면 requestId=null입니다. 입력 원문·Zod 전체 오류·내부 예외는 반환하지 않습니다. 요청의 텍스트와 결과는 성공 실행 데이터에 포함되므로 응답 전체를 무조건 로그에 남기지 마세요.
+오류 코드는 INVALID_JSON, INVALID_REQUEST, INVALID_UTF8, FRAME_TOO_LARGE, DUPLICATE_REQUEST, SESSION_LIMIT, RUN_NOT_FOUND, BUSY, NOT_RUNNING, OPERATION_FAILED, INTERNAL_ERROR, 그리고 `task.run`·`task.resume` 전용 TASK_NOT_FOUND, SAVE_ERROR입니다(`task.resumePlan`은 TASK_NOT_FOUND만). PLAN_UNREADABLE은 `task.run`에만 있습니다. JSON/프레이밍 실패처럼 요청 ID를 신뢰할 수 없으면 requestId=null입니다. 입력 원문·Zod 전체 오류·내부 예외는 반환하지 않습니다. 요청의 텍스트와 결과는 성공 실행 데이터에 포함되므로 응답 전체를 무조건 로그에 남기지 마세요.
 
 ## 프레이밍·중복·종료
 
