@@ -11,6 +11,7 @@ import { ReadyQueue, runSlots, saveQueue } from './scheduler.js';
 import { writerIds, type Attempt, type NodeRun } from './node-runs.js';
 import { exclusionPlan, rejectImpact } from './partial.js';
 import { outputLengthTargets } from './context.js';
+import { IntentChangesSchema, type IntentChanges } from './request-updates.js';
 
 export { STEP_CONTEXT_CHARS, type StepCall } from './step.js';
 export { nodeRunsOf, type NodeRun, type Attempt } from './node-runs.js';
@@ -119,12 +120,14 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     const checked = check(envelope.response, envelope.request);
     if (!checked.validation.passed || !checked.response?.workflow) throw new Error('INVALID_WORKFLOW');
     const workflow = checked.response.workflow;
+    // An edited plan's changes since the first one (KAN-103): kept in the snapshot, so resuming and approving send the same.
+    const edited = z.object({ request_updates: IntentChangesSchema.optional() }).parse(saved);
     const exclude = z.array(z.string()).max(200).parse(options.exclude ?? []);
     if (exclude.some(id => !workflow.nodes.some(n => n.id === id && n.type === 'work_step'))) throw new Error('INVALID_EXCLUDE');
     const approved = new Set(z.array(z.string()).max(200).parse(options.approved ?? []));
     const rejected = z.array(z.string()).max(200).parse(options.rejected ?? []);
     if (rejected.some(id => exclude.includes(id) || !workflow.nodes.some(n => n.id === id && n.type === 'work_step'))) throw new Error('INVALID_REJECT');
-    return await runGraph(workflow, checked.response.intent, envelope, maxRevisions, concurrency, retryDelay, [...new Set(exclude)], approved, [...new Set(rejected)], new Set(options.saved ?? []));
+    return await runGraph(workflow, checked.response.intent, { ...envelope, ...edited }, maxRevisions, concurrency, retryDelay, [...new Set(exclude)], approved, [...new Set(rejected)], new Set(options.saved ?? []));
   } catch (e) {
     if (e instanceof ExecutionSaveError) throw e;
     // needs_review was saved and reported where it happened.
@@ -174,7 +177,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     open.delete(id);
   }
 
-  async function runGraph(workflow: Workflow, intent: unknown, envelope: unknown, maxRevisions: number, concurrency: number, retryDelay: number, exclude: string[], approved: Set<string>, rejected: string[], saved: Set<string>): Promise<ExecutionRecord> {
+  async function runGraph(workflow: Workflow, intent: unknown, envelope: { request_updates?: IntentChanges | undefined }, maxRevisions: number, concurrency: number, retryDelay: number, exclude: string[], approved: Set<string>, rejected: string[], saved: Set<string>): Promise<ExecutionRecord> {
     const inputNode = workflow.nodes.find(n => n.type === 'input')!;
     const values = ExecutionInput.parse(rawInputs);
     if (Object.keys(values).some(k => !inputNode.output_ports.some(p => p.name === k))) throw new Error('UNKNOWN_INPUT');
@@ -317,7 +320,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
         // fit the context limit (built here without a model call, as the step would build it; PR #128 review).
         const fits = () => {
           try {
-            stepPrompt({ node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, ...cut,
+            stepPrompt({ node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, requestUpdates: envelope.request_updates, ...cut,
               limits: { contextChars: STEP_CONTEXT_CHARS, outputChars: outputLengthTargets(workflow, n) } });
             return true;
           } catch { return false; }
@@ -342,7 +345,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
         let result: Awaited<ReturnType<typeof runStep>>;
         for (let retry = 0; ; retry++) {
           result = await runStep({
-            node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, ...cut,
+            node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, requestUpdates: envelope.request_updates, ...cut,
             limits: { contextChars: STEP_CONTEXT_CHARS, outputChars }, sources: { inputs: sources, inputNode: inputNode.id }, signal,
             beforeCall: async () => {
               await persist();

@@ -5,7 +5,7 @@
 - 화면의 모양과 문구는 [UI 설계 명세 12장](../design/ui-spec.md#12-계획-관리-kan-95)에 있습니다.
 - 말로 고치기, 빈 곳 채우기 함수, `request_updates`는 [Runtime Sidecar 계약 3.13](runtime-sidecar-contract.md#313-taskrevise-kan-96)(KAN-96)에 있습니다. 여기서는 가리키기만 합니다.
 
-이 문서는 코드보다 먼저 정한 규격입니다. **KAN-97과 KAN-98이 구현하기 전에는 아래 파일과 명령이 없습니다.** "지금"이라고 적은 것만 현재 코드(`develop` f7218c0)의 사실입니다.
+이 문서는 코드보다 먼저 정한 규격입니다. **KAN-97과 KAN-98이 구현하기 전에는 아래 파일과 명령이 없습니다.** "지금"이라고 적은 것만 현재 코드(`develop` f7218c0)의 사실입니다. KAN-103은 `plan.json`을 **읽는** 쪽(실행, `PLAN_UNREADABLE`, `request_updates`)과 빈 곳 채우기 함수를 먼저 구현했습니다.
 
 경로는 줄여 적습니다. 화면은 `apps/desktop/src/`, Rust는 `apps/desktop/src-tauri/src/`, Runtime은 `packages/agent-runtime/src/` 기준입니다.
 
@@ -29,7 +29,7 @@
 | --- | --- | --- |
 | 계획 | Runtime이 `desktop-tasks/<taskId>/`에 `record.json`(생성 기록과 계획), `session.json`(모드), `plan.md`를 씀 | Runtime `task/desktop.ts:75-78` |
 | 실행 | `runs/<runId>/`에 실행 기록과 결과 문서, `approvals/`에 결정 표시 | Runtime `task/desktop.ts` |
-| 실행할 때 읽는 계획 | 늘 `record.json` | Runtime `task/desktop.ts:125-128` |
+| 실행할 때 읽는 계획 | `plan.json`이 있으면 그것, 없으면 `record.json`(KAN-103). `plan.json`을 쓰는 기능은 KAN-98 | Runtime `task/saved-plan.ts` |
 | 실행 당시의 계획 | 실행 기록의 `snapshot.generation`에 계획과 요청 글을 통째로 복사. 조회와 이어하기는 이 사본을 씀 | Runtime `execution/run.ts:189`, `execution/resume.ts:211`, Rust `workspace/mod.rs:574-582` |
 | 고치던 내용(편집본) | 화면의 `localStorage` `agent-workspace:draft:<taskId>`. 실행에는 쓰지 않음 | 화면 `app/graphDraftStorage.ts:11` |
 | 카드 배치 | `localStorage` `agent-workspace:layout:<taskId>` | 화면 `app/useGraphLayout.ts:6` |
