@@ -415,7 +415,7 @@ for (const [name, c] of Object.entries(DIRECT)) {
   test(`${name} 본사 계획 생성: 거절·끊김·빈 답·HTTP 오류가 다른 연결과 같은 코드로 끝난다`, async () => {
     const cases: [() => Response, string, number][] = [
       [() => Response.json(c.stopped.refused), 'MODEL_REFUSAL', 1],
-      [() => Response.json(c.stopped.cut), 'INCOMPLETE_RESPONSE', 1],
+      [() => Response.json(c.stopped.cut), 'INCOMPLETE_RESPONSE', 2], // asked again once (KAN-104)
       [() => Response.json(c.reply(' ')), 'EMPTY_RESPONSE', 1],
       [() => new Response('SECRET not json'), 'API_RESPONSE_INVALID', 1],
       // A schema or model the provider rejects is not retried as plain text.

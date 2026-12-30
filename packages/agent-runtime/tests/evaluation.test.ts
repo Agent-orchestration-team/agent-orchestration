@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { SuiteSchema, evaluateSuite, fixtureProvider, metrics, score, summaryMarkdown } from '../src/evaluation/generator.js';
 import { generateWorkflow } from '../src/generator/generate.js';
 import { readFile } from 'node:fs/promises';
+import { Ledger } from '../src/evaluation/budget.js';
 const cases=SuiteSchema.parse(JSON.parse(await readFile('examples/generator/evaluation-cases.json','utf8')));
 const sig=()=>new AbortController().signal;
-test('5개 사례 반복 평가, 고정 예시 모드 표시, 사람 점수 미평가',async()=>{
+test('모든 사례 반복 평가, 고정 예시 모드 표시, 사람 점수 미평가',async()=>{
  const saved:string[]=[];
  const r=await evaluateSuite(cases,{mode:'demo',repeat:2},fixtureProvider,sig(),async row=>{saved.push(row.case_id);});
- assert.equal(r.planned,10);assert.equal(r.evaluated,10);assert.equal(r.metrics.automatic_pass_rate,1);assert.equal(r.metrics.human_quality_score,null);assert.equal(saved.length,10);
+ assert.equal(r.planned,cases.length*2);assert.equal(r.evaluated,cases.length*2);assert.equal(r.metrics.automatic_pass_rate,1);assert.equal(r.metrics.human_quality_score,null);assert.equal(saved.length,cases.length*2);
  assert.match(summaryMarkdown(r),/자연어 생성 성능 평가 아님/);assert.ok(r.rows.every(row=>row.human_review.every(h=>h.status==='pending')));
 });
 test('구조 통과와 예상 상태 일치는 독립적으로 채점',async()=>{
@@ -24,12 +25,12 @@ test('API 실패는 분모에 포함하며 정상 초안으로 채점하지 않�
 test('평가 중 취소하면 완료 기록 저장 후 다음 사례 호출 중단',async()=>{
  const a=new AbortController();let saved=0;
  const r=await evaluateSuite(cases,{mode:'demo'},fixtureProvider,a.signal,async()=>{saved++;a.abort();});
- assert.equal(saved,1);assert.equal(r.evaluated,1);assert.equal(r.planned,5);assert.equal(r.cancelled,true);
+ assert.equal(saved,1);assert.equal(r.evaluated,1);assert.equal(r.planned,cases.length);assert.equal(r.cancelled,true);
 });
 test('중복 사례·과도한 반복과 모드 불일치 거부',async()=>{
  assert.equal(SuiteSchema.safeParse([cases[0],cases[0]]).success,false);
  await assert.rejects(evaluateSuite(cases,{mode:'demo',repeat:6},fixtureProvider,sig(),async()=>{}));
- await assert.rejects(evaluateSuite(cases,{mode:'live'},fixtureProvider,sig(),async()=>{}),/MODE_MISMATCH/);
+ await assert.rejects(evaluateSuite(cases,{mode:'live',ledger:new Ledger({limitUsd:1,prices:{generator:{input:1,output:1}}})},fixtureProvider,sig(),async()=>{}),/MODE_MISMATCH/);
 });
 test('저장 실패 이후 사례 호출 없음',async()=>{
  let called=0;

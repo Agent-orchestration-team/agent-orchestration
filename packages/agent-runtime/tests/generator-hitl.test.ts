@@ -441,11 +441,12 @@ test('승인한 표시는 실행을 바꾸지 않는다: 손으로 before_run을
 });
 
 test('표시가 문맥 한도 계산에 들어가지 않는다: 한도에 딱 맞는 입력에서도 표시 없는 계획과 같이 완료한다', async () => {
-  // Code review of #122: with these inputs the first prompt is exactly 40,000 characters. Before the fix a 400-character
+  // Code review of #122: with these inputs the longest prompt (the final review's since KAN-105) is exactly 40,000 characters. Before the fix a 400-character
   // reason on the first step pushed it over and the run failed with CONTEXT_LIMIT before any call.
-  const inputs = { proposals: '가'.repeat(20000), requirements: '나'.repeat(18196) };
+  const inputs = { proposals: '가'.repeat(20000), requirements: '나'.repeat(17954) };
   const plain = await runPlan(sampleDraft(), inputs);
-  assert.equal(plain.prompts[0]!.length, 40000);
+  assert.equal(Math.max(...plain.prompts.map(p => p.length)), 40000);
+  assert.ok(plain.prompts[0]!.length + 400 > 40000);
   assert.equal(plain.record.status, 'completed');
   assert.equal(plain.prompts.length, 5);
   const marked1 = sampleDraft(); Object.assign(task(marked1, 'summarize'), { hitl_policy: 'before_run', hitl_reason: '가'.repeat(400) });

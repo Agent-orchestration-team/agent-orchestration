@@ -56,7 +56,9 @@ test('문맥 키 순서를 유지한다(Demo·이어하기·CLI가 프롬프트�
   assert.ok(work.ok && review.ok);
   const common = ['node', 'intent', 'task', 'inputs', 'revision', 'review_round', 'revision_rules', 'output_ports'];
   assert.deepEqual(Object.keys(JSON.parse(work.prompt)), [...common, 'target_output_chars', 'length_guidance', 'example', 'contract', 'rules']);
-  assert.deepEqual(Object.keys(JSON.parse(review.prompt)), [...common, 'example', 'contract', 'rules']);
+  assert.deepEqual(Object.keys(JSON.parse(review.prompt)), [...common, 'example', 'contract', 'review_notes_rules', 'rules']);
+  // The place for the review's opinion (KAN-105) is explained to the final review only.
+  assert.ok(!work.prompt.includes('review_notes'));
 });
 
 test('일부 입력 없이 실행하는 단계는 빠진 입력과 규칙을 review_round 바로 뒤에 둔다(KAN-49)', () => {

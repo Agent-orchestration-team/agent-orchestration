@@ -14,7 +14,7 @@
 | 요청 | 본사 주소와 본사 키만 사용. Claude는 `output_config`, Gemini는 `generationConfig.responseFormat`에 계획 스키마 |
 | 정상 응답 | 문자열 중간에서 나뉜 답도 하나의 JSON으로 합쳐 검증 통과, 사용량 기록 |
 | 틀린 JSON·스키마 위반·설명으로 옮긴 길이 제한 위반 | `SCHEMA_INVALID`로 보정 요청. 한도까지 틀리면 `VALIDATION_FAILED` |
-| 거절·안전 차단 / 끊긴 답 / 빈 답 | `MODEL_REFUSAL` / `INCOMPLETE_RESPONSE` / `EMPTY_RESPONSE`, 다시 부르지 않음 |
+| 거절·안전 차단 / 끊긴 답 / 빈 답 | `MODEL_REFUSAL` / `INCOMPLETE_RESPONSE` / `EMPTY_RESPONSE`. 끊긴 답은 한 번 다시 부름(KAN-104), 거절과 빈 답은 다시 부르지 않음 |
 | HTTP 400·401·429, 깨진 본문 | `HTTP_400`·`HTTP_401`은 한 번, `HTTP_429`는 한 번 재시도. 깨진 본문은 `API_RESPONSE_INVALID`. 원문은 남지 않음 |
 | 지원하지 않는 모델, 빠진 키·모델 | 호출 없이 `CONFIG_UNSUPPORTED`, `CONFIG_INVALID` |
 | OpenAI 직접·학교 Gateway | 요청 본문과 오류 코드를 고정한 기존 테스트가 그대로 통과 |
