@@ -458,7 +458,7 @@ describe("the Workflow screen", () => {
   it("keeps the canvas, the selected step and the layout while the edge moves", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "편집" }));
-    fireEvent.click(screen.getByRole("button", { name: "Step" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Step" }));
     const canvas = document.querySelector(".canvas-side .react-flow")!;
     const viewport = canvas.querySelector<HTMLElement>(".react-flow__viewport")!;
     const before = [viewport.style.transform, canvas.querySelector(".graph-step.selected")?.textContent,
@@ -571,10 +571,12 @@ describe("the run flow", () => {
       expect(document.querySelector(".inspector")).toBeNull();
       fireEvent.click(button("패널 펼치기"));
     };
-    fireEvent.click(button(/^Artifacts \d/));
+    fireEvent.click(screen.getByRole("tab", { name: /^Artifacts \d/ }));
     refold();
-    expect(button(/^Artifacts \d/)).toHaveClass("active");
+    expect(screen.getByRole("tab", { name: /^Artifacts \d/ })).toHaveClass("active");
     expect(screen.queryByRole("heading", { name: "실행 활동" })).toBeNull();
+    // The list of waiting steps is only in Activity (spec 2.3, D38).
+    fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
     fireEvent.click(screen.getAllByRole("button", { name: /승인 요청 보기$/ })[0]);
     fireEvent.click(screen.getByRole("radio", { name: "승인" }));
     refold();

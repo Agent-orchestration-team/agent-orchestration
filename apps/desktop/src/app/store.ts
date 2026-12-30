@@ -10,7 +10,8 @@ import { pushLocation, replaceLocation } from "../platform/navigation";
 import { pathOf, routeOf, type Route } from "./routes";
 
 export const requestLimit = 20000;
-export type Job = { kind: "plan" | "run" | "approve"; title: string; taskId?: string; runId?: string; startedAt: number };
+/** `choices` are the decisions being sent: a run screen opened again while waiting still shows them. */
+export type Job = { kind: "plan" | "run" | "approve"; title: string; taskId?: string; runId?: string; choices?: Choices; startedAt: number };
 export type HomeNotice =
   | { kind: "needs_clarification"; taskId: string; markdown: string }
   | { kind: "failed"; message: string };
@@ -138,7 +139,7 @@ export const useWorkspace = create<Workspace>((set, get) => ({
     const { taskId, runId, mode, title } = run;
     const payload = approvalPayload(run, choices);
     if (!payload || get().job || mode === "unknown") return;
-    const job: Job = { kind: "approve", title, taskId, runId, startedAt: Date.now() };
+    const job: Job = { kind: "approve", title, taskId, runId, choices, startedAt: Date.now() };
     set({ job, approvalFailure: undefined });
     let result: RunResult | undefined;
     try {
