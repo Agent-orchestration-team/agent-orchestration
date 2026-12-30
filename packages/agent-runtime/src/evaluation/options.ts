@@ -58,12 +58,36 @@ export function parseEvaluationOptions(args: string[]): EvaluationOptions | 'hel
   return { mode, cases: v.cases ?? 'examples/generator/evaluation-cases.json', caseId: v.case ?? null, set: set as SetName | 'all', repeat, maxRepairs, concurrency, judgeModel, budget, rejudge };
 }
 
-export interface JudgeCheckOptions { mode: 'demo' | 'live'; repeat: number; judgeModel: string | null; budget: BudgetTerms | null }
-export function parseJudgeCheckOptions(args: string[]): JudgeCheckOptions | 'help' {
-  const { values: v } = read(() => parseArgs({ args, strict: true, options: common }));
+export interface ResultOptions {
+  mode: 'demo' | 'live'; plans: string; cases: string; materials: string; select: { cases: string[] | null; plans: number[] | null }; repeat: number; concurrency: number; judgeModel: string | null; budget: BudgetTerms | null;
+}
+const list = (value: string | undefined) => value === undefined ? null : [...new Set(value.split(',').map(s => s.trim()))];
+export function parseResultOptions(args: string[]): ResultOptions | 'help' {
+  const { values: v } = read(() => parseArgs({ args, strict: true, options: { ...common, price: { type: 'string' }, plans: { type: 'string' }, case: { type: 'string' }, 'plan-number': { type: 'string' }, cases: { type: 'string' }, materials: { type: 'string' }, concurrency: { type: 'string' } } }));
   if (v.help) return 'help';
+  const mode = modeOf(v), judgeModel = v['judge-model']?.trim() || null, cases = list(v.case), numbers = list(v['plan-number']);
+  if (!v.plans?.trim()) throw new UsageError('--plans에 저장된 계획 평가 폴더를 적으세요.');
+  if (cases?.some(id => !id)) throw new UsageError('--case에 사례 ID를 쉼표로 나눠 적으세요(예: --case clear,expense_table).');
+  if (numbers?.some(n => !/^[1-9]$/.test(n) || Number(n) > MAX_REPEAT)) throw new UsageError(`--plan-number에 저장된 계획의 반복 번호를 1~${MAX_REPEAT}에서 쉼표로 나눠 적으세요(예: --plan-number 1,3).`);
+  const repeat = whole('repeat', v.repeat, 1, MAX_REPEAT) ?? 1, concurrency = whole('concurrency', v.concurrency, 1, MAX_CONCURRENCY) ?? 2;
+  let budget: BudgetTerms | null = null;
+  if (mode === 'live') {
+    const limitUsd = limit(v.budget), runner = price('price', v.price, '단계를 실행하는 모델');
+    if (!judgeModel) throw new UsageError('실제 결과물 평가에는 --judge-model이 필요합니다.');
+    budget = { limitUsd, prices: { runner, judge: price('judge-price', v['judge-price'], '채점 모델') } };
+  }
+  return { mode, plans: v.plans.trim(), cases: v.cases ?? 'examples/generator/evaluation-cases.json', materials: v.materials ?? 'examples/generator/result-cases.json',
+    select: { cases, plans: numbers?.map(Number) ?? null }, repeat, concurrency, judgeModel, budget };
+}
+
+export interface JudgeCheckOptions { target: 'plan' | 'result'; mode: 'demo' | 'live'; repeat: number; judgeModel: string | null; budget: BudgetTerms | null }
+export function parseJudgeCheckOptions(args: string[]): JudgeCheckOptions | 'help' {
+  const { values: v } = read(() => parseArgs({ args, strict: true, options: { ...common, target: { type: 'string' } } }));
+  if (v.help) return 'help';
+  const target = v.target ?? 'plan';
+  if (target !== 'plan' && target !== 'result') throw new UsageError('--target은 plan(계획) 또는 result(결과물)입니다.');
   const mode = modeOf(v), repeat = whole('repeat', v.repeat, 1, MAX_REPEAT) ?? 1, judgeModel = v['judge-model']?.trim() || null;
-  if (mode === 'demo') return { mode, repeat, judgeModel: null, budget: null };
+  if (mode === 'demo') return { target, mode, repeat, judgeModel: null, budget: null };
   if (!judgeModel) throw new UsageError('실제 채점 모델로 점검하려면 --judge-model이 필요합니다.');
-  return { mode, repeat, judgeModel, budget: { limitUsd: limit(v.budget), prices: { judge: price('judge-price', v['judge-price'], '채점 모델') } } };
+  return { target, mode, repeat, judgeModel, budget: { limitUsd: limit(v.budget), prices: { judge: price('judge-price', v['judge-price'], '채점 모델') } } };
 }

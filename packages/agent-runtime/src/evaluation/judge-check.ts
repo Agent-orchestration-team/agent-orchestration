@@ -1,7 +1,7 @@
 import { GeneratorRequestSchema, type DraftResponse, type WorkflowNode } from '../generator/schema.js';
 import { meteredProvider, type Ledger } from './budget.js';
 import { cell, points } from './content.js';
-import { VERDICT_POINTS, type Judge, type JudgeResult } from './judge.js';
+import { VERDICT_POINTS, type Criterion, type Judge, type JudgeResult } from './judge.js';
 import { judgeIdentity, judgePlan, PLAN_CRITERIA } from './plan-judge.js';
 
 /**
@@ -76,37 +76,51 @@ export function checkPlan(base: Base, defect: Defect | null): DraftResponse {
 }
 export const checkRequest = (base: Base) => GeneratorRequestSchema.parse({ request: base.request, execution_input_mode: 'request' });
 
+/** What is checked: base texts, the ways each is broken, and how one of them is scored. */
+export interface CheckTarget {
+  /** '계획' or '결과물', with the words the report needs. */
+  noun: string; about: string;
+  bases: string[]; defects: Record<string, { label: string; criterion: string }>; criteria: Criterion[];
+  identity(judge: Judge): { model: string; prompt_version: string; rubric: string };
+  score(judge: Judge, base: string, defect: string | null, signal: AbortSignal): Promise<JudgeResult>;
+}
+export const PLAN_CHECK: CheckTarget = {
+  noun: '계획', about: '모든 계획은 구조 검사를 통과하며 내용만 다릅니다.', bases: BASES.map(b => b.id), defects: DEFECTS, criteria: PLAN_CRITERIA, identity: judgeIdentity,
+  score: (judge, id, defect, signal) => { const base = BASES.find(b => b.id === id)!; return judgePlan(judge, checkRequest(base), checkPlan(base, defect as Defect | null), [], signal); },
+};
 export interface CheckRow {
-  base: string; defect: Defect; original: number | null; broken: number | null; difference: number | null; lower: boolean | null;
+  base: string; defect: string; original: number | null; broken: number | null; difference: number | null; lower: boolean | null;
   /** Score of the criterion the defect was aimed at, before and after. */
   criterion: { id: string; original: number | null; broken: number | null };
 }
-export interface JudgeCheckReport { mode: Judge['mode']; judge: ReturnType<typeof judgeIdentity>; repeat: number; cancelled: boolean; rows: CheckRow[]; failures: { base: string; defect: Defect | null; repetition: number; code: string }[]; results: { base: string; defect: Defect | null; repetition: number; result: JudgeResult }[]; usage: ReturnType<Ledger['snapshot']> }
+export interface JudgeCheckReport { mode: Judge['mode']; judge: ReturnType<CheckTarget['identity']>; repeat: number; planned: number; cancelled: boolean; rows: CheckRow[]; failures: { base: string; defect: string | null; repetition: number; code: string }[]; results: { base: string; defect: string | null; repetition: number; result: JudgeResult }[]; usage: ReturnType<Ledger['snapshot']> }
+/** Calls of one repetition: every base as it is, and once per defect. */
+export const checksPerRepeat = (t: CheckTarget) => t.bases.length * (Object.keys(t.defects).length + 1);
 const mean = (v: number[]) => v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
-export async function checkJudge(raw: Judge, settings: { repeat?: number; ledger: Ledger }, signal: AbortSignal): Promise<JudgeCheckReport> {
+export async function checkJudge(raw: Judge, settings: { repeat?: number; ledger: Ledger; target?: CheckTarget }, signal: AbortSignal): Promise<JudgeCheckReport> {
   if (raw.mode === 'live' && !settings.ledger.covers('judge')) throw new Error('EVALUATION_BUDGET_REQUIRED');
+  const target = settings.target ?? PLAN_CHECK, defects = Object.keys(target.defects);
   const judge = { ...raw, provider: meteredProvider(raw.provider, 'judge', settings.ledger) }, repeat = settings.repeat ?? 1, results: JudgeCheckReport['results'] = [];
-  for (let repetition = 1; repetition <= repeat; repetition++) for (const base of BASES) for (const defect of [null, ...DEFECT_NAMES]) {
+  for (let repetition = 1; repetition <= repeat; repetition++) for (const base of target.bases) for (const defect of [null, ...defects]) {
     if (signal.aborted || settings.ledger.stopped) break;
-    results.push({ base: base.id, defect, repetition, result: await judgePlan(judge, checkRequest(base), checkPlan(base, defect), [], signal) });
+    results.push({ base, defect, repetition, result: await target.score(judge, base, defect, signal) });
   }
-  const scoresOf = (base: string, defect: Defect | null, criterion?: string) => mean(results.flatMap(({ result, ...r }) => r.base === base && r.defect === defect && result.status === 'scored'
+  const scoresOf = (base: string, defect: string | null, criterion?: string) => mean(results.flatMap(({ result, ...r }) => r.base === base && r.defect === defect && result.status === 'scored'
     ? [criterion ? VERDICT_POINTS[result.verdicts.find(v => v.criterion === criterion)!.verdict] : result.score] : []));
-  const rows = BASES.flatMap(b => DEFECT_NAMES.map((defect): CheckRow => {
-    const original = scoresOf(b.id, null), broken = scoresOf(b.id, defect), id = DEFECTS[defect].criterion, known = original !== null && broken !== null;
-    return { base: b.id, defect, original, broken, difference: known ? broken - original : null, lower: known ? broken < original : null, criterion: { id, original: scoresOf(b.id, null, id), broken: scoresOf(b.id, defect, id) } };
+  const rows = target.bases.flatMap(base => defects.map((defect): CheckRow => {
+    const original = scoresOf(base, null), broken = scoresOf(base, defect), id = target.defects[defect]!.criterion, known = original !== null && broken !== null;
+    return { base, defect, original, broken, difference: known ? broken - original : null, lower: known ? broken < original : null, criterion: { id, original: scoresOf(base, null, id), broken: scoresOf(base, defect, id) } };
   }));
-  return { mode: judge.mode, judge: judgeIdentity(judge), repeat, cancelled: signal.aborted, rows, results, usage: settings.ledger.snapshot(),
+  return { mode: judge.mode, judge: target.identity(judge), repeat, planned: checksPerRepeat(target) * repeat, cancelled: signal.aborted, rows, results, usage: settings.ledger.snapshot(),
     failures: results.flatMap(({ result, ...r }) => result.status === 'scored' ? [] : [{ ...r, code: result.code }]) };
 }
 /** Passes only when every repetition was scored: a repetition that failed or never ran would otherwise hide behind the others' average. */
-export const judgeCheckPassed = (r: JudgeCheckReport): boolean =>
-  r.results.filter(x => x.result.status === 'scored').length === BASES.length * (DEFECT_NAMES.length + 1) * r.repeat && r.rows.every(x => x.lower);
-export function judgeCheckMarkdown(r: JudgeCheckReport): string {
-  const title = (id: string) => PLAN_CRITERIA.find(c => c.id === id)!.title;
+export const judgeCheckPassed = (r: JudgeCheckReport): boolean => r.results.filter(x => x.result.status === 'scored').length === r.planned && r.rows.every(x => x.lower);
+export function judgeCheckMarkdown(r: JudgeCheckReport, target: CheckTarget = PLAN_CHECK): string {
+  const title = (id: string) => target.criteria.find(c => c.id === id)!.title, { noun } = target;
   const yes = (v: boolean | null) => v === null ? '확인 못 함' : v ? '예' : '**아니오**';
-  return `# 채점 모델 점검 (${r.mode})\n\n${r.mode === 'live' ? '' : '고정 응답으로 점검 과정만 확인했습니다. 채점 모델의 성능이 아닙니다.\n\n'}일부러 망가뜨린 계획의 점수가 원래 계획보다 낮은지 봅니다. 모든 계획은 구조 검사를 통과하며 내용만 다릅니다.\n\n채점 모델 ${cell(r.judge.model)} · 채점 지시문 ${r.judge.prompt_version} · 반복 ${r.repeat}회${r.usage.spent_usd === null ? '' : ` · 쓴 비용 $${r.usage.spent_usd.toFixed(4)} / 상한 $${r.usage.limit_usd}`}${r.usage.budget_stopped ? '\n\n**비용 상한 때문에 멈췄습니다.**' : ''}\n\n`
-    + '| 요청 | 망가뜨린 점 | 원래 | 망가뜨린 계획 | 차이 | 더 낮은가 | 노린 기준 | 그 기준의 점수 |\n|---|---|---:|---:|---:|---|---|---|\n'
-    + r.rows.map(x => `| ${x.base} | ${DEFECTS[x.defect].label} | ${points(x.original)} | ${points(x.broken)} | ${points(x.difference)} | ${yes(x.lower)} | ${title(x.criterion.id)} | ${points(x.criterion.original)} → ${points(x.criterion.broken)} |`).join('\n')
-    + `\n\n채점하지 못한 것: ${r.failures.length ? r.failures.map(f => `${f.base} / ${f.defect ? DEFECTS[f.defect].label : '원래 계획'} / ${f.repetition} (${f.code})`).join(', ') : '없음'}\n`;
+  return `# 채점 모델 점검: ${noun} (${r.mode})\n\n${r.mode === 'live' ? '' : '고정 응답으로 점검 과정만 확인했습니다. 채점 모델의 성능이 아닙니다.\n\n'}일부러 망가뜨린 ${noun}의 점수가 원래 ${noun}보다 낮은지 봅니다. ${target.about}\n\n채점 모델 ${cell(r.judge.model)} · 채점 지시문 ${r.judge.prompt_version} · 반복 ${r.repeat}회${r.usage.spent_usd === null ? '' : ` · 쓴 비용 $${r.usage.spent_usd.toFixed(4)} / 상한 $${r.usage.limit_usd}`}${r.usage.budget_stopped ? '\n\n**비용 상한 때문에 멈췄습니다.**' : ''}\n\n`
+    + `| 요청 | 망가뜨린 점 | 원래 | 망가뜨린 ${noun} | 차이 | 더 낮은가 | 노린 기준 | 그 기준의 점수 |\n|---|---|---:|---:|---:|---|---|---|\n`
+    + r.rows.map(x => `| ${x.base} | ${target.defects[x.defect]!.label} | ${points(x.original)} | ${points(x.broken)} | ${points(x.difference)} | ${yes(x.lower)} | ${title(x.criterion.id)} | ${points(x.criterion.original)} → ${points(x.criterion.broken)} |`).join('\n')
+    + `\n\n채점하지 못한 것: ${r.failures.length ? r.failures.map(f => `${f.base} / ${f.defect ? target.defects[f.defect]!.label : `원래 ${noun}`} / ${f.repetition} (${f.code})`).join(', ') : '없음'}\n`;
 }

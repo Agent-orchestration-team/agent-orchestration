@@ -4,10 +4,11 @@ import { ProviderError, type Provider, type Usage } from '../types.js';
 
 /** USD per 1,000,000 tokens. Always given by the caller: prices change and are never kept in the code. */
 export interface Price { input: number; output: number }
-export type Role = 'generator' | 'judge';
+/** generator makes plans, runner runs their steps, judge scores. */
+export type Role = 'generator' | 'runner' | 'judge';
 export interface BudgetTerms { limitUsd: number; prices: Partial<Record<Role, Price>> }
 export interface RoleUsage { calls: number; input_tokens: number; output_tokens: number; unknown_usage_calls: number; usd: number | null }
-export interface LedgerSnapshot { limit_usd: number | null; prices: Partial<Record<Role, Price>>; spent_usd: number | null; budget_stopped: boolean; generator: RoleUsage; judge: RoleUsage }
+export interface LedgerSnapshot { limit_usd: number | null; prices: Partial<Record<Role, Price>>; spent_usd: number | null; budget_stopped: boolean; generator: RoleUsage; runner: RoleUsage; judge: RoleUsage }
 
 export class BudgetStoppedError extends Error { constructor() { super('비용 상한을 넘길 수 있어 다음 호출을 시작하지 않았습니다.'); } }
 export const BUDGET_STOPPED = 'BUDGET_STOPPED';
@@ -30,7 +31,7 @@ export class Ledger {
   private spent = 0;
   private reserved = 0;
   private refused = false;
-  private readonly usage: Record<Role, RoleUsage> = { generator: Ledger.empty(), judge: Ledger.empty() };
+  private readonly usage: Record<Role, RoleUsage> = { generator: Ledger.empty(), runner: Ledger.empty(), judge: Ledger.empty() };
   private static empty(): RoleUsage { return { calls: 0, input_tokens: 0, output_tokens: 0, unknown_usage_calls: 0, usd: null }; }
   constructor(private readonly terms: BudgetTerms | null = null) {
     if (!terms) return;
@@ -94,7 +95,7 @@ export function meteredGenerator(provider: GenerationProvider, ledger: Ledger): 
   };
 }
 
-/** The same for a provider of the common contract (judge calls). Throws BudgetStoppedError before a call that is not covered. */
+/** The same for a provider of the common contract (step and judge calls). Throws BudgetStoppedError before a call that is not covered. */
 export function meteredProvider(provider: Provider, role: Role, ledger: Ledger): Provider {
   return {
     async generate(request) {

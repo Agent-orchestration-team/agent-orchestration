@@ -22,13 +22,13 @@ const reportSchema = z.object({
   rows: z.array(z.object({ case_id: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/), repetition: z.number().int().min(1).max(MAX_REPEAT) })).min(1).max(MAX_CASES * MAX_REPEAT),
 });
 const recordSchema = z.looseObject({ request: GeneratorRequestSchema, outcome: z.enum(['draft', 'needs_clarification', 'failed']), response: DraftResponseSchema.nullable(), validation: z.looseObject({ passed: z.boolean() }).nullable(), stats: z.looseObject({}), attempts: z.array(z.looseObject({})) });
-/** Reads a finished or stopped evaluation folder. Nothing in it is changed. */
-export async function loadEvaluation(folder: string): Promise<SavedEvaluation> {
+/** Reads a finished or stopped evaluation folder. Nothing in it is changed. `option` is the command option that named it. */
+export async function loadEvaluation(folder: string, option = '--rejudge'): Promise<SavedEvaluation> {
   const directory = resolve(folder);
   try {
     const report = reportSchema.parse(await readJson(resolve(directory, 'report.json')));
     const items = await Promise.all(report.rows.map(async ({ case_id, repetition }) =>
       ({ case_id, repetition, record: recordSchema.parse(await readJson(resolve(directory, `${case_id}-${repetition}`, 'record.json'))) as unknown as GenerationRecord })));
     return { id: basename(directory), mode: report.mode, max_repairs: report.max_repairs, planned: report.planned, repeat: Math.max(...report.rows.map(r => r.repetition)), items };
-  } catch { throw new RejudgeError('--rejudge에는 report.json과 요청별 record.json이 있는 평가 폴더를 적으세요.'); }
+  } catch { throw new RejudgeError(`${option}에는 report.json과 요청별 record.json이 있는 평가 폴더를 적으세요.`); }
 }

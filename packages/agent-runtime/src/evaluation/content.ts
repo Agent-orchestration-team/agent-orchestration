@@ -35,20 +35,24 @@ export function byCase<T extends { case_id: string }>(rows: T[]): Map<string, T[
   return groups;
 }
 
+/** How often each shared criterion got each verdict. */
+export function byCriterion(rows: { content: ContentRow | null }[]) {
+  const criteria: Record<string, { title: string } & Record<Verdict, number>> = {};
+  for (const v of rows.flatMap(r => r.content?.verdicts ?? [])) {
+    if (v.criterion.startsWith('case_')) continue; // a different sentence in every request
+    (criteria[v.criterion] ??= { title: v.title, met: 0, partial: 0, unmet: 0 })[v.verdict]++;
+  }
+  return criteria;
+}
 export function contentMetrics(rows: ScoredRow[]) {
   if (!rows.some(r => r.content)) return null;
   const groups = <K extends string>(names: K[], pick: (r: ScoredRow, k: K) => boolean) => Object.fromEntries(names.flatMap(k => {
     const group = rows.filter(r => pick(r, k));
     return group.length ? [[k, averages(group)]] : [];
   })) as Partial<Record<K, ContentAverage>>;
-  const criteria: Record<string, { title: string } & Record<Verdict, number>> = {};
-  for (const v of rows.flatMap(r => r.content?.verdicts ?? [])) {
-    if (v.criterion.startsWith('case_')) continue; // a different sentence in every request
-    (criteria[v.criterion] ??= { title: v.title, met: 0, partial: 0, unmet: 0 })[v.verdict]++;
-  }
   return {
     all: averages(rows), by_kind: groups(keys(KINDS), (r, k) => r.kind === k), by_trait: groups(keys(TRAITS), (r, k) => r.traits.includes(k)),
-    by_case: Object.fromEntries([...byCase(rows)].map(([id, group]) => [id, caseScores(group)])), by_criterion: criteria,
+    by_case: Object.fromEntries([...byCase(rows)].map(([id, group]) => [id, caseScores(group)])), by_criterion: byCriterion(rows),
   };
 }
 
