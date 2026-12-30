@@ -171,6 +171,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
   const protectedStep = !!selectedNode && !canRemoveStep(selectedNode);
   const selectedEdge = selected?.startsWith("edge:") ? selected.slice(5) : undefined;
   const activeTab = selectedNode || selectedEdge ? "step" : tab;
+  const stepToOpen = selectedNode ?? graph?.nodes.find(node => node.type === "work_step");
   const lastError = s.runErrors;
   return (
     <div className="workflow-page">
@@ -309,10 +310,10 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
               <InspectorTabs
                 panel={panelId}
                 active={activeTab}
-                tabs={[{ id: "preview", label: "Preview" }, { id: "step", label: "Step", disabled: !graph }, { id: "plan", label: "Plan" }]}
+                tabs={[{ id: "preview", label: "Preview" }, { id: "step", label: "Step", disabled: !stepToOpen && !selectedEdge }, { id: "plan", label: "Plan" }]}
                 onSelect={id => {
                   if (id !== "step") setTab(id);
-                  select(id === "step" ? selectedNode?.id ?? graph?.nodes.find(node => node.type === "work_step")?.id : undefined);
+                  select(id === "step" ? stepToOpen?.id ?? selected : undefined);
                 }}
               />
               <PanelToggle panel={panel} />
