@@ -31,9 +31,9 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 
 화면의 실행 요청은 `desktopTask`(`src/task/desktop.ts:39`)로 들어옵니다. 저장된 계획을 읽고, `runTask`(`src/task/session.ts:9-16`)를 거쳐 `executeDraft`를 부릅니다.
 
-1. **단계 호출 함수 만들기**(`src/task/desktop.ts:67-73`): `StepCall`은 `(prompt, signal, responseSchema) => Promise<string>`입니다(`src/execution/run.ts:10`).
-   - Demo: 프롬프트 JSON을 읽어 고정 응답을 만듭니다(`src/task/desktop.ts:68-70`).
-   - Live: `runModel`을 부릅니다(`src/task/desktop.ts:72`). 시스템 지시문은 호출하는 쪽이 정합니다(같은 줄. CLI는 다른 문구, `src/execution/cli.ts:43`).
+1. **단계 호출 함수 만들기**(`src/task/desktop.ts:67-73`): `StepCall`은 `(prompt, signal, output?) => Promise<string | {text, usage}>`입니다(`src/execution/step.ts`의 `StepCall`, KAN-106 기준). 글자만 돌려주면 사용량을 전하지 않는다는 뜻입니다.
+   - Demo: 프롬프트 JSON을 읽어 고정 응답을 글자로 돌려줍니다(`src/task/desktop.ts:68-70`).
+   - Live: `runModel`을 부르고 글과 사용량을 함께 돌려줍니다(`src/task/desktop.ts:72`). 시스템 지시문은 호출하는 쪽이 정합니다(같은 줄. CLI는 다른 문구, `src/execution/cli.ts:43`).
 2. **원 요청을 입력으로 넣기:** `user_request` 포트에 원 요청을 넣습니다(`src/task/session.ts:15`).
 3. **계획 다시 검증:** `validateDraft`(`src/execution/run.ts:46-48`).
 4. **준비 검사:** `assessReadiness`가 막으면 모델을 부르지 않고 끝납니다(`src/execution/run.ts:53-59`). 도구가 필요한 단계는 여기서 `TOOLS_NOT_SUPPORTED`로 막힙니다(`src/execution/readiness.ts:15-16`).
@@ -381,12 +381,12 @@ HTTP 공통 처리(시간 제한·크기 상한·리다이렉트·원문 차단)
 
 **경계면: `runStep`** — **[확정 D4]** 단계 하나를 부르는 함수 하나로 정합니다. KAN-29 ②가 이 경계를 먼저 만들었습니다(브랜치 `feat/KAN-29-parallel-run-model` @13fb4da, `src/execution/step.ts`. `develop`에는 아직 없음). 이 절의 줄 번호는 그 커밋 기준입니다. 동작을 바꾸지 않으려고 가장 작은 모양으로 만들었으므로, 아래에 **지금 모양**(구현)과 **가려는 모양**(제안)을 나눠 적습니다. 가려는 모양의 필드는 해당 작업이 정합니다.
 
-**지금 모양** (`src/execution/step.ts:7,13,18-40,62`)
+**지금 모양** (`src/execution/step.ts`의 `StepCall`·`StepRequest`·`StepResult`·`runStep`. 아래 블록은 처음 만든 커밋이 아니라 KAN-106의 코드에 맞춘 것입니다)
 
 ```
 runStep(request: StepRequest, call: StepCall) -> Promise<StepResult>
 
-StepCall = (prompt, signal, responseSchema?) -> Promise<string>   // 모델 호출. Runtime이 넘김
+StepCall = (prompt, signal, output?) -> Promise<string | {text, usage | null}>   // 모델 호출. Runtime이 넘김. output은 요청할 답 형식(이름과 JSON Schema)
 
 StepRequest
 ├─ node             // id, name, task, output_ports (input_ports는 넘기지 않음)
@@ -394,19 +394,24 @@ StepRequest
 ├─ inputs           // 포트별 값. 필수 입력 검사(MISSING_STEP_INPUT)는 Runtime이 먼저 함
 ├─ revision         // StepRevision | null
 ├─ reviewRound      // 이 실행의 자동 수정 횟수
+├─ missing?         // 비운 채 도는 입력 [{port, source_node, reason}] (KAN-49)
+├─ rejection?       // 그 입력이 거절 때문에 비었는지 (KAN-72)
+├─ requestUpdates?  // 고친 계획이 처음 계획과 달라진 것 (KAN-103)
 ├─ limits
 │  ├─ contextChars  // 문맥 한도 (40,000)
 │  └─ outputChars   // 포트별 목표 글자 수. 후속 단계 fan-in으로 Runtime이 계산(src/execution/run.ts:114-124)
+├─ sources?         // 입력이 온 곳. 문맥 한도 초과를 설명할 때만 씀
 ├─ signal
-└─ beforeCall?      // 문맥 검사 뒤·모델 호출 전에 Runtime이 체크포인트 저장과 Running 보고. 오류는 그대로 던짐
+├─ beforeCall?      // 문맥 검사 뒤·모델 호출 전에 Runtime이 체크포인트 저장과 Running 보고. 오류는 그대로 던짐
+└─ onUsage?         // 모델 호출이 답하거나 실패한 즉시 사용량(모르면 null)을 알림. StepCall이 글자만 돌려주면 부르지 않음 (KAN-106)
 
 StepResult
-├─ ok: true  → outputs, verdict (string | null), issues
-└─ ok: false → code, message, phase, fields, cause
+├─ ok: true  → outputs, verdict ('pass' | 'needs_revision' | null), issues
+└─ ok: false → code, message, phase, fields, retryable, cause
                // phase: input_routing | model_call | json_parse | output_validation
 ```
 
-**6.1 초안과의 차이와 정리** — (가)는 문서를 구현에 맞춘 것입니다. (나)는 구현이 나중에 문서 쪽으로 가야 하는 것입니다.
+**6.1 초안과의 차이와 정리** — KAN-29 ②의 첫 구현을 초안과 비교한 표입니다. 그 뒤에 들어간 것은 칸 안에 작업 번호로 적었습니다. (가)는 문서를 구현에 맞춘 것입니다. (나)는 구현이 나중에 문서 쪽으로 가야 하는 것입니다.
 
 | # | 차이 | 정리 | 가려는 모양과 맡을 작업 |
 | ---: | --- | --- | --- |
@@ -415,7 +420,7 @@ StepResult
 | 3 | `beforeCall` hook 추가(`src/execution/step.ts:34-35,86`) | **(가)** | 문맥 한도 검사 → 저장·`Running` → 모델 호출 순서를 Runtime이 지키는 자리입니다. 이 순서 덕분에 문맥 초과는 `Running` 없이 `Failed`만 나갑니다. hook 오류(저장 실패)는 단계 실패가 아니라 Runtime 오류이므로 결과로 바꾸지 않고 던지는 것이 맞습니다 |
 | 4 | `phase`가 `context` 대신 `input_routing`(`src/execution/step.ts:37`) | **(가)** | `execution.json`의 `diagnostic.phase`에 저장되는 값이라 이름을 바꾸지 않습니다. `runStep` 안에서 `input_routing`은 "문맥 만들기와 한도 검사"를 뜻합니다(`:64-85`). `tool`은 도구 루프가 들어올 때(D8 뒤) 더합니다 |
 | 5 | `fields`·`cause` 추가(`src/execution/step.ts:40,56`) | **(가)** | `fields`는 계약 위반 위치(Zod 경로, 최대 10개)이고 진단에 저장합니다. `cause`는 원래 예외이며 Runtime 안에서만 씁니다. 공급자 원문이 들어 있을 수 있으므로 **저장하거나 이벤트로 내보내지 않습니다**(`src/execution/run.ts:175-179`가 지킴: 진단에는 `failure.message`·`fields`만 저장) |
-| 6 | `usage`·`toolTrace`·`retryable` 없음 | **(나)** | `retryable`은 **KAN-40**이 지금의 오류 코드로 더합니다(429·5xx·시간 초과 등). 코드 기반 분류(D2, **KAN-17**)가 들어오면 그 코드로 바꿉니다. `usage`는 **KAN-106**이 넣었습니다. `runStep`의 결과에 싣지 않고, 모델 호출이 답하거나 실패한 즉시 `StepRequest.onUsage`로 Runtime에 알립니다. Runtime은 그 시도의 기록에 적습니다. 성공·실패·취소로 갈라지는 결과마다 싣지 않아도 되고, 결과를 만들기 전에 끊겨도 값이 남기 때문입니다. `toolTrace`는 D8에 따라 Tool Gateway 뒤입니다 |
+| 6 | `usage`·`toolTrace`·`retryable` 없음. `retryable`(KAN-40)과 `usage`(KAN-106)는 그 뒤에 들어감 | **(나)** | `retryable`은 **KAN-40**이 지금의 오류 코드로 넣었습니다(`API_HTTP_429`·`API_HTTP_5xx`). 공통 오류의 `retryable`(D2, **KAN-17**)로 바꾸는 일은 남아 있습니다. `usage`는 **KAN-106**이 넣었습니다. `runStep`의 결과에 싣지 않고, 모델 호출이 답하거나 실패한 즉시 `StepRequest.onUsage`로 Runtime에 알립니다. Runtime은 그 시도의 기록에 적습니다. 성공·실패·취소로 갈라지는 결과마다 싣지 않아도 되고, 결과를 만들기 전에 끊겨도 값이 남기 때문입니다. `toolTrace`는 D8에 따라 Tool Gateway 뒤입니다 |
 
 **가려는 모양** ([제안], 위 (나)를 모두 반영한 뒤)
 
@@ -424,8 +429,8 @@ runStep(request: StepRequest, model: ModelCall) -> Promise<StepResult>
 
 ModelCall = (ModelRequest) -> Promise<ModelResponse>   // 4.2의 공통 계약 (KAN-17)
 
-StepRequest   = 지금 모양(onUsage 포함, KAN-106) + limits.outputTokens (D9)  [+ limits.tools, 도구 루프 뒤]
-StepResult
+StepRequest   = 지금 모양 + limits.outputTokens (D9)  [+ limits.tools, 도구 루프 뒤]
+StepResult    = 지금 모양
 ├─ ok: true  → outputs, verdict, issues                         [+ toolTrace, 도구 루프 뒤]
 └─ ok: false → code, message, phase, fields, retryable, cause
 ```

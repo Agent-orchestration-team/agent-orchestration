@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { executeDraft, nodeRunsOf, type ExecutionRecord, type StepCall } from '../src/execution/run.js';
 import { resumeExecution } from '../src/execution/resume.js';
 import { runUsage } from '../src/execution/usage.js';
 import { desktopTask, desktopDemoProvider } from '../src/task/desktop.js';
 import { DEMO_REQUEST, sampleDraft } from '../src/generator/demo.js';
 import { ProviderError, type Usage } from '../src/types.js';
+import { savedPlan } from './saved-plan-helper.js';
 for (const k of ['LANGSMITH_TRACING_V2', 'LANGCHAIN_TRACING_V2', 'LANGSMITH_TRACING', 'LANGCHAIN_TRACING']) process.env[k] = '';
 
 // KAN-106: the tokens of each attempt in execution.json. Fixed replies only: no model is called.
@@ -172,4 +175,96 @@ test('Demo 실행과 예전 기록: 사용량 필드 없이 열리고 이어지�
     assert.equal(next.reused_steps, 3);
     assert.deepEqual(runUsage(next), { usage: tokens(4, 2), usage_complete: true });
   }
+});
+
+/** savedPlan with a third branch and no approval point: facts, table and price start together, then merge → review. */
+function threeBranches() {
+  const saved = savedPlan(), { nodes, edges } = saved.response.workflow!;
+  const facts = nodes.find(n => n.id === 'facts')!, merge = nodes.find(n => n.id === 'merge')!;
+  nodes.splice(3, 0, { ...structuredClone(facts), id: 'price' });
+  merge.input_ports.push({ ...merge.input_ports[0]!, name: 'price' });
+  delete merge.task!.hitl_policy; delete merge.task!.hitl_reason;
+  edges.push({ source_node: 'input', source_port: 'user_request', target_node: 'price', target_port: 'source' }, { source_node: 'price', source_port: 'result', target_node: 'merge', target_port: 'price' });
+  return saved;
+}
+/** Runs threeBranches with every call held open until the test answers or cuts it. */
+function held() {
+  const open = new Map<string, { answer: (usage: Usage) => void; cut: () => void }>(), started: string[] = [], ac = new AbortController();
+  const record = executeDraft(threeBranches(), { user_request: '요청' }, prompt => new Promise((resolve, reject) => {
+    const p = JSON.parse(prompt);
+    started.push(p.node.id);
+    open.set(p.node.id, { answer: usage => resolve({ text: text(p), usage }), cut: () => reject(new ProviderError('cancelled', '취소')) });
+  }), ac.signal, { concurrency: 4 });
+  const settled = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+  return { record, open, started, ac, settled };
+}
+
+test('동시 실행: 세 단계가 시작과 다른 순서로 끝나도 시도마다 자기 토큰만 남는다', async () => {
+  const h = held();
+  await h.settled();
+  assert.deepEqual(h.started, ['facts', 'table', 'price'], '셋이 함께 돈다');
+  const used = { table: tokens(20, 2), price: tokens(30, 3), facts: tokens(10, 1), merge: tokens(40, 4), review: tokens(50, 5) };
+  for (const [id, usage] of Object.entries(used)) { h.open.get(id)!.answer(usage); await h.settled(); }
+  const record = await h.record;
+  assert.equal(record.status, 'completed');
+  assert.deepEqual(record.steps.map(s => s.node_id), Object.keys(used), '끝난 순서');
+  for (const [id, usage] of Object.entries(used)) assert.deepEqual(usages(record, id), [usage], id);
+  assert.deepEqual(runUsage(record), { usage: tokens(150, 15), usage_complete: true });
+});
+
+test('동시 실행 중 취소: 답이 온 시도는 토큰이, 끊긴 시도는 null이 남는다', async () => {
+  const h = held();
+  await h.settled();
+  assert.equal(h.open.size, 3);
+  h.open.get('facts')!.answer(tokens(10, 1));
+  await h.settled();
+  // table's answer arrives after the cancellation; price's call is cut.
+  h.ac.abort();
+  h.open.get('table')!.answer(tokens(20, 2));
+  h.open.get('price')!.cut();
+  const record = await h.record;
+  assert.equal(record.status, 'cancelled');
+  assert.deepEqual(['facts', 'table', 'price'].map(id => attempts(record, id).map(a => a.status)), [['completed'], ['cancelled'], ['cancelled']]);
+  assert.deepEqual(['facts', 'table', 'price'].map(id => usages(record, id)), [[tokens(10, 1)], [tokens(20, 2)], [null]]);
+  assert.deepEqual(runUsage(record), { usage: tokens(30, 3), usage_complete: false });
+});
+
+test('합계: 호출 뒤에 실패했는데 사용량 필드가 없는 예전 시도는 모르는 시도다', async () => {
+  const old = await run(() => { throw http(400); });
+  // As recorded before KAN-106: the failed call is the only attempt, and nothing says what it used.
+  for (const a of old.node_runs!.flatMap(r => r.attempts)) delete a.usage;
+  assert.deepEqual(old.node_runs!.flatMap(r => r.attempts).map(a => `${a.status}:${a.error?.phase}`), ['failed:model_call']);
+  assert.deepEqual(runUsage(old), { usage: tokens(0, 0), usage_complete: false });
+});
+
+test('명령줄 두 경로: 모의 HTTP로 돌리면 execution.json의 시도마다 토큰이 남는다', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'run-usage-cli-'));
+  try {
+    const plan = await desktopTask({ action: 'plan', request: '개념을 설명해줘', mode: 'demo' }, { root, env: {} });
+    const dir = join(root, plan.taskId), record = join(dir, 'record.json'), inputs = join(root, 'inputs.json'), mock = join(root, 'http.mjs');
+    await writeFile(inputs, JSON.stringify({ user_request: '개념을 설명해줘' }));
+    // Loaded before the CLI: every request gets a fixed answer, so nothing leaves this machine.
+    await writeFile(mock, `globalThis.fetch = async (_url, init) => {
+      const p = JSON.parse(JSON.parse(init.body).input), review = p.task.kind === 'final_review';
+      const text = JSON.stringify({ outputs: Object.fromEntries(p.output_ports.map(x => [x.name, p.node.id + ' 결과'])), verdict: review ? 'pass' : null, issues: [] });
+      return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }], usage: { input_tokens: 3, output_tokens: 4, total_tokens: 7 } });
+    };`);
+    // The working folder is the temporary one: execution/cli.ts writes its records under it.
+    const cli = (script: string, ...args: string[]) => spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), '--import', pathToFileURL(mock).href,
+      fileURLToPath(new URL(`../src/${script}`, import.meta.url)), ...args], { cwd: root, encoding: 'utf8', timeout: 30_000,
+      env: { PATH: process.env.PATH, WORKFLOW_PROVIDER: 'openai', OPENAI_API_KEY: 'test-only', OPENAI_MODEL: 'test-model' } });
+    for (const [script, args, runs] of [
+      ['execution/cli.ts', ['--record', record, '--inputs', inputs], join(root, '.local', 'executions')],
+      ['task/cli.ts', ['--run', record], join(dir, 'runs')],
+    ] as const) {
+      const result = cli(script, ...args);
+      assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+      const [id, ...others] = await readdir(runs);
+      assert.deepEqual(others, []);
+      const saved = JSON.parse(await readFile(join(runs, id!, 'execution.json'), 'utf8')) as ExecutionRecord;
+      assert.equal(saved.status, 'completed', script);
+      for (const step of WORK) assert.deepEqual(usages(saved, step), [tokens(3, 4)], `${script}: ${step}`);
+      assert.deepEqual(runUsage(saved), { usage: tokens(15, 20), usage_complete: true }, script);
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
