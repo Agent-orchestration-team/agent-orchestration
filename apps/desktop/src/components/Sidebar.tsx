@@ -3,7 +3,7 @@ import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import type { Route, Screen } from "../app/routes";
 import { runStatus } from "../domain/approval";
-import { useQuery, type Item, type Query } from "../domain/workspace";
+import { useQuery, type FileName, type Item, type Query } from "../domain/workspace";
 import { statusLabel } from "./ui";
 
 const nav = [
@@ -38,12 +38,16 @@ function recentTime(time: string) {
   });
 }
 
+// A run's draft and review have the same title and time, so their rows name the kind. A final answer needs no name.
+const recentKinds: Partial<Record<FileName, string>> = { "draft.md": "초안", "review.md": "검토 의견" };
+
+/** Two plans may hold the same run ID, so every key starts with the plan's own ID. */
 function recentRow(item: Item): { key: string; route: Route; detail?: string; hint?: string } {
   if (item.kind === "workflow") return { key: item.taskId, route: { screen: "workflow", taskId: item.taskId } };
   const route: Route = { screen: "run", taskId: item.taskId, runId: item.runId };
-  if (item.kind === "run") return { key: item.runId, route, detail: statusLabel(runStatus(item)) };
-  // A run's draft and review have the same title and time; the file name tells them apart.
-  return { key: `${item.runId}/${item.name}`, route, detail: recentTime(item.time), hint: `${item.title} · ${item.name}` };
+  if (item.kind === "run") return { key: `${item.taskId}/${item.runId}`, route, detail: statusLabel(runStatus(item)) };
+  const detail = [recentKinds[item.name], recentTime(item.time)].filter(Boolean).join(" · ");
+  return { key: `${item.taskId}/${item.runId}/${item.name}`, route, detail, hint: `${item.title} · ${item.name}` };
 }
 
 export function Sidebar({ expanded }: { expanded: boolean }) {
