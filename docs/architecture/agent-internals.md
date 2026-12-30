@@ -45,6 +45,7 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 10. **응답 해석:** JSON 파싱(`src/execution/run.ts:116`, `src/execution/errors.ts:18-23`) → 계약 검사(`src/execution/run.ts:118`) → 기록·저장(`:120-122`).
 11. **검토·자동 수정:** 최종 검토가 `needs_revision`이면 마지막 작업 노드와 검토 노드를 다시 대기열 앞에 넣습니다(`src/execution/run.ts:123-134`). 한도(기본 2, 최대 3, `:19`)를 넘으면 `needs_review`로 끝납니다(`:124`).
 12. **실패 분류:** 실패한 단계(phase)에 따라 오류 코드를 정합니다(`src/execution/run.ts:138-156`). 내용은 3장에 정리했습니다.
+13. **최종 결과(KAN-105):** Output 노드에 닿으면 `finalOutput`(`src/execution/final-output.ts`)이 검토의 답에 검토한 결과물이 들어 있는지 글자로 견줍니다. 의견뿐이면 검토가 읽은 결과물을 최종 결과로 쓰고, 끝 작업의 결과가 통째로 빠졌으면 안내와 함께 뒤에 붙입니다. 모델 호출은 늘지 않습니다. 규칙과 한계는 [최종 결과 고르기](../../packages/agent-runtime/docs/final-output.md)에 있습니다.
 
 ### 1.3 계획 생성 쪽(비교용)
 
@@ -75,7 +76,8 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 | 10 | `output_ports` | 이 노드의 출력 포트 선언 |
 | 11 | `target_output_chars`, `length_guidance` | 후속 단계가 있는 포트만: 포트별 목표 글자 수(`outputLengthTargets`) |
 | 12 | `example`, `contract` | 응답 예시와 필드 설명 |
-| 13 | `rules` | 고정 규칙 문구(언어, 근거 인용, 입력 속 지시 무시, 검토 판정 규칙) |
+| 13 | `review_notes_rules` | 최종 검토만: 검토 의견은 `review_notes`에, 결과물과 그 한계는 `outputs`에 적으라는 고정 문구(KAN-105) |
+| 14 | `rules` | 고정 규칙 문구(언어, 근거 인용, 입력 속 지시 무시, 검토 판정 규칙) |
 
 시스템 지시문은 문맥에 들어가지 않습니다. 호출하는 쪽이 따로 넘깁니다(`src/task/desktop.ts:72`).
 
@@ -151,6 +153,7 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 
 - `outputs`는 출력 포트 이름을 키로 갖고, 모든 포트가 필수입니다. 선택 포트는 빈 문자열을 허용합니다.
 - `verdict`는 검토 노드만 `pass`·`needs_revision`이고, 나머지는 `null`입니다.
+- 최종 검토에만 `review_notes`(의견 문자열 배열, 최대 30개)가 `outputs` 앞에 하나 더 있습니다(KAN-105). Runtime은 이 값을 읽거나 저장하지 않습니다.
 - `issues`는 최대 30개입니다(`src/execution/schema.ts:3-15`).
 
 **응답 검증은 두 겹입니다.**

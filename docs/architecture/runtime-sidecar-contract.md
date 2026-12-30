@@ -7,6 +7,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 - 규격을 바꿔야 하는 점은 코드를 고치지 않고 [열린 문제](#열린-문제)에 모았습니다.
 - 개발 중에 쓰던 상세 메모는 [Runtime IPC 계약 초안](../../packages/agent-runtime/docs/ipc-contract.md)에 있습니다. 두 문서가 다르면 코드가 기준이고, 이 문서를 고칩니다.
 - 앱의 현재 실행 경로(`desktop-cli`)와 이 경로의 차이, 그리고 두 경로를 합치는 방안은 [Runtime 실행 경로 비교와 통합 방안](runtime-execution-paths.md)에 있습니다.
+- **최종 결과 고르기(KAN-105, 2026-12-30):** 통과한 최종 검토의 답이 결과물이 아니라 의견이면 Runtime이 검토한 결과물을 `output`에 넣고, 실행 기록에 선택 필드 `output_from`을 더합니다([3.10](#310-taskrun의-실행-기록-executionjson-kan-29)). 요청과 응답 형식은 그대로입니다.
 - **고친 계획의 실행 바탕(KAN-103, 2026-12-30):** `task.run`과 `agent_task`의 `run`이 `plan.json`이 있으면 그 계획으로 돌고, 읽지 못하면 `PLAN_UNREADABLE`로 거부합니다([3.9](#39-taskrun-kan-28)). `request_updates`를 실행 기록과 단계 문맥에 넣고, 빈 곳 채우기 함수를 더했습니다([3.13](#313-taskrevise-kan-96)). `plan.json`을 쓰는 기능은 아직 없습니다(KAN-98).
 - **고친 계획의 실행(KAN-95, 2026-12-30):** `task.run`에 선택 params `planRevision`과 오류 `PLAN_CHANGED`·`PLAN_UNREADABLE`을 코드보다 먼저 정합니다([3.9](#39-taskrun-kan-28)). `PLAN_UNREADABLE`은 KAN-103이 구현했고, `planRevision`과 `PLAN_CHANGED`는 KAN-98부터입니다. 저장 형식은 [계획 관리](plan-management.md)에 있습니다.
 - **말로 계획 고치기(KAN-96, 2026-12-30):** 새 메서드 `task.revise`와 `agent_task`의 `revise`, 저장된 계획으로 빈 곳을 채우는 규칙, 고친 계획을 실행이 최신 기준으로 읽는 `request_updates`를 코드보다 먼저 정합니다([3.13](#313-taskrevise-kan-96)). 빈 곳 채우기 함수와 `request_updates`는 KAN-103이 구현했습니다. `task.revise`와 `agent_task`의 `revise`는 KAN-101이 구현하기 전에는 코드에 없습니다. 있는 메서드의 규칙은 바꾸지 않습니다.
@@ -289,6 +290,7 @@ KAN-103부터 실행은 고쳐서 저장한 계획(`plan.json`)이 있으면 그
 | `started_at` · `completed_at` | 실행 시작·끝 시각(ISO). 실행 중에는 `completed_at: null` |
 | `concurrency` | 이 실행에서 동시에 돌린 작업 단계 수. KAN-29 ②는 `1`, KAN-40부터 기본 4 |
 | `snapshot.generation.request_updates` | KAN-103부터. 고친 계획이 처음 계획과 달라진 목적·결과물·조건·가정([3.13](#결과물과-조건이-바뀔-때)). 달라진 것이 없거나 고치지 않은 계획의 실행에는 없습니다. 이어하기와 승인은 이 값을 그대로 이어받습니다 |
+| `output_from` | KAN-105부터. Runtime이 최종 결과(`output`)를 바꾼 실행에만 있습니다. `{kind, nodes}`: `kind`가 `drafts`면 검토의 답 대신 검토가 읽은 결과물을 썼고, `review_and_drafts`면 검토의 답 뒤에 안내 한 줄과, 답에 없던 끝 작업의 결과를 붙였습니다. `nodes`는 그 결과물을 낸 단계 ID(계획 순서)입니다. **이 필드가 없으면 `output`은 검토의 답을 그대로 쓴 것입니다**(그 전 기록 포함). 검토의 원래 답은 어느 경우에도 `steps`에 있습니다. 규칙은 [최종 결과 고르기](../../packages/agent-runtime/docs/final-output.md) |
 | `node_runs[]` | 작업 단계마다 하나(Input·Output 노드는 없음). 계획의 노드 순서 |
 | `node_runs[].node_id` · `status` | 노드 ID와 상태: `pending` · `queued` · `running` · `completed` · `attention` · `failed` · `blocked` · `cancelled` · `skipped`, KAN-64부터 `waiting_approval`(승인 지점에서 기다림, 시도 없음) |
 | `status: "waiting_approval"` | KAN-64부터. 실패 없이 돌 단계가 다 끝났고 승인을 기다리는 단계가 남은 실행. `completed_at`이 있고 `current_node`는 `null`입니다(중단된 `running`과 구분). 기다리는 단계 때문에 아직 시작하지 않은 뒤 단계는 `pending`으로 남습니다. KAN-74(#150) 전에 만든 기록에서는, 뺀 단계나 거절한 단계가 있는 병렬 계획이면 그 단계가 `queued`로 남은 것도 있습니다. 읽는 쪽은 둘 다 시작하지 않은 단계로 봅니다. 뺀 단계나 거절한 단계 때문에 막힌 단계는 기다리는 단계 뒤에 있어도 `blocked`입니다(아래 "확보된 결과로 계속"·「거절」). 실패가 함께 있으면 실행은 `failed`이고 기다리던 단계는 `waiting_approval`로 남습니다 |
@@ -303,7 +305,7 @@ KAN-103부터 실행은 고쳐서 저장한 계획(`plan.json`)이 있으면 그
 | `node_runs[].attempts[]` | 시도마다 하나: `sequence`(1부터, 실패한 시도까지 셈), `cause`(`initial` · `revision`(자동 수정으로 다시) · `retry`(429·5xx 뒤 다시, KAN-40부터) · `reused`(이어한 실행이 원래 기록의 완료 결과를 모델 호출 없이 씀, KAN-45부터)), `status`(`running` · `completed` · `failed` · `cancelled`), `started_at` · `completed_at`, 실패 시 `error: {code, phase}`, 완료 시 `step_index`(`steps`에서의 위치) |
 
 - 기존 필드는 뜻이 그대로입니다.
-  - `steps`는 **완료된 시도만** 완료 순서대로 담고, 단계 출력은 여기에만 있습니다. 실패한 시도는 `steps`에 없고 `attempts`에만 남습니다.
+  - `steps`는 **완료된 시도만** 완료 순서대로 담고, 단계 출력은 여기에만 있습니다(최종 결과 `output`에는 그 글이 들어갑니다). 실패한 시도는 `steps`에 없고 `attempts`에만 남습니다.
   - `steps[].attempt`는 그 노드의 완료된 시도 수입니다. API 재시도가 있으면 `attempts[].sequence`와 다를 수 있으므로 둘은 `step_index`로 잇습니다.
   - `current_node`는 가장 최근에 시작한 노드입니다. 동시 실행에서는 `node_runs[].status === "running"`으로 읽습니다.
 - 상태와 이벤트: `running`↔`Running`, `completed`↔`Completed`, `attention`↔`Attention`(needs_review로 끝난 검토), `waiting_approval`↔`Attention` + `reason: "approval"`(KAN-64부터), `failed`↔`Failed`, `cancelled`↔`Cancelled`, `skipped`↔`Skipped`, `blocked`↔`Skipped` + `upstream_failed`(KAN-40부터). `queued`(준비됐지만 자리를 기다림)는 KAN-40부터 쓰고 이벤트가 없습니다.
