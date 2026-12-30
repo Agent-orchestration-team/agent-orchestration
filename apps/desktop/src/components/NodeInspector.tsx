@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { useGraphEditor } from "../app/useGraphEditor";
 import { canRemoveStep, portNames } from "../domain/graphEdit";
 import { isApprovalPoint } from "../domain/stepStatus";
@@ -130,13 +130,15 @@ function Settings({ node }: { node: GraphNode }) {
   );
 }
 
-export function NodeInspector({ graph, node, editor, snapshot }: Props) {
+/** Children come between the name and the plan of the step: what happened to it in a run. */
+export function NodeInspector({ graph, node, editor, snapshot, children }: Props & { children?: ReactNode }) {
   const work = node.type === "work_step";
   const outgoing = graph.edges.filter(edge => edge.source_node === node.id);
   return (
     <>
       <div className="eyebrow">{stepLabel(graph, node)}</div>
       {editor ? <TextField field="name" value={node.name} update={editor.updateStep} /> : <h2>{node.name}</h2>}
+      {children}
       {work ? (["purpose", "instructions"] as const).map(field => {
         const value = node.task?.[field];
         if (editor) return <TextField key={field} field={field} value={value ?? ""} update={editor.updateStep} />;

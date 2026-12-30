@@ -51,6 +51,7 @@
 .canvas-side,
 .notice,
 .intervention,
+.approval-actions,
 .attempt-card,
 .recommend-card:hover,
 .model-picker-option.active,
@@ -127,6 +128,10 @@ textarea:focus,
 }
 textarea {
   resize: vertical;
+}
+/* keepDots.tsx */
+.keep-dot {
+  white-space: nowrap;
 }
 h1,
 h2,
@@ -311,6 +316,7 @@ code {
 .icon-button {
   width: 28px;
   height: 28px;
+  flex-shrink: 0;
   padding: 0;
   display: inline-grid;
   place-items: center;
@@ -1162,37 +1168,6 @@ code {
 .advanced[open] summary:after {
   content: '⌃';
 }
-.mini-steps {
-  margin-top: 24px;
-}
-.mini-steps > div {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 17px;
-  font-size: var(--font-size-body);
-  color: #817561;
-}
-.mini-steps span {
-  font-size: var(--font-size-caption);
-  color: #aca18f;
-}
-.mini-steps button {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  padding: 12px 0;
-  background: transparent;
-  color: #7d6d55;
-  font-size: var(--font-size-body);
-  text-align: left;
-}
-.mini-steps button > svg:last-child {
-  margin-left: auto;
-}
 .notice {
   background: #efe9dc;
   border: 1px solid #e5dcc8;
@@ -1664,7 +1639,7 @@ code {
   min-width: 0;
 }
 .inspector-content {
-  padding: 21px 18px;
+  padding: 16px 20px 20px;
   overflow: auto;
   flex: 1;
   min-height: 0;
@@ -1672,24 +1647,15 @@ code {
 .inspector-content > h2 {
   margin-bottom: 16px;
 }
-.summary {
-  padding: 13px;
-  border-radius: 10px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-}
-.summary .field-label {
-  margin: 0 0 7px;
-  font-size: var(--font-size-caption);
-}
-.summary p {
-  margin: 0;
+/* The padding of the panel is enough above what comes first. */
+.inspector-content > :first-child {
+  margin-top: 0;
 }
 .inspector-section {
   margin-top: 25px;
   margin-bottom: 16px;
 }
-.inspector-section h3 {
+.inspector-section > h3 {
   font-size: var(--font-size-caption);
   color: var(--secondary-text);
   margin-bottom: 12px;
@@ -1712,6 +1678,7 @@ code {
 }
 .mini-metrics {
   display: flex;
+  flex-wrap: wrap;
   gap: 7px;
 }
 .mini-metrics span {
@@ -1722,7 +1689,7 @@ code {
   color: var(--on-tint);
 }
 .inspector-footer {
-  padding: 16px 18px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -1949,23 +1916,66 @@ code {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* Below the scrolling content, in the colours of the request above it. */
 .approval-actions {
-  display: grid;
+  flex: none;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
-  margin-bottom: 18px;
+  max-height: 55%;
+  padding: 12px 20px 14px;
+  border-top: 1px solid #dccdaf;
+  background: #f6f0e3;
 }
 .approval-actions fieldset {
+  flex: none;
   min-width: 0;
   margin: 0;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  padding: 0;
+  border: 0;
+}
+.approval-actions legend {
+  padding: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+/* A name can be thousands of characters. The request above the box shows all of it. */
+.decision-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.decision {
+  display: flex;
+  align-items: flex-end;
+}
+.decision > :last-child {
+  flex: none;
 }
 .approval-actions label {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 8px 10px 8px 0;
+  padding: 6px 14px 4px 0;
   cursor: pointer;
+}
+/* Only this part gives way when the box would leave no room for the request. */
+.approval-notes {
+  min-height: 0;
+  overflow: auto;
+  font-size: var(--font-size-caption);
+  overflow-wrap: anywhere;
+}
+.approval-notes:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.approval-notes > p {
+  margin: 0 0 4px;
+}
+.approval-actions > .button {
+  flex-shrink: 0;
 }
 .approval-actions input[type="radio"] {
   margin: 0;
@@ -1974,7 +1984,7 @@ code {
 }
 .approval-actions input:focus-visible,
 .intervention h3:focus-visible {
-  outline: 2px solid var(--text);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
 .intervention {
@@ -1997,7 +2007,6 @@ code {
 .intervention > div:last-child > p {
   margin-bottom: 0;
 }
-.inspector-content > .status + .intervention,
 .inspector-content > .status + p {
   margin-top: 12px;
 }
@@ -2007,10 +2016,6 @@ code {
 }
 .intervention summary {
   gap: 8px;
-}
-.result-metrics + .intervention,
-.result-metrics + .notice {
-  margin: 18px 0 0;
 }
 .intervention > .button {
   margin-top: 10px;
@@ -2091,7 +2096,7 @@ code {
   border: 1px solid #e2d8c8;
   border-radius: 8px;
   padding: 12px;
-  margin: 12px 0;
+  margin: 8px 0 0;
 }
 .attempt-card p {
   margin: 8px 0 0;
@@ -2122,6 +2127,24 @@ code {
 .artifact-row small {
   margin-top: 4px;
 }
+/* Rows of the right panel (spec 2.2): their text lines up with the headings above them. */
+.inspector .artifact-row {
+  min-height: 56px;
+  width: calc(100% + 24px);
+  margin: 0 -12px;
+  padding: 7px 12px;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+}
+.inspector .artifact-row > .status {
+  flex: none;
+}
+.inspector .artifact-row:hover {
+  background: var(--panel);
+  --secondary-text: var(--on-tint);
+}
 .artifact-preview {
   padding: 16px;
   background: #efebe3;
@@ -2130,33 +2153,63 @@ code {
   color: var(--on-tint);
   max-height: 50vh;
 }
-.result-overview {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-  padding: 22px 25px;
-  margin-bottom: 22px;
+/* The result of a run: a status line, what the person should know, then the document. */
+.result-page {
+  container-type: inline-size;
+  height: 100%;
+  min-height: 0;
 }
-.result-overview h2 {
-  margin: 18px 0 9px;
-  font-weight: 500;
+.result-scroll {
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px 28px 40px;
 }
-.result-overview p {
-  margin-bottom: 20px;
+.result-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px 20px;
+}
+.result-head > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.result-head .eyebrow {
+  margin-bottom: 0;
+}
+.result-head h1 {
+  margin: 0;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.result-head > .actions {
+  padding-top: 4px;
+}
+.result-scroll > .query-warnings {
+  margin: 10px 0 0;
 }
 .result-metrics {
   display: flex;
-  gap: 28px;
-  border-top: 1px solid var(--line);
-  padding-top: 16px;
-}
-.result-metrics > span {
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 16px;
+  padding: 10px 0 13px;
+  border-bottom: 1px solid var(--line);
   color: var(--secondary-text);
 }
 .result-metrics b {
-  font-weight: 500;
-  color: #685941;
-  margin-right: 5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.result-metrics :is(time, small) {
+  font-size: var(--font-size-caption);
+}
+.result-overview > :not(.result-metrics) {
+  max-width: 720px;
+  margin: 14px 0 0;
+}
+.result-overview > .subtle {
+  display: block;
 }
 .toolbar {
   display: flex;
@@ -2167,33 +2220,80 @@ code {
 }
 .result-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 265px;
-  gap: 20px;
+  grid-template: 'document files' auto 'document info' 1fr / minmax(0, 720px) 232px;
+  justify-content: space-between;
+  column-gap: 48px;
+  padding-top: 24px;
 }
+.result-files {
+  grid-area: files;
+  margin-bottom: 22px;
+}
+.result-document {
+  grid-area: document;
+  min-width: 0;
+}
+.result-info {
+  grid-area: info;
+}
+.result-columns > :is(.result-files, .result-info) > h2 {
+  margin: 0 0 4px;
+  font-size: var(--font-size-caption);
+  letter-spacing: 0;
+  color: var(--secondary-text);
+}
+.result-info > p {
+  margin-bottom: 22px;
+}
+.result-info > p:last-child {
+  margin-bottom: 0;
+  font-size: var(--font-size-caption);
+}
+/* The text and the line of a row line up with the title above it. */
+.result-files > .record-row {
+  width: calc(100% + 24px);
+  margin-inline: -12px;
+  border-bottom: 0;
+}
+.result-files > .record-row::after {
+  content: '';
+  position: absolute;
+  inset: auto 12px 0;
+  height: 1px;
+  background: var(--line);
+}
+.result-document > hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 28px 0;
+}
+/* The files come before the document and the rest after it. */
+@container (max-width: 999px) {
+  .result-columns {
+    grid-template: 'files' 'document' 'info' / minmax(0, 1fr);
+  }
+  .result-info {
+    margin-top: 28px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+  }
+}
+@container (max-width: 739px) {
+  .result-head {
+    flex-wrap: wrap;
+  }
+  .result-head > :first-child {
+    flex-basis: 100%;
+  }
+}
+/* A saved document in the preview dialog. */
 .document {
   border: 1px solid var(--line);
   border-radius: 11px;
   background: var(--surface);
-  padding: 32px;
-  min-height: 400px;
-}
-.document > h1 {
-  margin: 25px 0;
-  font-size: var(--font-size-document-title);
-}
-.result-revision {
-  margin-top: 16px;
-}
-.result-revision input {
-  width: 100%;
-  margin-bottom: 12px;
-}
-.result-bottom {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 25px;
-  gap: 12px;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 20px;
 }
 .impact-grid {
   display: grid;
@@ -2630,8 +2730,7 @@ summary {
   .library-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .setup-grid,
-  .result-columns {
+  .setup-grid {
     grid-template-columns: minmax(0, 1fr) 235px;
   }
   .home-scroll {
@@ -2712,8 +2811,7 @@ summary {
     gap: 14px;
     margin-bottom: 20px;
   }
-  .setup-grid,
-  .result-columns {
+  .setup-grid {
     grid-template-columns: 1fr;
   }
   .setup-note {
@@ -2723,16 +2821,6 @@ summary {
     grid-template-columns: 1fr;
   }
   .toolbar {
-    flex-wrap: wrap;
-  }
-  .result-metrics {
-    gap: 14px;
-    flex-wrap: wrap;
-  }
-  .document {
-    padding: 23px;
-  }
-  .result-bottom {
     flex-wrap: wrap;
   }
   .stats {
@@ -2768,9 +2856,6 @@ summary {
   }
   .task-composer {
     padding: 10px 12px;
-  }
-  .result-overview {
-    padding: 18px;
   }
   .recovery-banner {
     align-items: flex-start;
@@ -2916,8 +3001,12 @@ summary {
 }
 .request-text {
   white-space: pre-wrap;
-  max-height: 160px;
-  overflow: auto;
+}
+.request-text.folded {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
 }
 .inspector-content .field-label .text-button {
   align-self: flex-start;
@@ -2929,15 +3018,18 @@ summary {
 .port-field small {
   color: var(--secondary-text);
 }
-.attempt-card + .attempt-card {
+.attempt + .attempt {
   margin-top: 8px;
 }
-.attempt-card details {
-  margin-top: 6px;
-}
-.attempt-card summary {
+.attempt summary {
+  padding: 3px 0;
   cursor: pointer;
-  color: var(--secondary-text);
+}
+.attempt summary > span {
+  margin-left: 6px;
+}
+.attempt > p {
+  margin: 4px 0 0;
 }
 .attempt-card .markdown-content {
   margin-top: 6px;
@@ -2964,17 +3056,6 @@ button.activity-item:hover strong {
 }
 :is(.document, .artifact-document) .markdown-content :is(h2, h3) {
   font-size: var(--font-size-heading);
-}
-.document.compact {
-  min-height: 0;
-  max-height: 60vh;
-  overflow: auto;
-  padding: 20px;
-}
-.document hr {
-  border: 0;
-  border-top: 1px solid var(--line);
-  margin: 28px 0;
 }
 .connection-card {
   margin-top: 18px;

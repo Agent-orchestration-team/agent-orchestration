@@ -263,7 +263,7 @@ it("keeps canvas, Steps and Preview synchronized while the browser run continues
   const tick = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
   await tick(150);
   for (const name of ["편집", "단계 추가", "Work Step", "Preview", "실행"]) {
-    fireEvent.click(screen.getByRole("button", { name }));
+    fireEvent.click(screen.getByRole(name === "Preview" ? "tab" : "button", { name }));
   }
   expect(screen.getByText(/편집본은 반영되지 않습니다/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "실행 승인" }));

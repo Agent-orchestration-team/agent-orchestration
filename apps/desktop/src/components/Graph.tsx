@@ -77,7 +77,10 @@ const joined = /^[\p{N}\p{M}\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\
 const mayBreak = (left: string, right: string) =>
   /^[!-~]{2}$/.test(left + right) ? /[-?|/]/.test(left) || /[(<[{]/.test(right) : !joined.test(left + right);
 
-/** How many lines a name takes at most. Names wrap between words; only a word longer than the line is broken. */
+/**
+ * How many lines a name takes at most. Names wrap between words, and a word longer than the line is broken.
+ * Chromium also breaks a shorter word after a hyphen. That fills the line before and never adds one, so it is not counted.
+ */
 function nameLines(name: string) {
   let lines = 1;
   let used = 0;

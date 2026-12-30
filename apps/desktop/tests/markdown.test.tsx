@@ -23,6 +23,15 @@ it("MD-T03 fixture GFM table has semantic cells and focusable wrapper", () => {
   expect(screen.getAllByRole("row")).toHaveLength(4);
   expect(screen.getByRole("region", {name: "Markdown 표"})).toHaveAttribute("tabindex", "0");
 });
+it("MD-T11 a long word in a table may break, other words and the text stay as they are", () => {
+  const long = "가".repeat(400);
+  const { container } = render(<MarkdownContent content={`${long}\n\n| 후보 | 비고 |\n| --- | --- |\n| 개인정보처리방침 | 앞 ${long} **${long}** 뒤 |`} />);
+  const cells = container.querySelectorAll("td");
+  expect(cells[0].innerHTML).toBe("개인정보처리방침");
+  expect(cells[1].textContent).toBe(`앞 ${long} ${long} 뒤`);
+  expect(Array.from(container.querySelectorAll(".long-word"), word => word.textContent)).toEqual([long, long]);
+  expect(container.querySelector("p")!.innerHTML).toBe(long);
+});
 it("MD-T04 code preserves whitespace and newlines", () => {
   const code = "function test() {\n  return 1;\n}\n";
   const { container } = render(<MarkdownContent content={"\u0060\u0060\u0060js\n" + code + "\u0060\u0060\u0060"} />);
@@ -56,4 +65,31 @@ it("MD-T10 repeat updates and artifact page changes", () => {
   expect(screen.getByRole("heading", {name:"두 번째"})).toBeVisible();
   rerender(<MarkdownContent content={workflowMarkdown} />);
   expect(screen.getAllByRole("table")).toHaveLength(1);
+});
+it.each([
+  ["**「요약」**입니다", "「요약」", "「요약」입니다"],
+  ['**"요약"**입니다', '"요약"', '"요약"입니다'],
+  ["**요약(안)**은 봅니다", "요약(안)", "요약(안)은 봅니다"],
+  ["결과는**「요약」**입니다", "「요약」", "결과는「요약」입니다"],
+])("makes %s bold although Hangul follows or precedes the punctuation", (content, bold, whole) => {
+  const { container } = render(<MarkdownContent content={content} />);
+  expect(Array.from(container.querySelectorAll("strong"), item => item.textContent)).toEqual([bold]);
+  expect(container.querySelector("p")?.textContent).toBe(whole);
+});
+it.each([
+  ["수량*(단가+배송비)*할인율", "수량*(단가+배송비)*할인율"],
+  ["2 ** 3 ** (가)", "2 ** 3 ** (가)"],
+  ["면적**(가로)", "면적**(가로)"],
+  ["*「요약」***입니다", "*「요약」***입니다"],
+  ["결과는***「요약」* 입니다", "결과는***「요약」* 입니다"],
+  ["**「요약」***입니다", "**「요약」***입니다"],
+  ["*「요약」**입니다", "*「요약」**입니다"],
+  ["***「요약」***입니다", "***「요약」***입니다"],
+  ["\\*\\*「요약」\\*\\*입니다", "**「요약」**입니다"],
+  ["`**「요약」**입니다`", "**「요약」**입니다"],
+  ["```\n**「요약」**입니다\n```", "**「요약」**입니다\n"],
+])("keeps the asterisks of %s", (content, shown) => {
+  const { container } = render(<MarkdownContent content={content} />);
+  expect(container.querySelector("strong, em")).toBeNull();
+  expect(container.querySelector("code, p")?.textContent).toBe(shown);
 });

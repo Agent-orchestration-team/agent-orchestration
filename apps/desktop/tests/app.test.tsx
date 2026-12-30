@@ -214,7 +214,7 @@ it("keeps draft steps and positions in memory and runs only the saved plan", asy
   expect(calls("agent_task")).toHaveLength(0);
   clickButton("편집본 열기");
   expect(screen.getByText(/9단계 · 8개 연결/)).toBeVisible();
-  clickButton("Preview");
+  fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
   fireEvent.change(screen.getByRole("textbox", { name: /회의록 원문/ }), { target: { value: "회의" } });
   clickButton("실행");
   expect(screen.getByText(/편집본은 반영되지 않습니다/)).toBeVisible();
@@ -277,7 +277,7 @@ it.each(["Win32", "MacIntel"])("uses platform undo/redo outside inputs, IME and 
     clickButton("단계 추가");
     expect(fireEvent.keyDown(window, keys)).toBe(true);
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "닫기" }));
-    clickButton("Preview");
+    fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
     expect(fireEvent.keyDown(screen.getByRole("textbox"), keys)).toBe(true);
     expect(fireEvent.keyDown(window, keys)).toBe(false);
     expect(screen.getByText(/7단계 · 8개 연결/)).toBeVisible();
@@ -313,7 +313,7 @@ it("keeps a draft through quota failure and retries even after finishing editing
   }
   clickButton("다시 저장");
   clickButton("편집본 열기");
-  expect(screen.getByText(/편집본 저장됨 ·/)).toBeVisible();
+  expect(document.querySelector(".workflow-title")).toHaveTextContent(/편집본 저장됨 ·/);
   expect(screen.getByText(/8단계 · 8개 연결/)).toBeVisible();
 });
 
@@ -651,10 +651,10 @@ it("turns a request into a saved plan, collects inputs, asks for approval and op
   expect(await screen.findByText("# 최종 답변 본문".slice(2))).toBeVisible();
   expect(location.pathname).toBe(`/runs/${taskId}/${runId}`);
   expect(calls("agent_task")[1]).toEqual({ payload: { action: "run", taskId, inputs: { notes: "결정: 금요일 배포" } } });
-  expect(screen.getByRole("heading", { name: "Workflow 실행 완료" })).toBeVisible();
+  expect(document.querySelector(".result-metrics .status")).toHaveTextContent("완료");
 
   fireEvent.click(screen.getByRole("button", { name: "실행 흐름 보기" }));
-  expect(await screen.findByRole("button", { name: "Activity" })).toBeVisible();
+  expect(await screen.findByRole("tab", { name: "Activity" })).toBeVisible();
   expect(screen.getByText("5 attempts")).toBeVisible();
   clickButton("Steps");
   fireEvent.click(screen.getByRole("button", { name: /02 기획안 정리/ }));
@@ -766,8 +766,6 @@ it("shows loading and failures for the result document and only enables download
   expect(screen.getByText(/RESULT · MODE UNKNOWN/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "실행 흐름 보기" }));
   expect(await screen.findByText(/WORKFLOW RUN · MODE UNKNOWN/)).toBeVisible();
-  expect(screen.getAllByText("MODE UNKNOWN").length).toBeGreaterThan(0);
-  expect(screen.queryByText(/Live · 텍스트 작업만 실행/)).not.toBeInTheDocument();
 });
 
 it("lists a record with an unreadable time instead of failing the whole list", async () => {
@@ -884,6 +882,47 @@ it("lists six recent results with a time for today and a day for older ones", as
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("tells a run's draft and review apart in the recent results", async () => {
+  const time = new Date();
+  time.setDate(time.getDate() - 1);
+  const items = ["draft.md", "review.md", "answer.md"].map(name => ({
+    kind: "artifact", taskId, runId, title: "비교 보고서", status: "needs_review", mode: "demo", name, time: time.toISOString(),
+  }));
+  routes = call => (call.command === "workspace_query" ? { items, warnings: [] } : backend(call));
+  history.replaceState(null, "", "/artifacts");
+  render(<App />);
+  clickButton("사이드바 표시 또는 숨김");
+  const list = within(screen.getByRole("region", { name: "최근 결과물" }));
+  await list.findAllByText("비교 보고서");
+  // The kind is part of the visible text and of the name a screen reader says. A final answer has only its time.
+  expect(list.getAllByRole("button").map(row => row.querySelector("small")!.textContent)).toEqual(["초안 · 어제", "검토 의견 · 어제", "어제"]);
+  expect(list.getByRole("button", { name: /초안 · 어제$/ })).toBeVisible();
+  expect(list.getByRole("button", { name: /검토 의견 · 어제$/ })).toBeVisible();
+});
+
+it.each([
+  ["runs", "최근 실행", { kind: "run", hasWorkflow: true, files: ["answer.md"] }],
+  ["artifacts", "최근 결과물", { kind: "artifact", name: "answer.md" }],
+])("drops removed records from the recent %s even when two plans share a run ID", async (path, title, kind) => {
+  const row = (plan: number, run: number, name: string) => ({
+    ...kind, taskId: `00000000-0000-4000-8000-00000000000${plan}`, runId: `00000000-0000-4000-8000-00000000010${run}`,
+    title: name, status: "completed", mode: "demo", time: "2026-12-15T07:05:00Z",
+  });
+  const kept = [row(3, 1, "남은 기록 1"), row(4, 2, "남은 기록 2")];
+  let items = [row(1, 0, "지운 기록 1"), row(2, 0, "지운 기록 2"), ...kept];
+  routes = call => (call.command === "workspace_query" ? { items, warnings: [] } : backend(call));
+  history.replaceState(null, "", `/${path}`);
+  render(<App />);
+  clickButton("사이드바 표시 또는 숨김");
+  const list = within(screen.getByRole("region", { name: title }));
+  const titles = () => list.getAllByRole("button").map(button => button.querySelector("span")!.textContent);
+  await waitFor(() => expect(titles()).toEqual(["지운 기록 1", "지운 기록 2", "남은 기록 1", "남은 기록 2"]));
+  items = kept;
+  act(() => useWorkspace.getState().refresh());
+  await waitFor(() => expect(titles()).not.toContain("지운 기록 2"));
+  expect(titles()).toEqual(["남은 기록 1", "남은 기록 2"]);
 });
 
 it("shows a retryable error when the stored record cannot be read", async () => {

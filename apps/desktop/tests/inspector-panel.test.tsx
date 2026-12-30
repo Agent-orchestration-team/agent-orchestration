@@ -458,7 +458,7 @@ describe("the Workflow screen", () => {
   it("keeps the canvas, the selected step and the layout while the edge moves", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "편집" }));
-    fireEvent.click(screen.getByRole("button", { name: "Step" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Step" }));
     const canvas = document.querySelector(".canvas-side .react-flow")!;
     const viewport = canvas.querySelector<HTMLElement>(".react-flow__viewport")!;
     const before = [viewport.style.transform, canvas.querySelector(".graph-step.selected")?.textContent,
@@ -492,12 +492,14 @@ describe("the Workflow screen", () => {
 
 describe("the run flow", () => {
   const run = structuredClone((waitingReplies as unknown as { reply: { items: Run[] } }[])[1].reply.items[0]);
-  async function open(runId = run.runId) {
-    history.replaceState(null, "", `/runs/${run.taskId}/${runId}`);
+  const other = "00000000-0000-4000-8000-000000000086";
+  const path = (runId: string) => `/runs/${run.taskId}/${runId}`;
+  async function open(submit: () => unknown = () => { throw "failed"; }) {
+    history.replaceState(null, "", path(run.runId));
     useWorkspace.setState(initial, true);
     vi.mocked(invoke).mockImplementation(async (command, args) => {
-      if (command === "agent_task") throw "failed";
-      const { action } = (args as { request: { action: string } }).request;
+      if (command === "agent_task") return submit();
+      const { action, runId } = (args as { request: { action: string; runId?: string } }).request;
       return { items: action === "get_run" ? [{ ...run, runId }] : [], warnings: [] };
     });
     const view = render(<App />);
@@ -560,5 +562,70 @@ describe("the run flow", () => {
     fireEvent.click(button("패널 접기"));
     expect(await screen.findByRole("alert")).toHaveTextContent("결정 처리 결과를 확인하지 못했습니다.");
     expect(button("패널 접기")).toBeVisible();
+  });
+
+  it("keeps the chosen tab and decision while the panel is folded", async () => {
+    await open();
+    const refold = () => {
+      fireEvent.click(button("패널 접기"));
+      expect(document.querySelector(".inspector")).toBeNull();
+      fireEvent.click(button("패널 펼치기"));
+    };
+    fireEvent.click(screen.getByRole("tab", { name: /^Artifacts \d/ }));
+    refold();
+    expect(screen.getByRole("tab", { name: /^Artifacts \d/ })).toHaveClass("active");
+    expect(screen.queryByRole("heading", { name: "실행 활동" })).toBeNull();
+    // The list of waiting steps is only in Activity (spec 2.3, D38).
+    fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /승인 요청 보기$/ })[0]);
+    fireEvent.click(screen.getByRole("radio", { name: "승인" }));
+    refold();
+    expect(request()).not.toBeNull();
+    expect(screen.getByRole("radio", { name: "승인" })).toBeChecked();
+    expect(button("승인 제출 · 1개")).toBeEnabled();
+  });
+
+  /** Submits an approval that stays unanswered until the returned function is called. */
+  async function submitAndWait() {
+    let answer!: (value: unknown) => void;
+    await open(() => new Promise(resolve => { answer = resolve; }));
+    fireEvent.click(screen.getAllByRole("button", { name: /승인 요청 보기$/ })[0]);
+    fireEvent.click(screen.getByRole("radio", { name: "승인" }));
+    fireEvent.click(button("승인 제출 · 1개"));
+    return (value: unknown) => act(async () => answer(value));
+  }
+
+  it("goes to the result of the new run when the decision is accepted while the panel is folded", async () => {
+    const answer = await submitAndWait();
+    fireEvent.click(button("패널 접기"));
+    await answer({
+      taskId: run.taskId, runId: other, mode: run.mode, status: "waiting_approval", markdown: "", issues: [], artifacts: [],
+      recordPath: `desktop-tasks/${run.taskId}/runs/${other}/execution.json`,
+    });
+    expect(location.pathname).toBe(path(other));
+    // The result, not the flow with a panel that opened by itself.
+    const flow = await screen.findByRole("button", { name: "실행 흐름 보기" });
+    expect(document.querySelector(".inspector")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    // Folding belonged to the run before; the new one starts with its panel open and no decision.
+    fireEvent.click(flow);
+    expect(button("패널 접기")).toBeVisible();
+    expect(request()).toBeNull();
+    fireEvent.click(screen.getAllByRole("button", { name: /승인 요청 보기$/ })[0]);
+    expect(screen.getByRole("radio", { name: "미선택" })).toBeChecked();
+  });
+
+  it("leaves the panel of the run on the screen alone when the decision of another run fails late", async () => {
+    const answer = await submitAndWait();
+    act(() => useWorkspace.getState().navigate({ screen: "run", taskId: run.taskId, runId: other }));
+    fireEvent.click(await screen.findByRole("button", { name: "실행 흐름 보기" }));
+    fireEvent.click(button("패널 접기"));
+    await answer({ status: "failed", error: "RUNTIME_ERROR", message: "failed" });
+    const failure = /결정 처리 결과를 확인하지 못했습니다/;
+    expect(screen.getByText(failure).closest(".toast")).not.toBeNull();
+    expect(location.pathname).toBe(path(other));
+    expect(document.querySelector(".inspector")).toBeNull();
+    fireEvent.click(button("패널 펼치기"));
+    expect(document.querySelector(".inspector")).not.toHaveTextContent(failure);
   });
 });
