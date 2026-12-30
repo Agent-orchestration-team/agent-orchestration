@@ -2,7 +2,8 @@ import { Home, Workflow, CirclePlay, Files, Settings, Plus, type LucideIcon } fr
 import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import type { Route, Screen } from "../app/routes";
-import { runStatus } from "../domain/approval";
+import { dayLabel, shortTime } from "../domain/recordTime";
+import { runStatus } from "../domain/resumeDisplay";
 import { useQuery, type FileName, type Item, type Query } from "../domain/workspace";
 import { statusLabel } from "./ui";
 
@@ -28,14 +29,8 @@ export function activeSection(screen: Screen): NavScreen {
 
 /** Today's records show the time and older ones the day: this short list has no day titles. */
 function recentTime(time: string) {
-  const date = new Date(time);
-  if (Number.isNaN(date.getTime())) return "시각 미확인";
-  const now = new Date();
-  if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
-  if (date.toDateString() === new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toDateString()) return "어제";
-  return date.toLocaleDateString("ko-KR", {
-    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric", month: "long", day: "numeric",
-  });
+  const day = dayLabel(time);
+  return day === "오늘" ? shortTime(time) : day;
 }
 
 // A run's draft and review have the same title and time, so their rows name the kind. A final answer needs no name.

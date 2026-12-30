@@ -12,6 +12,8 @@
     "test": "pnpm --dir apps/desktop run test",
     "test:watch": "pnpm --dir apps/desktop run test:watch",
     "test:typecheck": "pnpm --dir apps/desktop run test:typecheck",
+    "test:e2e": "pnpm --dir apps/desktop run test:e2e",
+    "test:e2e:install": "pnpm --dir apps/desktop run test:e2e:install",
     "tauri": "pnpm --dir apps/desktop run tauri",
     "runtime:install": "npm --prefix packages/agent-runtime ci",
     "runtime:check": "npm --prefix packages/agent-runtime run check"
