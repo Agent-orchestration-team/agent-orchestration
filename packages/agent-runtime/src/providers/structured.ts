@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import { ProviderError, type OutputFormat } from '../types.js';
+import { text } from './http.js';
 
 /**
  * Structured Output: one definition carries both sides of a structured model call.
@@ -14,12 +15,12 @@ export interface StructuredOutput<T> extends OutputFormat { validator: z.ZodType
 /**
  * How a connection asks for the schema.
  *   strict   the schema as defined, enforced by the provider
- *   relaxed  enforced by the provider, with the limits Claude does not take moved to descriptions (relaxedSchema); the validator still checks them
+ *   relaxed  enforced by the provider, with the limits it does not take moved to descriptions (relaxedSchema for Claude, geminiSchema for direct Gemini); the validator still checks them
  *   prompt   not enforced by the provider: the schema goes into the system instruction and the answer is checked locally
  */
 export type StructuredMode = 'strict' | 'relaxed' | 'prompt';
-/** The request field that carries the schema: `response_format` (Chat Completions), `text.format` (OpenAI Responses) or `output_config` (Anthropic Messages). */
-export type StructuredRoute = 'chat_completions' | 'openai_responses' | 'anthropic_messages';
+/** The request field that carries the schema: `response_format` (Chat Completions), `text.format` (OpenAI Responses), `output_config` (Anthropic Messages) or `generationConfig.responseFormat` (Gemini generateContent). */
+export type StructuredRoute = 'chat_completions' | 'openai_responses' | 'anthropic_messages' | 'gemini_generate_content';
 export interface StructuredRequest extends OutputFormat { mode: StructuredMode }
 export interface Connection { backend: 'factchat' | 'direct'; provider: string }
 
@@ -38,8 +39,8 @@ export function structuredSupport(settings: Connection): StructuredSupport {
   if (settings.provider === 'openai') return { route: 'openai_responses', step: 'strict', generator: 'strict' };
   // Direct Claude runs steps only: plan generation still needs the school Gateway.
   if (settings.provider === 'claude') return { route: 'anthropic_messages', step: 'relaxed', generator: null };
-  // Direct Gemini: supported by decision D5, applied by KAN-18. Until then it fails before the call.
-  return { route: null, step: null, generator: null };
+  // Direct Gemini runs steps only as well (decision D5).
+  return { route: 'gemini_generate_content', step: 'relaxed', generator: null };
 }
 
 export function defineStructuredOutput<T>(name: string, validator: z.ZodType<T>, schema: Record<string, unknown>): StructuredOutput<T> {
@@ -89,9 +90,49 @@ export function relaxedSchema(schema: unknown): Record<string, unknown> {
   return description ? { ...out, description } : out;
 }
 
+// Gemini's responseFormat takes another subset: https://generativelanguage.googleapis.com/$discovery/rest?version=v1beta (GenerationConfig.responseFormat)
+const GEMINI_TYPES = ['string', 'number', 'integer', 'boolean', 'object', 'array', 'null'];
+const GEMINI_KEPT = new Set(['title', 'required', 'minItems', 'maxItems', 'minimum', 'maximum']);
+const GEMINI_FORMATS = new Set(['date-time', 'date', 'time']);
+const GEMINI_CONSTRAINTS = new Set(['minLength', 'maxLength', 'pattern', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'uniqueItems']);
+const geminiUnsupported = (): never => {
+  throw new ProviderError('unsupported_output', '구조화 실행에 필요한 출력 스키마를 Gemini 본사 API 형식으로 옮길 수 없습니다. 학교 Gateway 설정을 사용하세요.');
+};
+/**
+ * Our JSON Schema in the form Gemini accepts. Limits that Gemini does not enforce move into the description; the caller's
+ * own validation still enforces them. A schema that cannot be carried over fails before the request (D5).
+ */
+export function geminiSchema(schema: unknown): Record<string, unknown> {
+  if (!isObject(schema)) return geminiUnsupported();
+  const out: Record<string, unknown> = {}, notes: Record<string, unknown> = {};
+  // Gemini ignores anyOf next to a type, and a schema with neither would constrain nothing.
+  if ((schema.type === undefined) === (schema.anyOf === undefined)) geminiUnsupported();
+  for (const [key, value] of Object.entries(schema)) {
+    if (key === '$schema' || key === 'description') continue;
+    else if (key === 'type') {
+      const types = Array.isArray(value) ? value : [value];
+      out.type = types.length && types.every(x => GEMINI_TYPES.includes(text(x))) ? value : geminiUnsupported();
+    }
+    else if (key === 'enum') out.enum = Array.isArray(value) && value.every(x => typeof x === 'string' || typeof x === 'number') ? value : geminiUnsupported();
+    else if (GEMINI_KEPT.has(key)) out[key] = value;
+    else if (key === 'properties') out.properties = isObject(value) ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, geminiSchema(v)])) : geminiUnsupported();
+    else if (key === 'items') out.items = geminiSchema(value);
+    else if (key === 'anyOf') out.anyOf = Array.isArray(value) && value.length ? value.map(geminiSchema) : geminiUnsupported();
+    else if (key === 'additionalProperties') out[key] = typeof value === 'boolean' ? value : geminiSchema(value);
+    else if (key === 'format') { if (GEMINI_FORMATS.has(text(value))) out.format = value; else notes.format = value; }
+    else if (GEMINI_CONSTRAINTS.has(key)) notes[key] = value;
+    else geminiUnsupported();
+  }
+  const limits = Object.entries(notes).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(', ');
+  const description = [text(schema.description), limits && `{${limits}}`].filter(Boolean).join('\n');
+  return description ? { ...out, description } : out;
+}
+
 /** Request body fields that ask the provider for this schema. Prompt mode adds none: see structuredInstruction. */
 export function structuredRequestFields(route: StructuredRoute, request: StructuredRequest): Record<string, unknown> {
   if (request.mode === 'prompt') return {};
+  // Gemini's format has no name or strict field. The adapter puts it inside generationConfig.
+  if (route === 'gemini_generate_content') return { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: geminiSchema(request.schema) } } };
   const schema = request.mode === 'relaxed' ? relaxedSchema(request.schema) : request.schema;
   if (route === 'chat_completions') return { response_format: { type: 'json_schema', json_schema: { name: request.name, strict: true, schema } } };
   // Anthropic's format has no name or strict field.

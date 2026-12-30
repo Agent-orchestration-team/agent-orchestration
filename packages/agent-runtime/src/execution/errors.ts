@@ -19,6 +19,7 @@ export function modelFailure(error: unknown): { code: string; message: string } 
   if (!(error instanceof AgentError)) return { code: 'MODEL_CALL_FAILED', message: '모델 호출에 실패했습니다. 연결 상태와 설정을 확인하세요.' };
   // Runtime errors without a provider code (request length, tool protocol) keep the general code.
   if (!(error instanceof ProviderError)) return FAILURES.invalid_response;
+  if (error.code === 'blocked' && error.blockKind) return { ...FAILURES.blocked, message: `${FAILURES.blocked.message} (차단: ${error.blockKind})` };
   if (error.code !== 'http') return FAILURES[error.code];
   const status = String(error.status);
   return { code: `API_HTTP_${status}`, message: ['401','403'].includes(status) ? 'API 키와 모델 접근 권한을 확인하세요.' : status === '429' ? '학교 API 잔액 또는 요청 한도를 확인하세요.' : ['400','404'].includes(status) ? '모델 ID와 Chat Completions API 지원 여부를 확인하세요.' : '학교 API 서비스 상태를 확인하세요.' };

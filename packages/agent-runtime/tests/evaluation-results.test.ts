@@ -152,7 +152,7 @@ test('앱과 같은 실행: 같은 계획과 자료로 앱이 보내는 요청�
     assert.equal(r.rows[0]!.status, 'completed'); assert.equal(byApp.length, 3); assert.deepEqual(sent, byApp); assert.equal(r.runner.model, 'step-model');
   } finally { globalThis.fetch = original; await rm(work, { recursive: true, force: true }); }
   assert.ok((await readFile(resolve(root, 'src/task/desktop.ts'), 'utf8')).includes(`AbortSignal.timeout(${APP_RUN_LIMIT_MS})`));
-  assert.throws(() => createRunner({ AI_BACKEND: 'direct', WORKFLOW_PROVIDER: 'gemini', WORKFLOW_MODEL: 'g', GEMINI_API_KEY: 'k' }), ProviderError);
+  assert.doesNotThrow(() => createRunner({ AI_BACKEND: 'direct', WORKFLOW_PROVIDER: 'gemini', WORKFLOW_MODEL: 'g', GEMINI_API_KEY: 'k' }));
 });
 
 test('채점: 기준마다 판정과 이유가 남고, 근거가 된 글은 결과물에서 그대로 가져온다', async () => {

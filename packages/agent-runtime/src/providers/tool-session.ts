@@ -1,5 +1,5 @@
 import { providerId, resolveToolSettings } from './config.js';
-import { geminiFinish, geminiUsage } from './gemini.js';
+import { requireGeminiFinish } from './gemini.js';
 import { openaiContent, openaiFinish, openaiUsage } from './openai.js';
 import { factchatToolSession } from './factchat.js';
 import { AgentError } from '../types.js';
@@ -51,7 +51,7 @@ export function createToolSession(provider: string, prompt: string, system: stri
       generationConfig: { maxOutputTokens: 4096 },
       tools: [{ functionDeclarations: toolDefinitions.map(t => ({ name: t.name, description: t.description, parametersJsonSchema: t.parameters })) }],
     }, transport, signal);
-    requireFinish(geminiFinish(data), 'Gemini 도구 요청이', geminiUsage(data));
+    requireGeminiFinish(data, 'Gemini 도구 요청이');
     const content = object(object(array(data.candidates)[0]).content), parts = array(content.parts);
     providerIds = new Map();
     const calls = parts.filter(p => object(p).functionCall !== undefined).map((p, i) => {

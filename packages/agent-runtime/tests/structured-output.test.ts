@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import {
-  decodeStructured, defineStructuredOutput, outputFields, parseLooseModelJson, relaxedSchema, structuredInstruction,
+  decodeStructured, defineStructuredOutput, geminiSchema, outputFields, parseLooseModelJson, relaxedSchema, structuredInstruction,
   structuredRequestFields, structuredSupport, wireOf, type StructuredMode,
 } from '../src/providers/structured.js';
 import { stepOutput, stepResponseSchema } from '../src/execution/schema.js';
@@ -54,6 +54,9 @@ test('정의 하나를 연결의 방식(strict·relaxed·prompt)에 맞는 요�
   // Anthropic's own field has no name or strict.
   assert.deepEqual(structuredRequestFields('anthropic_messages', as('relaxed')),
     { output_config: { format: { type: 'json_schema', schema: relaxedSchema(sample.schema) } } });
+  // Gemini's has neither as well, and the adapter puts it inside generationConfig.
+  assert.deepEqual(structuredRequestFields('gemini_generate_content', as('relaxed')),
+    { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: geminiSchema(sample.schema) } } });
   // Prompt mode asks for nothing in the body: the full schema goes into the system instruction instead.
   assert.deepEqual(structuredRequestFields('chat_completions', as('prompt')), {});
   assert.equal(structuredInstruction(as('strict')), '');
@@ -61,16 +64,16 @@ test('정의 하나를 연결의 방식(strict·relaxed·prompt)에 맞는 요�
   assert.match(structuredInstruction(as('prompt')), /JSON 객체 하나만 출력/);
 });
 
-test('연결별 지원 표: Gateway Claude는 실행 relaxed·생성 prompt, 본사 Claude는 실행만, 본사 Gemini는 미지원', () => {
+test('연결별 지원 표: Gateway Claude는 실행 relaxed·생성 prompt, 본사 Claude·Gemini는 실행만', () => {
   const gateway = (provider: string) => structuredSupport({ backend: 'factchat', provider });
   assert.deepEqual(gateway('openai'), { route: 'chat_completions', step: 'strict', generator: 'strict' });
   assert.deepEqual(gateway('gemini'), { route: 'chat_completions', step: 'strict', generator: 'strict' });
   assert.deepEqual(gateway('claude'), { route: 'chat_completions', step: 'relaxed', generator: 'prompt' });
   assert.deepEqual(structuredSupport({ backend: 'direct', provider: 'openai' }), { route: 'openai_responses', step: 'strict', generator: 'strict' });
-  assert.deepEqual(structuredSupport({ backend: 'direct', provider: 'gemini' }), { route: null, step: null, generator: null });
+  assert.deepEqual(structuredSupport({ backend: 'direct', provider: 'gemini' }), { route: 'gemini_generate_content', step: 'relaxed', generator: null });
   assert.deepEqual(structuredSupport({ backend: 'direct', provider: 'claude' }), { route: 'anthropic_messages', step: 'relaxed', generator: null });
   assert.deepEqual(outputFields({ backend: 'factchat', provider: 'claude' }, sample), structuredRequestFields('chat_completions', as('relaxed')));
-  assert.throws(() => outputFields({ backend: 'direct', provider: 'gemini' }, sample), (e: unknown) => e instanceof ProviderError && e.code === 'unsupported_output');
+  assert.deepEqual(outputFields({ backend: 'direct', provider: 'gemini' }, sample), structuredRequestFields('gemini_generate_content', as('relaxed')));
 });
 
 test('relaxed 스키마는 제한만 설명으로 옮기고 모양·열거·필수 항목과 포트 이름은 그대로 둔다', () => {
@@ -244,17 +247,22 @@ test('Claude 본사: 실행 단계는 relaxed output_config로 보내고 계획 
   assert.throws(() => createGenerationProvider({ ...env, WORKFLOW_PROVIDER: 'claude' }), (e: any) => e.code === 'CONFIG_UNSUPPORTED');
 });
 
-test('본사 Gemini는 구조화 요청만 호출 전에 STRUCTURED_OUTPUT_UNSUPPORTED로 막고 일반 요청은 그대로 보낸다', async () => {
-  const env = { AI_BACKEND: 'direct', GEMINI_API_KEY: 'secret', GEMINI_MODEL: 'm' };
-  let calls = 0;
-  const transport = (async () => { calls++; return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '답' }] } }] }); }) as typeof fetch;
-  const error = await runModel('gemini', '작업', env, transport, { output: wireOf(sample) }).catch(e => e);
+test('본사 Gemini는 단계 실행을 구조화 요청으로 보내고, 옮길 수 없는 스키마와 계획 생성만 호출 전에 막는다', async () => {
+  const env = { AI_BACKEND: 'direct', GEMINI_API_KEY: 'secret', GEMINI_MODEL: 'm' }, step = stepOutput([{ name: 'report', required: true }], false);
+  const bodies: any[] = [];
+  const transport: Transport = async (_url, init) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{}' }] } }] });
+  };
+  await runModel('gemini', '작업', env, transport, { output: wireOf(step) });
+  assert.deepEqual(bodies[0].generationConfig.responseFormat, { text: { mimeType: 'APPLICATION_JSON', schema: geminiSchema(step.schema) } });
+  await runModel('gemini', '작업', env, transport);
+  assert.equal(bodies[1].generationConfig.responseFormat, undefined);
+  const error = await runModel('gemini', '작업', env, transport, { output: { name: 'x', schema: { oneOf: [] } } }).catch(e => e);
   assert.ok(error instanceof ProviderError && error.code === 'unsupported_output');
-  assert.equal(calls, 0);
   assert.equal(modelFailure(error).code, 'STRUCTURED_OUTPUT_UNSUPPORTED');
-  assert.equal((await runModel('gemini', '작업', env, transport)).text, '답');
-  assert.equal(calls, 1);
-  assert.throws(() => createGenerationProvider({ ...env, WORKFLOW_PROVIDER: 'gemini' }), (e: any) => e.code === 'CONFIG_UNSUPPORTED');
+  assert.throws(() => createGenerationProvider({ ...env, WORKFLOW_PROVIDER: 'gemini' }, transport), (e: any) => e.code === 'CONFIG_UNSUPPORTED');
+  assert.equal(bodies.length, 2);
 });
 
 test('실행 기록에 미지원 공급자·JSON 구문 오류·형식 위반이 구분된 코드로 남는다', async () => {

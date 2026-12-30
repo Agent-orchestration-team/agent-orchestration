@@ -182,7 +182,7 @@ test('채점 모델은 연결과 키를 그대로 쓰고 모델만 따로 정한
   const result = await runJudge(judge, planJudgeTask(checkRequest(BASES[0]!), checkPlan(BASES[0]!, null)), sig());
   assert.equal(judge.model, 'grader'); assert.equal(bodies[0].model, 'grader'); assert.equal(bodies[0].text.format.strict, true); assert.ok(!JSON.stringify(bodies).includes('maker'));
   assert.deepEqual(result, { status: 'judge_failed', code: 'HTTP_400' });
-  assert.throws(() => createJudge({ ...env, WORKFLOW_PROVIDER: 'gemini', GEMINI_API_KEY: 'k' }, 'g'), ProviderError);
+  assert.doesNotThrow(() => createJudge({ ...env, WORKFLOW_PROVIDER: 'gemini', GEMINI_API_KEY: 'k' }, 'g'));
 });
 
 const repeated = await demo([byId('meeting_summary'), byId('expense_table'), byId('seminar_summary'), byId('survey_table')], fixtureJudge(), 3);
