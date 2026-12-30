@@ -11,7 +11,12 @@
 - 이벤트 이름: `"sidecar://step-status"`
 - 페이로드 (`camelCase`):
   - 전체 필드 규격, 선택 필드(`runId`, `sequence`, `reason`, `reused`), 상태 전이·동시 실행 규칙은 [`docs/architecture/runtime-sidecar-contract.md`](./runtime-sidecar-contract.md)의 **2.4절**과 **4.4절**을 따릅니다.
-  - Rust 백엔드는 위 필수·선택 필드를 포함해 알 수 없는 추가 필드까지 버리지 않고 그대로 패스스루(`#[serde(flatten)]`)합니다.
+  - Rust 백엔드는 Sidecar IPC 봉투 필드인 `protocolVersion`, `type`, `event` **세 필드를 제외**하고, 나머지 필수·선택 필드와 알 수 없는 추가 필드를 버리지 않고 그대로 패스스루(`#[serde(flatten)]`)해 발행합니다.
+  - `develop`의 화면 코드(#133 `advanceProgress`)를 연결할 때는 `sidecar://step-status` 페이로드에 `protocolVersion`, `type`, `event` 세 필드가 포함되지 않으므로 주의해야 합니다.
+  - 실제 emit 예시:
+    ```json
+    {"requestId":"…","runId":"…","sequence":1,"status":"Running","stepId":"summarize"}
+    ```
   - `stepId`는 앱 계획(`task.run`)에서 **작업 단계(`work_step`)의 노드 ID**입니다(`Input`·`Output` 노드는 이벤트를 발행하지 않습니다).
 - 순서 보장: Sidecar stdout 리더 스레드가 수신한 순서 그대로 동기 발행합니다.
   - 예: Demo 계획 실행 시 `summarize` → `compare` → `recommend` → `write` → `review` 순서로 각 단계의 `Running` → `Completed` 이벤트가 도착하며, `runId`와 1부터 증가하는 `sequence`가 함께 전달됩니다.
@@ -66,7 +71,7 @@ Runtime `task.run`(계약 3.9)을 호출합니다. `mode`는 요청에서 받지
 ```
 
   - `run`에는 `requestId`가 포함되지 않으며, 기존 `agent_task` 실행 응답과 같은 필드를 유지해 화면의 `validateRun`(`apps/desktop/src/domain/run.ts`)을 그대로 통과합니다.
-  - 명령이 성공하더라도 `run.status`가 `failed`·`cancelled`·`needs_review`일 수 있으므로 항상 `run.status`와 `run.error`로 결과를 판단합니다.
+  - 명령이 성공하더라도 `run.status`가 `failed`·`cancelled`·`needs_review`·`waiting_approval`일 수 있으므로 항상 `run.status`와 `run.error`로 결과를 판단합니다.
 
 ### `sidecar_run_cancel`
 
@@ -103,7 +108,7 @@ Runtime `task.run`(계약 3.9)을 호출합니다. `mode`는 요청에서 받지
 }
 ```
 
-주요 `code`: `INVALID_REQUEST`, `BUSY`, `NOT_RUNNING`, `FRAME_TOO_LARGE`, `INVALID_UTF8`, `INVALID_JSON`, `INVALID_PROTOCOL`, `DATA_DIR_UNAVAILABLE`, `SPAWN_FAILED`, `IO_ERROR`, `PROCESS_EXITED`, `TIMEOUT`, `SHUTDOWN`, `TASK_JOIN_ERROR`, 또는 Runtime 원격 오류 코드(`DUPLICATE_REQUEST`, `SESSION_LIMIT`, `OPERATION_FAILED`, `INTERNAL_ERROR` 등).
+주요 `code`: `INVALID_REQUEST`, `BUSY`, `NOT_RUNNING`, `FRAME_TOO_LARGE`, `INVALID_UTF8`, `INVALID_JSON`, `INVALID_PROTOCOL`, `DATA_DIR_UNAVAILABLE`, `SPAWN_FAILED`, `IO_ERROR`, `PROCESS_EXITED`, `TIMEOUT`, `SHUTDOWN`, `TASK_JOIN_ERROR`, 또는 Runtime 원격 오류 코드(`DUPLICATE_REQUEST`, `SESSION_LIMIT`, `TASK_NOT_FOUND`, `SAVE_ERROR`, `OPERATION_FAILED`, `INTERNAL_ERROR` 등).
 
 ## 4. 상태 전이 및 정리 규칙
 
