@@ -10,6 +10,7 @@ import { advanceProgress, startProgress } from "../src/domain/stepProgress";
 import type { Graph, NodeRun, Run } from "../src/domain/workspace";
 import { RunsPage } from "../src/features/Library";
 import { RunPage } from "../src/features/Run";
+import { WorkflowPage } from "../src/features/Workflow";
 import { backend } from "../src/platform/backend";
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: vi.fn(() => false), invoke: vi.fn() }));
@@ -181,6 +182,32 @@ it("names a run in the sidebar's recent runs as the Runs list does", async () =>
   const listed = Array.from(container.querySelectorAll(".record-row"), row => [row.querySelector("strong")!.textContent, row.querySelector(".status")!.textContent]);
   expect(listed).toHaveLength(4);
   expect(listed).toEqual(expect.arrayContaining(states));
+});
+
+it("names a plan's runs as the Runs list does, with the time to the minute", async () => {
+  const own = (more: Partial<Run>): Run => ({ ...run, files: [], hasPartial: false, resumed: false, runId: crypto.randomUUID(), ...more });
+  const runs = [
+    own({ status: "running", previewInterrupted: true, time: new Date(2026, 11, 4, 9, 5, 7).toISOString() }),
+    own({ status: "waiting_approval", approvalDecided: true, time: new Date(2026, 11, 3, 9, 5, 7).toISOString() }),
+    own({ status: "completed", resumed: true, time: new Date(2026, 11, 2, 9, 5, 7).toISOString() }),
+  ];
+  const plan = { kind: "workflow", taskId, title: graph.name, mode: "demo", status: "draft", time: "2026-12-01T00:00:00Z", request: "정리해줘", goal: "정리", graph, markdown: "# 계획" };
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 29, 15) });
+  try {
+    vi.spyOn(backend, "query").mockImplementation(async query => ({ items: query.action === "get_workflow" ? [plan, ...runs] : runs, warnings: [] }));
+    const { container, unmount } = render(<WorkflowPage taskId={taskId} />);
+    await screen.findByRole("heading", { name: "이 계획의 실행 · 3" });
+    const states = (row: string) => Array.from(container.querySelectorAll(`${row} .status`), status => status.textContent);
+    expect(states(".artifact-row")).toEqual(["중단됨", "승인 대기 · 결정함", "완료"]);
+    expect(Array.from(container.querySelectorAll(".artifact-row strong"), time => time.textContent))
+      .toEqual(["12월 4일 오전 9:05", "12월 3일 오전 9:05", "12월 2일 오전 9:05"]);
+    unmount();
+    const list = render(<RunsPage />).container;
+    await screen.findByRole("heading", { name: /지난 실행/ });
+    expect(Array.from(list.querySelectorAll(".record-row .status"), status => status.textContent)).toEqual(["중단됨", "승인 대기 · 결정함", "완료"]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("distinguishes legacy, recovered and multi-step restarts", () => {

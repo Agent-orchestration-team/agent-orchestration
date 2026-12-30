@@ -1,4 +1,5 @@
 import type { RejectImpact } from './partial.js';
+import type { Usage } from '../types.js';
 /**
  * Run · NodeRun · Attempt fields added to execution.json (KAN-29, design D7). The existing fields keep their meaning:
  * `steps` still lists completed attempts only, in completion order, and stays the source of step outputs.
@@ -24,6 +25,11 @@ export interface Attempt {
   error?: { code: string; phase: string };
   /** Index in `steps` when completed. Outputs are kept there only. */
   step_index?: number;
+  /**
+   * Tokens of this attempt's model call (KAN-106), also when it failed; null when the provider did not say. Absent when no
+   * model was called (a reused result, a failure before the call, the Demo) and on records made before KAN-106.
+   */
+  usage?: Usage | null;
 }
 /**
  * Where a waiting step's input value is in the same record (KAN-64): the Input node's port (snapshot.inputs[port]), or a work

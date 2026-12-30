@@ -5,9 +5,11 @@ import { decodeStructured, wireOf } from '../providers/structured.js';
 import type { OutputFormat } from '../types.js';
 import type { WorkflowNode } from '../generator/schema.js';
 import { buildStepContext, STEP_CONTEXT_CHARS, type ContextSources, type StepContext, type StepRevision } from './context.js';
+import type { IntentChanges } from './request-updates.js';
+import { answerText, type OnUsage, type StepAnswer } from './usage.js';
 
 /** Calls the model with one prompt. `output` is the answer format to request: its name and JSON Schema. */
-export type StepCall = (prompt: string, signal: AbortSignal, output?: OutputFormat) => Promise<string>;
+export type StepCall = (prompt: string, signal: AbortSignal, output?: OutputFormat) => Promise<StepAnswer>;
 // The prompt itself is built by the Context Builder (context.ts, KAN-15).
 export { STEP_CONTEXT_CHARS, type StepRevision };
 /**
@@ -27,6 +29,8 @@ export interface StepRequest {
   missing?: { port: string; source_node: string; reason: 'excluded' | 'blocked' | 'rejected' }[];
   /** Some of those inputs are missing because the person rejected a step (KAN-72): the source itself, or one behind a blocked source. */
   rejection?: boolean;
+  /** What an edited plan changed since the first one (KAN-103). */
+  requestUpdates?: IntentChanges | undefined;
   limits: {
     /** Whole step prompt limit. */
     contextChars: number;
@@ -38,6 +42,8 @@ export interface StepRequest {
   signal: AbortSignal;
   /** Runs after the prompt is checked and before the model is called (the Runtime saves and reports Running). Errors propagate. */
   beforeCall?: () => Promise<void>;
+  /** The tokens of the model call, once it answered or failed (KAN-106). Not called when the caller has none to pass on. */
+  onUsage?: OnUsage;
 }
 export type StepPhase = 'input_routing' | 'model_call' | 'json_parse' | 'output_validation';
 export type StepResult =
@@ -83,9 +89,9 @@ class StepOutputError extends Error {
  * Throws ContextLimitError (CONTEXT_LIMIT) when it exceeds the whole-prompt limit. runStep uses it too, so both agree.
  */
 export function stepPrompt(request: Omit<StepRequest, 'signal' | 'beforeCall'>): string {
-  const { node, intent, inputs, revision, reviewRound, missing, rejection, limits, sources } = request;
+  const { node, intent, inputs, revision, reviewRound, missing, rejection, requestUpdates, limits, sources } = request;
   const context = buildStepContext({ node, intent, inputs, revision: revision?.node_id === node.id ? revision : null,
-    reviewRound, outputChars: limits.outputChars, ...(missing?.length ? { missing, ...(rejection ? { rejection } : {}) } : {}),
+    reviewRound, requestUpdates, outputChars: limits.outputChars, ...(missing?.length ? { missing, ...(rejection ? { rejection } : {}) } : {}),
     ...(sources ? { sources } : {}) }, limits.contextChars);
   if (!context.ok) throw new ContextLimitError(context);
   return context.prompt;
@@ -103,7 +109,7 @@ export async function runStep(request: StepRequest, call: StepCall): Promise<Ste
     try { await request.beforeCall?.(); } catch (cause) { throw new HookError(cause); }
     signal.throwIfAborted();
     phase = 'model_call';
-    const raw = await call(prompt, signal, wireOf(output));
+    const raw = await answerText(() => call(prompt, signal, wireOf(output)), request.onUsage);
     signal.throwIfAborted();
     phase = 'json_parse';
     const decoded = decodeStructured(raw, output);

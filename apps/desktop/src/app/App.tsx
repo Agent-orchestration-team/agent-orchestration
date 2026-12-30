@@ -47,7 +47,7 @@ function SearchGroup<T>({ title, list, items, none, row }: {
   );
 }
 
-function SearchDialog({ onClose }: { onClose(): void }) {
+function SearchDialog({ onOpen, onClose }: { onOpen(): void; onClose(): void }) {
   const s = useWorkspace(useShallow(state => ({ navigate: state.navigate, revision: state.revision })));
   const [query, setQuery] = useState("");
   const field = useRef<HTMLInputElement>(null);
@@ -58,6 +58,7 @@ function SearchDialog({ onClose }: { onClose(): void }) {
   const term = query.trim().toLowerCase();
   const match = (text: string) => text.toLowerCase().includes(term);
   const go = (route: Parameters<typeof s.navigate>[0]) => {
+    onOpen();
     s.navigate(route);
     onClose();
   };
@@ -100,6 +101,17 @@ export default function App() {
   const s = useWorkspace(useShallow(state => ({ error: state.error, notify: state.notify, route: state.route })));
   const [expanded, setExpanded] = useState(false);
   const [search, setSearch] = useState(false);
+  // Set when a search result is opened, until the focus has been sent to its screen.
+  const fromSearch = useRef(false);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!search) return;
+    // Runs after Dialog has given the focus back to what had it. WebKit does not focus a button that the mouse
+    // presses, so that can be another place than the search button, or none.
+    return () => {
+      if (!fromSearch.current) searchButton.current?.focus();
+    };
+  }, [search]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const root = document.documentElement;
@@ -127,11 +139,32 @@ export default function App() {
   }, []);
   useEffect(() => {
     // Move focus to the new screen's heading so keyboard and screen reader users follow navigation.
-    const heading = document.querySelector<HTMLElement>("main h1");
-    if (heading && document.activeElement === document.body) {
+    // The search closes first and gives the focus back to its button, so that is not a place someone chose.
+    const from = document.activeElement;
+    const opened = fromSearch.current;
+    fromSearch.current = false;
+    if (!opened && from !== document.body) return;
+    const follow = () => {
+      const heading = document.querySelector<HTMLElement>("main h1");
+      if (!heading) return false;
       heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
-    }
+      // While a screen's code loads, React keeps the last screen in the page, hidden: its heading takes no focus.
+      return document.activeElement === heading;
+    };
+    if (follow() || !opened) return;
+    // The record is still loading. Its heading gets the focus unless the person moves it first, even if it comes back
+    // to where it was. A press on an empty place focuses nothing, so that is seen only when the page changes.
+    const loading = new MutationObserver(() => {
+      if (document.activeElement !== from || follow()) stop();
+    });
+    const stop = () => {
+      loading.disconnect();
+      document.removeEventListener("focusin", stop);
+    };
+    loading.observe(document.querySelector("main")!, { childList: true, subtree: true });
+    document.addEventListener("focusin", stop);
+    return stop;
   }, [s.route]);
   const route = s.route;
   return (
@@ -140,6 +173,7 @@ export default function App() {
         expanded={expanded}
         onToggleSidebar={() => setExpanded(value => !value)}
         onSearch={() => setSearch(true)}
+        searchButton={searchButton}
         onError={s.notify}
       />
       <Sidebar expanded={expanded} />
@@ -170,7 +204,7 @@ export default function App() {
           </button>
         </div>
       )}
-      {search && <SearchDialog onClose={() => setSearch(false)} />}
+      {search && <SearchDialog onOpen={() => { fromSearch.current = true; }} onClose={() => setSearch(false)} />}
     </div>
   );
 }

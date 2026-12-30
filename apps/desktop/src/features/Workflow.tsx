@@ -34,7 +34,9 @@ import { NodeInspector } from "../components/NodeInspector";
 import { useGraphEditor } from "../app/useGraphEditor";
 import MarkdownContent from "../components/markdown/MarkdownContent";
 import { attachmentTypes, readTextFiles } from "../domain/attachments";
-import { approvalPointIssue, approvalPoints, runStatus } from "../domain/approval";
+import { approvalPointIssue, approvalPoints } from "../domain/approval";
+import { dayTime } from "../domain/recordTime";
+import { runStatus } from "../domain/resumeDisplay";
 import { inputProblem, inputLimit, type InputField } from "../domain/run";
 import { formatTime, queryErrorMessage, useQuery, type Graph as Plan, type GraphNode, type Run } from "../domain/workspace";
 import { QueryWarnings } from "./Library";
@@ -409,7 +411,7 @@ export function WorkflowPage({ taskId }: { taskId: string }) {
                       >
                         <Play size={15} />
                         <span>
-                          <strong>{formatTime(run.time)}</strong>
+                          <strong>{dayTime(run.time)}</strong>
                           <small>{run.files.join(" · ") || "결과물 없음"}</small>
                         </span>
                         <Status value={runStatus(run)} />

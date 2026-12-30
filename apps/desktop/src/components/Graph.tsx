@@ -22,6 +22,7 @@ import {
   useReactFlow,
   useStore,
   useStoreApi,
+  type ReactFlowState,
 } from "@xyflow/react";
 import { GripVertical, FileInput, Sparkles, FileOutput, Maximize, Minus, Plus, ShieldCheck } from "lucide-react";
 import { Status, StepBadge } from "./ui";
@@ -192,6 +193,15 @@ function StartView() {
   return null;
 }
 
+/** Where the canvas has to be, at the zoom it has, for this card to be in view. It moves no further than needed. */
+function viewWith(card: { x: number; y: number; width: number; height: number }, { width, height, transform: [x, y, zoom] }: ReactFlowState) {
+  const into = (from: number, length: number, at: number, space: number) => {
+    const start = at + from * zoom;
+    return at + Math.max(12, Math.min(start, space - 12 - length * zoom)) - start;
+  };
+  return { x: into(card.x, card.width, x, width), y: into(card.y, card.height, y, height), zoom };
+}
+
 /** Calls `show` when the selected step was not in the plan before: it was just added. */
 function useAddedStep(graph: Plan, selected: string | undefined, show: (added: GraphNode) => void) {
   const known = useRef(graph.nodes);
@@ -208,14 +218,31 @@ function ShowAdded({ graph, positions, selected }: { graph: Plan; positions: Pos
   const store = useStoreApi();
   const { setViewport } = useReactFlow();
   useAddedStep(graph, selected, added => {
-    const { width, height, transform: [x, y, zoom] } = store.getState();
-    const into = (from: number, length: number, at: number, space: number) => {
-      const start = at + from * zoom;
-      return at + Math.max(12, Math.min(start, space - 12 - length * zoom)) - start;
-    };
-    const point = positions[added.id];
-    void setViewport({ x: into(point.x, cardWidth, x, width), y: into(point.y, cardHeight(added), y, height), zoom });
+    void setViewport(viewWith({ ...positions[added.id], width: cardWidth, height: cardHeight(added) }, store.getState()));
   });
+  return null;
+}
+
+/**
+ * Brings the card that the keyboard reaches into view with its focus ring. React Flow does this only for
+ * a card that is wholly outside (autoPanOnNodeFocus, off here), not for one cut off by the panel.
+ */
+function ShowFocused() {
+  const store = useStoreApi();
+  const { setViewport } = useReactFlow();
+  const canvas = useStore(state => state.domNode);
+  useEffect(() => {
+    function show({ target }: FocusEvent) {
+      // A card pressed with the mouse stays under the pointer.
+      if (!(target instanceof HTMLElement) || !target.matches(".react-flow__node:focus-visible")) return;
+      const state = store.getState();
+      const card = state.nodeLookup.get(target.dataset.id ?? "");
+      if (!card?.measured.width || !card.measured.height) return;
+      void setViewport(viewWith({ ...card.internals.positionAbsolute, width: card.measured.width, height: card.measured.height }, state));
+    }
+    canvas?.addEventListener("focusin", show);
+    return () => canvas?.removeEventListener("focusin", show);
+  }, [canvas, store, setViewport]);
   return null;
 }
 
@@ -518,9 +545,11 @@ export const Graph = memo(function Graph({
       onPaneClick={() => onSelect(undefined)}
       onEdgeClick={(_event, edge) => onSelect(`edge:${edge.id}`)}
       deleteKeyCode={null}
+      autoPanOnNodeFocus={false}
       proOptions={{ hideAttribution: true }}
     >
       <StartView />
+      <ShowFocused />
       {editor && <ShowAdded graph={graph} positions={positions} selected={selected} />}
       {tools && createPortal(<ZoomButtons />, tools)}
     </ReactFlow>
