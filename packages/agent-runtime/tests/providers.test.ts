@@ -182,7 +182,8 @@ test('claude 직접 연결: 단계 스키마를 output_config로 보내고 개�
  let body:any;
  await runModel('claude','작업',claudeEnv,async(_u,init)=>{body=JSON.parse(String(init?.body));return Response.json(message({content:[{type:'text',text:'{}'}]}));},{output:{name:'workflow_step',schema}});
  assert.deepEqual(body.output_config,{format:{type:'json_schema',schema:{
-  type:'object',additionalProperties:false,required:['outputs','verdict','issues'],properties:{
+  type:'object',additionalProperties:false,required:['review_notes','outputs','verdict','issues'],properties:{
+   review_notes:{type:'array',items:{type:'string',description:'{minLength: 1}'},description:'{maxItems: 30}'},
    outputs:{type:'object',additionalProperties:false,required:['report','note'],properties:{
     report:{type:'string',description:'{minLength: 1, maxLength: 20000}'},note:{type:'string',description:'{maxLength: 20000}'}}},
    verdict:{type:'string',enum:['pass','needs_revision']},
