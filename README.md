@@ -39,7 +39,7 @@ Rust는 Node 자식 프로세스와 JSON 한 건을 주고받고, 응답 형식�
 | Frontend | React 19.2, TypeScript 5.9, Vite 8, React Flow(@xyflow/react) 12, Zustand 5, lucide-react |
 | 데스크톱 / Core | Tauri 2, Rust 1.99.1, Serde JSON, macOS 창 제어(objc2) |
 | AI Runtime | Node.js 24, TypeScript, Agent Runtime 0.32.0, Zod 스키마 검증 |
-| AI Provider | OpenAI 직접 연결, FactChat Gateway를 통한 OpenAI·Gemini·Claude 연결 |
+| AI Provider | OpenAI·Claude·Gemini 직접 연결(Claude·Gemini는 모의 HTTP로만 검증), FactChat Gateway를 통한 OpenAI·Gemini·Claude 연결 |
 | 문서 출력 | react-markdown, remark-gfm |
 | 테스트 | Vitest, React Testing Library, Playwright, Node 테스트 러너, Cargo 및 Tauri IPC 테스트 |
 | 패키지 관리 | Frontend는 pnpm, Runtime은 npm, Rust는 Cargo. 각 lockfile을 독립적으로 사용합니다. |
@@ -118,6 +118,8 @@ notepad packages/agent-runtime/.env
 |---|---|
 | FactChat | `AI_BACKEND=factchat`, `FACTCHAT_API_KEY`, `WORKFLOW_PROVIDER`(`openai`, `gemini`, `claude` 중 하나). 기본 `FACTCHAT_BASE_URL`은 `https://factchat-cloud.mindlogic.ai/v1/gateway`입니다. |
 | OpenAI 직접 연결 | `AI_BACKEND=direct`, `WORKFLOW_PROVIDER=openai`, `OPENAI_API_KEY`, `OPENAI_MODEL`을 설정합니다. |
+| Claude 직접 연결 | `AI_BACKEND=direct`, `WORKFLOW_PROVIDER=claude`, `CLAUDE_API_KEY`, `CLAUDE_MODEL`을 설정합니다. |
+| Gemini 직접 연결 | `AI_BACKEND=direct`, `WORKFLOW_PROVIDER=gemini`, `GEMINI_API_KEY`, `GEMINI_MODEL`을 설정합니다. |
 
 FactChat에서는 키를 설정한 뒤 `models` 명령으로 모델 ID를 조회해 선택한 Provider의 `OPENAI_MODEL`, `GEMINI_MODEL` 또는 `CLAUDE_MODEL`에 입력합니다. `WORKFLOW_MODEL`을 지정하면 계획 생성과 실행에 해당 모델을 우선 사용합니다.
 

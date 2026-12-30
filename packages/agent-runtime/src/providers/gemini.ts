@@ -15,18 +15,19 @@ export function geminiUsage(data: Record<string, unknown>) {
 }
 export function gemini(settings: Settings, transport: Transport = fetch): Provider {
   return { async generate(r: ModelRequest) {
-    // Not supported yet: throws before the call, never downgrades to plain text (KAN-18 adds the request fields).
-    if (r.output) outputFields({ backend: "direct", provider: "gemini" }, r.output);
     const data = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(settings.model)}:generateContent`,
       { "x-goog-api-key": settings.key }, {
         systemInstruction: { parts: [{ text: r.system }] },
         contents: [{ role: "user", parts: [{ text: r.prompt }] }],
-        generationConfig: { maxOutputTokens: r.maxOutputTokens },
+        generationConfig: { maxOutputTokens: r.maxOutputTokens,
+          ...(r.output ? outputFields({ backend: "direct", provider: "gemini" }, r.output) : {}) },
       }, transport, r.signal);
     const finish = geminiFinish(data), usage = geminiUsage(data);
     requireFinish(finish, "Gemini 응답이", usage);
     const answer = array(object(object(array(data.candidates)[0]).content).parts).filter(x => object(x).thought !== true)
-      .map(x => text(object(x).text)).join("\n");
+      .map(x => text(object(x).text))
+      // A structured answer is one JSON value; a newline between parts could land inside a string.
+      .join(r.output ? "" : "\n");
     return { provider: "gemini", model: settings.model, text: requireText(answer, usage), finish, usage, responseId: text(data.responseId) || null };
   }};
 }

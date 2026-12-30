@@ -144,8 +144,8 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 
 | 경로 | 스키마 | OpenAI 직접 | 학교 Gateway(FactChat) | Gemini 직접 |
 | --- | --- | --- | --- | --- |
-| 단계 실행 | `stepResponseSchema`(`src/execution/schema.ts:3-15`) | `text.format`, 이름 `workflow_step`, `strict: true`(`src/providers/openai.ts:7`) | `response_format.json_schema`, 이름 `workflow_step`(`src/providers/factchat.ts:21`) | 호출 전에 거부(`src/run.ts:13-14`) |
-| 계획 생성 | `responseJsonSchema()` | `text.format`, 이름 `workflow_draft`(`src/generator/provider.ts:61`) | `response_format.json_schema`, 이름 `workflow_draft`(`:58`) | 지원 안 함. `CONFIG_UNSUPPORTED`(`:106`) |
+| 단계 실행 | `stepResponseSchema`(`src/execution/schema.ts:3-15`) | `text.format`, 이름 `workflow_step`, `strict: true`(`src/providers/openai.ts:7`) | `response_format.json_schema`, 이름 `workflow_step`(`src/providers/factchat.ts:21`) | `generationConfig.responseFormat.text`, 이름 없음(`src/providers/structured.ts`, KAN-100) |
+| 계획 생성 | `responseJsonSchema()` | `text.format`, 이름 `workflow_draft`(`src/generator/provider.ts:61`) | `response_format.json_schema`, 이름 `workflow_draft`(`:58`) | 단계 실행과 같음(KAN-100). 지원하지 않는 모델은 `CONFIG_UNSUPPORTED` |
 
 **스키마 모양** — `stepResponseSchema`는 `{outputs, verdict, issues}`입니다.
 

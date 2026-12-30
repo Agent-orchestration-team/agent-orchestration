@@ -1,6 +1,6 @@
 # 개발 진행 상황
 
-최종 갱신 **2026-12-29 · Asia/Seoul**. 이 문서는 현재 구현 상태의 기준 문서다. 대화 기록이 없는 에이전트도 [제품 개요](overview.md), [README](../../README.md), [통합 아키텍처](../architecture/integrated-architecture.md)와 함께 읽고 이어서 작업한다.
+최종 갱신 **2026-12-30 · Asia/Seoul**. 이 문서는 현재 구현 상태의 기준 문서다. 대화 기록이 없는 에이전트도 [제품 개요](overview.md), [README](../../README.md), [통합 아키텍처](../architecture/integrated-architecture.md)와 함께 읽고 이어서 작업한다.
 
 ## 현재 위치
 
@@ -15,7 +15,7 @@
 | Settings 연결 확인 | 구현·검증 | `receive_user_input` ID·원문 대조 |
 | 브라우저 미리보기 | 고정 예시 | Runtime Demo 출력을 고정한 자료. 파일 저장·Live 없음 |
 | Demo 모드 | 고정 예시 | Runtime 고정 응답. 실제 AI 답변 아님 |
-| Live 모드 | 이전 UI에서만 검증 | 팀 Windows에서 FactChat 검증 기록. 새 화면에서는 미검증. Claude 직접 연결은 채팅과 단계 실행만 지원하고 모의 HTTP로만 확인했다(KAN-17) |
+| Live 모드 | 이전 UI에서만 검증 | 팀 Windows에서 FactChat 검증 기록. 새 화면에서는 미검증. Claude·Gemini 직접 연결은 계획 생성과 단계 실행을 지원하지만 모의 HTTP로만 확인했다(KAN-17·100) |
 | macOS 창(신호등 버튼 재배치) | 일부 확인 | 빌드본과 `pnpm tauri dev` 창에서 Demo 계획→승인→실행 통과(KAN-7). 승인 대기 표시, 그래프 편집·되돌리기, 재시작 뒤 편집본 복원도 확인(KAN-65, `780c487`). 신호등 버튼 배치와 그 뒤 들어온 화면(KAN-24·25·77·80·81)은 미확인 |
 | Windows 창(웹 창 제어) | 구현·검증 | 이동·최대화·최소화·닫기·크기 조절·Snap과 Demo 흐름을 실제 창에서 확인(KAN-26, `f3c94c1`). 글자 대비(KAN-80)와 사이드바(KAN-81) 변경은 미확인 |
 | 실시간 단계 진행 | 화면만 구현(고정 예시) | 단계 상태와 진행률은 브라우저 미리보기의 고정 예시 이벤트로만 움직인다(KAN-25). 실제 앱은 단계 이벤트를 아직 받지 않아 실행이 끝난 뒤 기록으로 표시한다 |
@@ -160,10 +160,12 @@
 
 2026-12-29, 펼친 사이드바의 내용(KAN-81, [PR #173](https://github.com/Agent-orchestration-team/agent-orchestration/pull/173)): 사이드바를 펼친 상태에서도 안의 내용이 누른 메뉴를 따른다. 전에는 어느 메뉴를 눌러도 Workflows 목록이 그대로였다. Workflow 목록과 아래쪽 「새 업무 시작」 버튼은 이제 Workflows 메뉴에서만 보인다. 프런트엔드 318개, Runtime 492개, Rust 단위 28개·수신 IPC 1개·Workspace IPC 8개 통과(`1722840`). 브라우저 미리보기(Chromium·WebKit)로 확인했고, 실제 앱 창(macOS·Windows)은 확인하지 않았다.
 
+2026-12-30, Claude·Gemini 직접 연결로 계획 만들기(KAN-100): `AI_BACKEND=direct`에서 `WORKFLOW_PROVIDER`를 `claude`나 `gemini`로 두고 본사 키와 모델을 넣으면 계획을 만들 수 있다. 받은 계획은 기존 검증과 보정을 그대로 거친다. 지원하지 않는 모델은 호출 전에 막는다. 병합 전인 KAN-18의 Gemini 요청 형식을 필요한 만큼 가져와 Gemini 단계 실행도 함께 열렸다. 도구 호출은 Claude 직접 연결로 아직 할 수 없다. Runtime 549개 중 547개 통과·2개 건너뜀(Windows). 모의 HTTP 검증이며 Live 미실행. Claude가 계획 스키마를 복잡도 한도로 거절하는지는 실제 키로 확인해야 한다. 상세는 [검증 기록](../validation/direct-plan-generation.md).
+
 ## 다음 순서
 
 1. macOS에서 창 버튼 배치 확인(Demo 계획→승인→실행 흐름은 KAN-7에서 확인). Windows 창 제어와 Demo 흐름은 KAN-26에서 확인했다. 그 뒤 들어온 화면은 실제 앱 창에서 본다: macOS는 실행 중 화면(KAN-25)과 승인·거절 제출(KAN-77), macOS와 Windows 모두 글자 대비와 포커스(KAN-80), 사이드바(KAN-81).
-2. 새 화면에서 Live 계획 생성·실행·검토 필요 결과 확인.
+2. 새 화면에서 Live 계획 생성·실행·검토 필요 결과 확인. Claude·Gemini 직접 연결의 계획 생성(KAN-100)도 실제 키로 확인한다.
 3. Node 24·Rust 1.99.1 환경에서 전체 검증 재실행. 단계 설정은 macOS에서도 키보드 조작과 편집본 복원을 확인한다.
 4. 화면과 Runtime 사이에 남은 연결: 실제 앱의 단계 이벤트와 실행 중 취소(KAN-19·20), 계획에 승인 지점을 붙이는 생성 규칙(KAN-75), 화면에서 이어하기 부르기와 결과 표시(KAN-50·53).
 5. 제출처 확정 후 표시명·식별자 결정, Runtime 동봉 독립 설치본 구성과 깨끗한 환경 검증.

@@ -7,7 +7,7 @@
 ```
 defineStructuredOutput(이름, 검증 스키마(zod), 요청 스키마(JSON Schema))
   → structuredSupport(연결 설정)            연결별 요청 필드와 방식. 미지원이면 null
-  → outputFields(연결, output)              Adapter가 요청 본문에 넣을 필드(structuredRequestFields). relaxed는 relaxedSchema를 거친다.
+  → outputFields(연결, output)              Adapter가 요청 본문에 넣을 필드(structuredRequestFields). relaxed는 relaxedSchema(본사 Gemini는 geminiSchema)를 거친다.
                                            미지원이면 호출 전에 ProviderError('unsupported_output')
     structuredInstruction(요청)              prompt 방식만: 시스템 지시에 붙일 출력 형식과 스키마
   → 모델 호출
@@ -31,7 +31,7 @@ defineStructuredOutput(이름, 검증 스키마(zod), 요청 스키마(JSON Sche
 | `relaxed` | 있음 | `relaxedSchema()`: `minLength`·`maxLength`·`minimum`·`maximum`·`exclusiveMinimum`·`exclusiveMaximum`·`multipleOf`·`maxItems`·`uniqueItems`와 0·1이 아닌 `minItems`를 그 자리의 `description`으로 옮긴다(예: `{minLength: 1, maxLength: 20000}`). `pattern`은 그대로 둔다. `properties`·`$defs`의 키는 이름이라 건드리지 않는다. 옮길 수 없는 스키마(`oneOf`, 외부 `$ref` 등)는 호출 전에 `unsupported_output`으로 실패한다. 학교 Gateway의 Claude와 Claude 본사가 같은 함수를 쓴다(KAN-17의 `anthropicSchema`를 합침) |
 | `prompt` | 없음 | 요청 본문에 스키마 필드를 넣지 않는다. 시스템 지시 끝에 출력 형식 안내와 정의한 스키마 전체(제약 포함)를 붙이고, 응답은 첫 완결 JSON 객체를 꺼내(`parseLooseModelJson`) 로컬 검증한다 |
 
-요청 필드는 학교 Gateway가 `response_format: { type: 'json_schema', json_schema: { name, strict: true, schema } }`, OpenAI 본사 Responses API가 `text: { format: { type: 'json_schema', name, strict: true, schema } }`, Claude 본사 Messages API가 `output_config: { format: { type: 'json_schema', schema } }`다(이름·strict 필드 없음).
+요청 필드는 학교 Gateway가 `response_format: { type: 'json_schema', json_schema: { name, strict: true, schema } }`, OpenAI 본사 Responses API가 `text: { format: { type: 'json_schema', name, strict: true, schema } }`, Claude 본사 Messages API가 `output_config: { format: { type: 'json_schema', schema } }`, Gemini 본사 generateContent API가 `generationConfig: { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema } } }`다(뒤의 둘은 이름·strict 필드 없음).
 
 ## 연결별 지원 표(`structuredSupport`)
 
@@ -41,8 +41,8 @@ defineStructuredOutput(이름, 검증 스키마(zod), 요청 스키마(JSON Sche
 | 학교 Gateway · Gemini | strict | strict | 기존 동작. 모의 HTTP로 확인 |
 | 학교 Gateway · Claude | relaxed | prompt | 아래 "Claude" 참고 |
 | OpenAI 본사 | strict | strict | 기존 동작 |
-| Gemini 본사 | 미지원 | 미지원 | 아래 "본사 Gemini" 참고 |
-| Claude 본사 | relaxed | 미지원 | KAN-17이 연 단계 실행. 모의 HTTP로 확인. 계획 생성은 학교 Gateway가 필요하다(`CONFIG_UNSUPPORTED`) |
+| Gemini 본사 | relaxed | relaxed | KAN-100. 모의 HTTP로만 확인. 아래 "본사 Gemini의 요청 형식" 참고 |
+| Claude 본사 | relaxed | relaxed | 실행은 KAN-17, 계획 생성은 KAN-100. 모의 HTTP로만 확인 |
 
 형식을 지원하지 않는 모델이 HTTP 오류를 돌려줘도 일반 텍스트 요청으로 바꿔 다시 보내지 않는다. prompt 방식은 오류 뒤 바꾸는 대체 경로가 아니라 표에 정한 연결의 방식이다. 계획 생성 CLI는 prompt 방식일 때 `[LIVE]` 안내에 "(출력 형식: 프롬프트 지정 + 로컬 검증)"을 붙인다.
 
@@ -60,16 +60,28 @@ defineStructuredOutput(이름, 검증 스키마(zod), 요청 스키마(JSON Sche
 
 prompt 방식의 응답 처리: 계획 생성은 원래 응답을 실패로 끝내지 않고 보정 루프로 넘긴다. `parseLooseModelJson`은 그대로 JSON이면 그대로, 코드 블록이나 설명 문장이 붙으면 첫 완결 객체를 꺼내고, 끝내 객체가 없으면 원문을 넘겨 `validate.ts`가 `SCHEMA_INVALID`로 보정을 요청하게 한다. 공급자가 필수 필드를 강제하지 않으므로 `hitl_policy`가 빠질 수 있는데, 조용히 `none`으로 읽으면 사용자가 요청한 확인이 사라진다. 그래서 이것도 `SCHEMA_INVALID`로 보정한다(KAN-75). 출력 형식 안내 문장은 v0.58의 것을 그대로 썼다. 해석은 v0.58과 한 가지가 다르다: 작업 지시 문자열 안의 코드 예시(```)가 코드 블록을 일찍 닫으면 v0.58은 원문을 넘겨 보정을 한 번 더 요청하지만, 여기서는 응답 전체에서 객체를 다시 찾는다.
 
-### 본사 Gemini: KAN-18이 적용할 때까지 호출 전에 막아 둔다(D5)
+### 본사 Claude·Gemini의 계획 생성: relaxed(KAN-100)
 
-확정된 결정 [D5](../../../docs/architecture/agent-internals.md)는 본사 Gemini 직접 연결도 구조화 출력을 **지원한다**이고, 적용은 KAN-18이 한다. 그때까지 본사 Gemini API(`AI_BACKEND=direct`, `gemini`)의 구조화 요청은 호출 전에 `STRUCTURED_OUTPUT_UNSUPPORTED`로 실패시킨다(계획 생성은 기존대로 `CONFIG_UNSUPPORTED`). 일반 텍스트 요청은 그대로 지원한다.
+계획 생성도 실행 단계와 같은 구조화 요청으로 보낸다. D5의 prompt 예외는 학교 Gateway의 Claude에만 승인됐으므로 본사 연결에는 쓰지 않는다. 받은 계획은 다른 연결과 같은 `validate.ts` 검증과 보정을 거친다.
 
-이 PR에서 바로 열지 않고 막아 두는 이유:
+| 연결 | 필요한 설정 |
+| --- | --- |
+| Claude 본사 | `AI_BACKEND=direct`, `WORKFLOW_PROVIDER=claude`, `CLAUDE_API_KEY`, `CLAUDE_MODEL`(또는 `WORKFLOW_MODEL`) |
+| Gemini 본사 | `AI_BACKEND=direct`, `WORKFLOW_PROVIDER=gemini`, `GEMINI_API_KEY`, `GEMINI_MODEL`(또는 `WORKFLOW_MODEL`) |
 
-1. 학교 Gateway로 Gemini 모델을 쓰면 다른 공급자와 같은 `response_format` 형식으로 이미 구조화 실행이 된다. 제품의 기본 연결도 Gateway다.
-2. 본사 Gemini API의 JSON 출력 설정(`responseMimeType`·`responseJsonSchema`)은 요청 필드와 지원하는 스키마 키워드가 OpenAI 형식과 다르다. 지금 스키마(`additionalProperties: false`, `strict`)가 그대로 지켜지는지 확인하지 않고 붙이면, 형식은 통과해도 의미가 달라질 수 있다.
-3. 참고 구현(v0.58)도 본사 Gemini에 `responseJsonSchema`를 붙였지만 CHANGELOG에 "실제 API로는 확인하지 않았습니다"라고 적었다. 이 작업 환경에서도 Gemini 본사 키로 Live 확인을 할 수 없고, Google 문서 사이트는 네트워크 허용 목록 밖이라 읽지 못했다. 확인하지 않은 경로를 지원한다고 표시하지 않는다.
-4. 바꿀 곳은 `structuredSupport`의 한 줄과 `providers/gemini.ts`의 요청 필드다. KAN-18이 둘을 고치고 Live로 확인한다.
+호출 전에 `CONFIG_UNSUPPORTED`로 막는 경우:
+
+- 계획 스키마를 그 공급자 형식으로 옮길 수 없을 때.
+- 지원하지 않는다고 아는 모델일 때(`structuredModelBlocked`): Claude는 구조화 출력 이전 세대(Claude 1~3, Opus 4, Sonnet 4), Gemini는 Live와 임베딩 모델. 새 모델을 막지 않으려고 차단 목록만 둔다. 목록에 없는 모델을 공급자가 거절하면 `HTTP_400` 등으로 끝나고, 일반 텍스트로 다시 보내지 않는다.
+
+**실제 키로 확인할 위험:** Claude가 계획 스키마를 "Schema is too complex for compilation"(HTTP 400)으로 거절할 수 있다. 학교 Gateway의 Claude에서 비슷한 거절이 있었고(위 근거 3), 내부 한도는 문서에 수치가 없어 로컬에서 알 수 없다. 거절되면 스키마를 줄이거나 D5 예외를 본사 Claude로 넓힐지 정해야 한다. 추론 토큰도 출력 한도(기본 8,192)에 들어가므로 긴 계획은 `INCOMPLETE_RESPONSE`로 끝날 수 있다. CLI는 `--max-output-tokens`로 늘릴 수 있다.
+
+### 본사 Gemini의 요청 형식(D5)
+
+1. 요청 필드는 `generationConfig.responseFormat.text`(`mimeType: APPLICATION_JSON`, `schema`)다. 공식 v1beta 명세(revision 20261223)가 `responseSchema`와 `_responseJsonSchema`를 폐기 예정으로 표시해 쓰지 않는다.
+2. 스키마는 `geminiSchema()`가 옮긴다. `minLength`·`maxLength`·`pattern`·`exclusiveMinimum`·`exclusiveMaximum`·`multipleOf`·`uniqueItems`와 `date-time`·`date`·`time`이 아닌 `format`은 `description`으로 옮긴다. `const`는 뜻이 같은 값 하나짜리 `enum`으로 바꾼다(계획의 `schema_version`). 옮긴 제한은 로컬 검증이 그대로 검사한다.
+3. 옮길 수 없는 스키마(`$ref`·`allOf`·`oneOf`, `type`과 `anyOf`가 둘 다 있거나 없는 경우 등)는 호출 전에 막는다.
+4. 이 요청 형식은 KAN-18([PR #163](https://github.com/Agent-orchestration-team/agent-orchestration/pull/163), 2026-12-30 현재 병합 전)에서 필요한 부분만 가져왔다. 같은 표를 쓰므로 Gemini 실행 단계도 함께 열린다. 차단 종류 기록과 도구 루프 분류는 KAN-18에 남아 있다.
 
 ## 계획 생성의 공통 계약 이전(D1)
 
@@ -97,7 +109,7 @@ prompt 방식의 응답 처리: 계획 생성은 원래 응답을 실패로 끝�
 | `capabilities.ts`의 연결별 기능 표 | 실행·계획 생성의 출력 방식만 가져옴(`structuredSupport`). Hub 행, 도구·스트리밍 열은 지금 코드에 없는 연결·기능이라 뺐다 |
 | 생성기 prompt 방식(`PROMPT_FORMAT`·`parseLooseJson`) | 가져옴(`structuredInstruction`·`parseLooseModelJson`) |
 | `WORKFLOW_SCHEMA_MODE` 설정 | 가져오지 않음. 표 하나로 정하고, Live 확인 뒤 바꿀 때 표를 고친다 |
-| 본사 Gemini `responseJsonSchema` | 가져오지 않음. KAN-18이 적용한다(D5) |
+| 본사 Gemini `responseJsonSchema` | 가져오지 않음. 폐기 예정이라 `responseFormat`을 쓴다 |
 | 모델 점검(`models --probe`) | 가져오지 않음. 점검 스키마가 작아 문법 크기 거절을 잡지 못하고, 도구 점검이 도구 호출을 강제(`tool_choice: 'required'`)해 강제 호출을 받지 않는 최신 Claude 모델을 거절로 잘못 표시할 수 있다 |
 
 ## 하지 않은 것
@@ -106,6 +118,8 @@ prompt 방식의 응답 처리: 계획 생성은 원래 응답을 실패로 끝�
 - Gateway가 `response_format`을 Claude에 어떻게 넘기는지(변환 방식)는 문서로 확인할 수 없었다.
 
 ## 검증
+
+KAN-100에서 더한 본사 Claude·Gemini 계획 생성 테스트는 [검증 기록](../../../docs/validation/direct-plan-generation.md)에 있다. 아래는 KAN-16 당시 목록이고, 본사 Gemini 차단 테스트는 KAN-100에서 지원 테스트로 바꿨다.
 
 `tests/structured-output.test.ts`(23개): 방식별 요청 형식(strict·relaxed·prompt), 연결별 지원 표와 미지원 차단, `relaxedSchema`(제한을 설명으로 옮김, 포트 이름 유지, 원본 불변), relaxed 실행·계획 스키마의 제한 키워드 부재와 명시 한도, 이름 검사, JSON 구문 오류·형식 위반 구분과 원문 미노출, prompt 응답 해석(코드 블록·설명 문장·닫힌 뒤 반복 키·문자열 안 코드 예시·실패 시 원문), 실행 단계 정의(선택 포트·verdict·뺀 제약의 로컬 검사), 계획 생성 정의(승인 표시의 `null` 이유와 빠진 `hitl_policy` 포함), 모의 HTTP 요청 본문(Gateway OpenAI·Gemini strict, Gateway Claude 실행 relaxed·계획 prompt, OpenAI 본사 strict, Claude 본사 실행 relaxed), 본사 Gemini 호출 전 차단과 일반 요청 유지, 실행 기록의 오류 코드와 phase, `runStep`이 `stepOutput` 정의로 요청, 공통 계약으로 옮긴 계획 생성의 오류 코드·재시도·사용량·취소. 기존 `tests/execution-schema.test.ts`와 `tests/factchat.test.ts`의 Claude 기대값은 relaxed·prompt로 고쳤다.
 

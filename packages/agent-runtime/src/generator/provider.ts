@@ -3,7 +3,7 @@ import { adapterFor, type ConnectionSettings } from '../providers/adapter.js';
 import { AgentError, ProviderError, type ProviderErrorCode, type Usage } from '../types.js';
 import type { Transport } from '../providers/http.js';
 import { workflowDraftOutput } from './schema.js';
-import { parseLooseModelJson, structuredInstruction, structuredSupport, wireOf, type StructuredMode } from '../providers/structured.js';
+import { outputFields, parseLooseModelJson, structuredInstruction, structuredModelBlocked, structuredSupport, wireOf, type StructuredMode } from '../providers/structured.js';
 export type { Usage };
 export interface ProviderReply { value: unknown; usage: Usage | null; response_id: string | null }
 export interface GenerationProvider {
@@ -28,8 +28,11 @@ const planError = (e: ProviderError) =>
 /** Plan generation over the common Provider contract (types.ts, D1): the adapters own the request, HTTP and finish rules. */
 function planProvider(settings: ConnectionSettings, transport: Transport): GenerationProvider {
   const mode = structuredSupport(settings).generator;
-  if (!mode) throw new GenerationError('CONFIG_UNSUPPORTED', 'Gemini/Claude Workflow 생성은 AI_BACKEND=factchat을 사용하세요.');
+  if (!mode || structuredModelBlocked(settings, settings.model))
+    throw new GenerationError('CONFIG_UNSUPPORTED', '선택한 모델은 계획 생성에 필요한 구조화 출력을 지원하지 않습니다. WORKFLOW_MODEL을 지원 모델로 바꾸거나 AI_BACKEND=factchat을 사용하세요.');
   const adapter = adapterFor(settings, transport), output = wireOf(workflowDraftOutput());
+  // A plan schema the connection cannot carry stops here, before any call.
+  if (mode !== 'prompt') try { outputFields(settings, output); } catch (e) { throw e instanceof ProviderError ? planError(e) : e; }
   // Invalid model JSON is handled by the repair loop, not an API retry. Prompt mode also keeps the first complete object.
   const decode = (answer: string): unknown => {
     if (mode === 'prompt') return parseLooseModelJson(answer);
