@@ -7,6 +7,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 - 규격을 바꿔야 하는 점은 코드를 고치지 않고 [열린 문제](#열린-문제)에 모았습니다.
 - 개발 중에 쓰던 상세 메모는 [Runtime IPC 계약 초안](../../packages/agent-runtime/docs/ipc-contract.md)에 있습니다. 두 문서가 다르면 코드가 기준이고, 이 문서를 고칩니다.
 - 앱의 현재 실행 경로(`desktop-cli`)와 이 경로의 차이, 그리고 두 경로를 합치는 방안은 [Runtime 실행 경로 비교와 통합 방안](runtime-execution-paths.md)에 있습니다.
+- **고친 계획의 실행(KAN-95, 2026-12-30):** `task.run`에 선택 params `planRevision`과 오류 `PLAN_CHANGED`·`PLAN_UNREADABLE`을 코드보다 먼저 정합니다([3.9](#39-taskrun-kan-28)). KAN-98부터이고, 저장 형식은 [계획 관리](plan-management.md)에 있습니다.
 - **말로 계획 고치기(KAN-96, 2026-12-30):** 새 메서드 `task.revise`와 `agent_task`의 `revise`, 저장된 계획으로 빈 곳을 채우는 규칙, 고친 계획을 실행이 최신 기준으로 읽는 `request_updates`를 코드보다 먼저 정합니다([3.13](#313-taskrevise-kan-96)). KAN-101이 구현하기 전에는 코드에 없습니다. 있는 메서드의 규칙은 바꾸지 않습니다.
 - **승인 거절(KAN-72, 2026-12-22):** `task.approve`의 `reject`가 동작합니다([3.12](#312-taskapprove-kan-64)). 거절한 단계를 빼고 확보된 결과로 새 실행을 잇고, 최종 검토까지 막히면 모델 호출 없이 `cancelled` + `APPROVAL_REJECTED`로 끝냅니다. 기록 `skip_reason: "rejected"`·`approvals[].decision: "rejected"`·`resume.rejected`·`partial.rejected`·`approval_request.reject_impact`, 이벤트 `Skipped` + `reason: "rejected"`, 조회 값 `approvalDecided`를 더합니다([3.10](#310-taskrun의-실행-기록-executionjson-kan-29)).
 - **실행 중 승인(KAN-64, 2026-12-18):** 계획의 `task.hitl_policy: "before_run"` 단계 앞에서 실행이 `waiting_approval`로 끝나고, 새 메서드 `task.approve`가 새 실행으로 잇습니다([3.12](#312-taskapprove-kan-64)). 실행·단계 상태 값 `waiting_approval`, 기록 `node_runs[].approval_request`·`approvals[]`·`resume.kind: "approval"`·`resume.approved`, 이벤트 `Attention` + `reason: "approval"`, 저장 구조 `desktop-tasks/<taskId>/approvals/`를 더합니다. 설계는 [실행 중 승인 설계](approval-design.md)(R1)입니다.
@@ -233,6 +234,9 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | --- | --- |
 | `taskId` | UUID. `agent_task` 계획 생성 응답의 `taskId` |
 | `inputs` | 입력 포트 이름(최대 100자) → 텍스트(최대 20,000자). 계획의 Input 노드가 요구하는 포트만. `user_request`는 넣지 않음(저장된 요청을 씀) |
+| `planRevision` | **KAN-98부터.** 선택. UUID 또는 `null`. 사용자가 확인한 계획의 `revision`이고, 고쳐서 저장한 적이 없는 계획은 `null`. 지금 저장된 것과 다르면 `PLAN_CHANGED`. 보내지 않으면 비교하지 않음. 지금 코드는 모르는 필드로 보아 `INVALID_REQUEST`로 거부함 |
+
+KAN-98부터 실행은 고쳐서 저장한 계획(`plan.json`)이 있으면 그것을, 없으면 `record.json`의 계획을 씁니다([계획 관리](plan-management.md) 3.2, 7.3). `task.resume`과 `task.approve`는 실행 당시의 계획을 쓰므로 `planRevision`을 받지 않습니다.
 
 `mode`는 받지 않습니다. 계획을 만들 때 저장한 `session.json`의 mode를 따릅니다(`src/task/desktop.ts:65`).
 
@@ -265,6 +269,8 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 | `INVALID_REQUEST` | `taskId`가 UUID가 아님, 입력 값이 20,000자 초과, 추가 필드 |
 | `TASK_NOT_FOUND` | `task.run` 전용. 계획 ID의 폴더·기록이 없음("계획 ID를 찾을 수 없습니다.")(`src/ipc/service.ts:13,18`) |
 | `SAVE_ERROR` | `task.run` 전용. 실행 기록 저장 실패(디스크 공간·쓰기 권한)(`src/ipc/service.ts:13,17`) |
+| `PLAN_CHANGED` | **KAN-98부터.** `planRevision`이 지금 저장된 계획과 다름. 실행 기록을 만들지 않음 |
+| `PLAN_UNREADABLE` | **KAN-98부터.** `plan.json`이 있는데 읽을 수 없음. `record.json`의 계획으로 대신 실행하지 않고, 실행 기록을 만들지 않음 |
 | `OPERATION_FAILED` | 저장된 계획이 실행할 수 없는 기록(질문 응답·형식 오류·2MB 초과)이거나 `inputs`에 `user_request`가 있음, Live 설정 오류 |
 | `BUSY` | 다른 실행 중 |
 | `INTERNAL_ERROR` | 그 밖의 예외 |
@@ -536,7 +542,7 @@ Jira KAN-27 · GitHub #63. 이 문서는 `develop`의 현재 코드에 있는 Si
 지금 `workspace_query`는 완료 기준, 설계 근거, 필요 도구, 요구사항 연결, 포트 내부 필드를 빼고 화면에 넘깁니다(`apps/desktop/src-tauri/src/workspace/mod.rs:79-118`). 화면의 계획은 그대로는 검증을 통과하지 못합니다. 그래서 Runtime이 저장된 계획으로 빈 곳을 채웁니다. **계획 저장(KAN-98)도 같은 함수 하나를 씁니다.** 모델은 부르지 않습니다. 저장에서는 검증보다 먼저, 수정에서는 모델을 부르기 전에 아래 순서대로 한 번 돌립니다. 1~4는 화면이 모르던 값을 채우는 일이고, 5~7은 **계획을 바꾸는 일**이라 수정의 바뀐 곳에 나옵니다([바뀐 곳](#바뀐-곳changes)).
 
 1. 기준은 지금 저장된 계획입니다. 고쳐 저장한 계획이 있으면 그것, 없으면 `record.json`의 계획입니다.
-2. 단계는 ID와 종류(`type`)가 모두 같을 때, 포트는 그 단계 안에서 방향과 이름이 같을 때 짝으로 봅니다.
+2. 단계는 ID와 종류(`type`)가 모두 같을 때, 포트는 그 단계 안에서 방향과 이름이 같을 때 짝으로 봅니다. 화면에서 새로 더한 단계와 입력은 쓴 적 없는 ID와 이름을 갖습니다(`docs/architecture/plan-management.md` 8장).
 3. 화면이 보낸 값이 우선입니다. 빈 문자열도 보낸 값입니다. **필드가 아예 없을 때만** 저장된 값을 넣습니다. 화면이 모르는 필드가 와도 지우지 않습니다.
 4. 짝이 없는 단계와 포트(손으로 더한 것)는 온 그대로 둡니다. 내용을 지어내지 않고, 빠진 필드의 목록을 결과와 함께 돌려줍니다. 저장할 때만 넣는 정해진 값은 KAN-95 문서가 정합니다.
 5. **맡은 단계가 없어진 조건을 뺍니다.** `intent.requirements` 가운데 어느 `kind: "work"` 단계의 `requirement_refs`에도 없는 조건을 `requirements`와 모든 `requirement_refs`(최종 검토 포함)에서 빼고, 원문을 뺀 조건 목록에 더합니다. 검증 규칙(`REQUIREMENT_NOT_MAPPED`)은 느슨하게 하지 않습니다.
@@ -697,7 +703,7 @@ Runtime이 두 계획을 비교해 계산합니다. **모델에게 무엇을 바
 | `GENERATION_TIMEOUT` · `CANCELLED` | 시간 한도 초과 · `run.cancel` |
 | `CONFIG_MISSING`, `MODEL_REFUSAL`, `NETWORK_ERROR`, `HTTP_<상태>` 등 | 계획 생성과 같은 코드와 뜻 |
 
-`ok: false`로 오는 것은 `INVALID_REQUEST`(형식이 틀린 params), `TASK_NOT_FOUND`, `BUSY`, `INTERNAL_ERROR`입니다. 한 번 실행 경로에서는 다른 요청처럼 `RUNTIME_ERROR`로 오므로(`BUSY`는 Rust가 답함) 화면이 글자 수를 먼저 검사합니다. 지운 계획(KAN-95)은 Runtime에 보내기 전에 Rust가 거부합니다.
+`ok: false`로 오는 것은 `INVALID_REQUEST`(형식이 틀린 params), `TASK_NOT_FOUND`, `BUSY`, `INTERNAL_ERROR`입니다. 한 번 실행 경로에서는 다른 요청처럼 `RUNTIME_ERROR`로 오므로(`BUSY`는 Rust가 답함) 화면이 글자 수를 먼저 검사합니다. 지운 계획(KAN-95)은 Runtime에 보내기 전에 Rust가 `TASK_DELETED`로, 그 계획이 실행·저장 중이면 `TASK_BUSY`로 거부합니다(`docs/architecture/plan-management.md` 7.3, 9장).
 
 틀린 입력은 셋으로 나눕니다. **params의 형식과 자료형은 계획을 찾기 전에** 보고, 계획의 내용은 찾은 뒤에 봅니다. 둘 다 틀렸으면 `INVALID_REQUEST`입니다.
 
@@ -885,6 +891,7 @@ Runtime이 두 계획을 비교해 계산합니다. **모델에게 무엇을 바
 | `RUN_NOT_FOUND` | 없는 `runId`(`run.get`·`run.resume`·`run.rerun`·`run.approve`). KAN-46부터 `task.resume`·`task.resumePlan`, KAN-64부터 `task.approve`에서 그 계획 아래에 실행 기록이 없을 때도 씀 | 요청 ID | `src/ipc/service.ts`, `src/task/desktop.ts` `RunNotFoundError` |
 | `TASK_NOT_FOUND` | `task.run`·`task.resume`·`task.resumePlan`·`task.approve`, KAN-101부터 `task.revise` 전용. 계획 ID의 폴더·기록이 없음 | 요청 ID | `src/ipc/service.ts` |
 | `SAVE_ERROR` | `task.run`·`task.resume`·`task.approve` 전용. 실행 기록 저장 실패(디스크 공간·쓰기 권한) | 요청 ID | `src/ipc/service.ts` |
+| `PLAN_CHANGED` · `PLAN_UNREADABLE` | KAN-98부터 `task.run` 전용([3.9](#39-taskrun-kan-28)). 확인한 계획과 저장된 계획이 다름 · 고쳐 저장한 계획을 읽을 수 없음. `task.revise`에서는 `data.error`로 옴(3.13) | 요청 ID | KAN-98에서 구현 |
 | `OPERATION_FAILED` | Runtime이 거부한 명령: Live 설정 누락, mode 불일치, 상태가 맞지 않음, 기록 저장 실패, 저장된 기록 손상 등 | 요청 ID | `src/ipc/service.ts:91`, `src/workflow/runner.ts:11-12,20-25,44-49,67-72,100`, `src/workflow/sqlite-store.ts:42` |
 | `INTERNAL_ERROR` | 그 밖의 예외 | 요청 ID | `src/ipc/service.ts:91-92` |
 
