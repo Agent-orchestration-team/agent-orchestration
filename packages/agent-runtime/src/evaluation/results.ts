@@ -35,7 +35,9 @@ export type RunStatus = 'completed' | 'needs_review' | 'failed' | 'not_run' | 's
 export interface ResultContent { status: Exclude<ContentStatus, 'no_result'>; code: string | null; score: number | null; verdicts: ResultVerdict[] }
 export interface ResultRow {
   case_id: string; repetition: number; run: number; kind: Kind | null; traits: Trait[]; set: SetName;
-  plan_model: string; plan_fingerprint: string; materials_fingerprint: string; criteria_fingerprint: string;
+  plan_model: string;
+  /** What a comparison checks. materials: what was prepared for the request, whether or not this plan asked for it. inputs: what this plan got, by port. */
+  request_fingerprint: string; plan_fingerprint: string; materials_fingerprint: string; inputs_fingerprint: string; criteria_fingerprint: string;
   status: RunStatus; code: string | null; detail: string | null;
   inputs: PlacedInput[]; unplaced_materials: string[];
   steps: { id: string; name: string; status: string; attempts: number }[];
@@ -134,17 +136,20 @@ export async function evaluateResults(cases: EvaluationCase[], bundle: ResultBun
     return { report: 'result', scoring_version: RESULT_SCORING_VERSION, mode, plans_from: saved.id, plans_mode: saved.mode, planned: items.length, repeat, concurrency, run_concurrency: runConcurrency, cancelled: signal.aborted,
       runner: { model: runner.model, mode: runner.mode }, judge: { ...resultJudgeIdentity(judge), mode: judge.mode }, materials: bundleIdentity(bundle), usage: ledger.snapshot(), metrics: resultMetrics(done), rows: done };
   };
-  const blank = ({ c, entry, materials, plan, run }: Item, inputs: Record<string, string>): ResultRow => ({
+  // Before the first call: a run that breaks off halfway still says what it was run with, and can be compared.
+  const ready = items.map(prepareRun), blanks = items.map(({ c, entry, materials, plan, run }, i): ResultRow => { const p = ready[i]!, inputs = 'code' in p ? {} : p.inputs; return {
     case_id: c.id, repetition: plan.repetition, run, kind: c.kind ?? null, traits: c.traits ?? [], set: setOf(c), plan_model: plan.record.model,
-    plan_fingerprint: fingerprint({ request: plan.record.request, response: plan.record.response }), materials_fingerprint: fingerprint({ materials, inputs }), criteria_fingerprint: fingerprint(entry?.criteria ?? []),
+    request_fingerprint: fingerprint(c.input), plan_fingerprint: fingerprint({ request: plan.record.request, response: plan.record.response }),
+    materials_fingerprint: fingerprint(materials), inputs_fingerprint: fingerprint(inputs), criteria_fingerprint: fingerprint(entry?.criteria ?? []),
     status: 'not_run', code: null, detail: null, inputs: [], unplaced_materials: [], steps: [], approvals: 0, revisions: 0, model_calls: 0,
-    usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0, complete: true }, duration_ms: 0, output_from: null, result_chars: null, content: null });
+    usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0, complete: true }, duration_ms: 0, output_from: null, result_chars: null, content: null }; });
+  const blank = (index: number): ResultRow => structuredClone(blanks[index]!);
 
-  const runItem = async (item: Item, stop: AbortSignal): Promise<ResultRow> => {
-    const ready = prepareRun(item);
-    if ('code' in ready) return { ...blank(item, {}), code: ready.code, detail: ready.detail };
-    const row: ResultRow = { ...blank(item, ready.inputs), inputs: ready.placed, unplaced_materials: ready.unplaced }, id = rowId(row), started = performance.now();
-    const run = await runPlan(item.plan.record, ready.inputs, runner, stop, { concurrency: runConcurrency, checkpoint: (record, index) => store.checkpoint(id, index, record) });
+  const runItem = async (index: number, stop: AbortSignal): Promise<ResultRow> => {
+    const item = items[index]!, given = ready[index]!;
+    if ('code' in given) return { ...blank(index), code: given.code, detail: given.detail };
+    const row: ResultRow = { ...blank(index), inputs: given.placed, unplaced_materials: given.unplaced }, id = rowId(row), started = performance.now();
+    const run = await runPlan(item.plan.record, given.inputs, runner, stop, { concurrency: runConcurrency, checkpoint: (record, index) => store.checkpoint(id, index, record) });
     const last = run.records.at(-1)!, names = new Map(item.plan.record.response!.workflow!.nodes.map(n => [n.id, n.name]));
     row.duration_ms = performance.now() - started; row.approvals = run.approvals; row.model_calls = run.model_calls; row.revisions = last.revisions; row.output_from = last.output_from ?? null;
     row.steps = (last.node_runs ?? []).map(n => ({ id: n.node_id, name: names.get(n.node_id)!.slice(0, 100), status: n.status, attempts: n.attempts.length }));
@@ -162,9 +167,9 @@ export async function evaluateResults(cases: EvaluationCase[], bundle: ResultBun
       return row;
     }
     row.status = 'completed'; row.result_chars = text.trim().length;
-    await store.result(id, text);
-    const given = new Set(ready.placed.flatMap(p => p.materials)), judged = await judgeResult(judge, { request: item.c.input.request, result: text, criteria: item.entry?.criteria ?? [],
-      materials: item.materials.filter(m => given.has(m.id) && !m.attached).map(({ id, name, text }) => ({ id, name, text })) }, stop);
+    await store.result(id, text).catch(cause => { throw new ExecutionSaveError(cause); });
+    const placed = new Set(given.placed.flatMap(p => p.materials)), judged = await judgeResult(judge, { request: item.c.input.request, result: text, criteria: item.entry?.criteria ?? [],
+      materials: item.materials.filter(m => placed.has(m.id) && !m.attached).map(({ id, name, text }) => ({ id, name, text })) }, stop);
     row.content = judged.status === 'scored' ? { status: 'scored', code: null, score: judged.score, verdicts: judged.verdicts } : { status: judged.status, code: judged.code, score: null, verdicts: [] };
     return row;
   };
@@ -172,14 +177,14 @@ export async function evaluateResults(cases: EvaluationCase[], bundle: ResultBun
   let saving: Promise<void> = Promise.resolve();
   await runPool(items.length, concurrency, signal, () => ledger.stopped, async (index, stop) => {
     let row: ResultRow;
-    try { row = await runItem(items[index]!, stop); } catch (e) {
+    try { row = await runItem(index, stop); } catch (e) {
       // A run that breaks off unexpectedly costs its own row, not the paid results of the others. A failed save stops everything.
       if (e instanceof ExecutionSaveError || stop.aborted) throw e;
-      row = { ...blank(items[index]!, {}), status: 'failed', code: 'RUN_ERROR', detail: '실행 도중 알 수 없는 오류가 났습니다. 이 사례의 실행 기록을 확인하세요.' };
+      row = { ...blank(index), status: 'failed', code: 'RUN_ERROR', detail: '실행 도중 알 수 없는 오류가 났습니다. 이 사례의 실행 기록을 확인하세요.' };
     }
     await (saving = saving.then(() => { rows[index] = row; return store.row(row, summary()); }));
   });
   // What never started is in the report too, with the reason.
-  for (const [i, item] of items.entries()) rows[i] ??= { ...blank(item, {}), status: 'stopped', code: signal.aborted ? 'CANCELLED' : BUDGET_STOPPED };
+  for (const i of items.keys()) rows[i] ??= { ...blank(i), status: 'stopped', code: signal.aborted ? 'CANCELLED' : BUDGET_STOPPED };
   return summary();
 }

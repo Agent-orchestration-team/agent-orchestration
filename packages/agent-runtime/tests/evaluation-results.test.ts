@@ -202,8 +202,14 @@ test('앱의 시간 제한에 걸린 실행은 실패이고, 평가를 취소한
 test('저장에 실패하면 멈추고, 알 수 없는 오류는 그 사례만 실패로 남긴다', async () => {
   await assert.rejects(evaluate(savedOf([['a', plain]]), {}, { async checkpoint() { throw new Error('disk'); } }), /저장에 실패/);
   await assert.rejects(evaluate(savedOf([['a', plain]]), {}, { async row() { throw new Error('disk'); } }), /disk/);
-  let n = 0; const r = await evaluate(savedOf([['a', plain], ['b', plain]]), {}, { async result() { if (++n === 1) throw new Error('odd'); } });
-  assert.deepEqual(r.rows.map(x => [x.status, x.code]), [['failed', 'RUN_ERROR'], ['completed', null]]);
+  // 최종 결과의 저장만 실패해도 멈춘다. 뒤의 계획을 실행하지도 채점하지도 않는다.
+  let calls = 0; const started: string[] = [];
+  await assert.rejects(evaluate(savedOf([['a', plain], ['b', plain]]), { judge: judgeOf(() => 'met', () => { calls++; }) }, { async result(id) { started.push(id.case_id); throw new Error('disk'); } }), /저장에 실패/); assert.deepEqual([started, calls], [['a'], 0]);
+  // 실행 도중 저장된 계획 객체가 깨져 알 수 없는 오류가 난 것처럼 만든다. 그 행에도 넣은 자료의 지문이 남아 같은 계획끼리 비교할 수 있다.
+  const saved = () => savedOf([['a', structuredClone(plain)], ['b', plain]]), broken = saved(), whole = await evaluate(saved());
+  const r = await evaluate(broken, { runner: runnerOf(s => { if (s.review) broken.items[0]!.record.response!.workflow!.nodes = []; return {}; }) });
+  assert.deepEqual(r.rows.map(x => [x.status, x.code, x.content?.score]), [['failed', 'RUN_ERROR', undefined], ['completed', null, 1]]);
+  const c = compareResults(whole, r); assert.deepEqual([c.plans_differ, c.all.both, c.one_sided.before], [[], 1, ['a']]);
 });
 
 const worstUsage = (r: ModelRequest) => usage(maxInputTokens(r.system, r.prompt, JSON.stringify(r.output!.schema)), r.maxOutputTokens);
@@ -254,20 +260,55 @@ test('최종 결과 고르기와 최종 검토 비교: 초안으로 바꾼 횟�
   assert.match(resultMarkdown(appended), /덧붙인 실행 1번: left\_out \/ 계획 1 \/ 실행 1 \(side\)/);
 });
 
-test('비교: 같은 계획과 같은 자료끼리만 비교하고, 변화는 양쪽 다 채점한 실행으로 계산한다', async () => {
+const copy = (r: ResultSummary, change: (r: ResultSummary) => void) => { const c = structuredClone(r); change(c); return c; };
+/** 사례의 점수를 차례대로 적는다. null이면 실행이 실패한 것으로 바꾼다. */
+const scores = (r: ResultSummary, id: string, list: (number | null)[]) => r.rows.filter(x => x.case_id === id).forEach((x, i) => { const v = list[i]!; if (v === null) Object.assign(x, { status: 'failed', code: 'RUN_TIMEOUT', content: null }); else x.content!.score = v; });
+const tuned = (purpose: string) => edit(plain, n => { n[1]!.task!.purpose = purpose; });
+test('비교(같은 계획): 같은 실행끼리 짝짓고, 자료·기준·실행 수·채점 방법이 다르거나 끝나지 않았으면 거부한다', async () => {
   const saved = savedOf([['a', plain], ['b', plain]]), low = judgeOf((id, d) => id === 'usable_as_is' && d.result.total_chars ? 'unmet' : 'met');
-  const before = await evaluate(saved, { judge: low, repeat: 2 }), after = await evaluate(saved, { repeat: 2 }), copy = (r: ResultSummary, change: (r: ResultSummary) => void) => { const c = structuredClone(r); change(c); return c; };
-  const c = compareResults(before, after); near(c.all.delta!, 0.2); assert.equal(c.all.both, 4); assert.deepEqual(c.cases.map(x => x.case_id), ['a', 'b']); assert.match(resultComparisonMarkdown(c), /\| a \| 80\.0 → 100\.0 \| \+20\.0 \| 2 \|/);
-  // 이후에 어려운 것이 실패해 평균만 오른 경우, 변화는 0이다.
-  const uneven = copy(before, r => { r.rows[0]!.content!.score = 0.2; }), lost = copy(uneven, r => { Object.assign(r.rows[0]!, { status: 'failed', code: 'RUN_TIMEOUT', content: null }); });
+  const before = await evaluate(saved, { judge: low, repeat: 2 }), after = await evaluate(saved, { repeat: 2 });
+  const c = compareResults(before, after), text = resultComparisonMarkdown(c); near(c.all.delta!, 0.2); assert.equal(c.all.both, 4); assert.deepEqual(c.plans_differ, []); assert.deepEqual(c.cases.map(x => x.case_id), ['a', 'b']);
+  assert.match(text, /\| a \| 80\.0 → 100\.0 \| \+20\.0 \| 2 \|/); assert.doesNotMatch(text, /계획이 다릅니다/);
+  // 이후에 어려운 것이 실패해 평균만 오른 경우, 변화는 0이다. 요청마다 평균을 냈다면 0이 아니다.
+  const uneven = copy(before, r => scores(r, 'a', [0.2, 0.8])), lost = copy(uneven, r => scores(r, 'a', [null, 0.8]));
   const bias = compareResults(uneven, lost).all; near(bias.delta!, 0); assert.ok(bias.after.mean! > bias.before.mean!); assert.equal(bias.both, 3);
-  const otherPlan = await evaluate(savedOf([['a', plain], ['b', edit(plain, n => { n[1]!.task!.purpose = '다른 목적'; })]]), { repeat: 2 });
   const material = structuredClone(bundleOf('a', 'b')); material.cases[1]!.materials[0]!.text = '바뀐 자료'; const otherMaterial = await evaluate(saved, { repeat: 2 }, {}, sig(), undefined, material);
   assert.notEqual(otherMaterial.materials.fingerprint, after.materials.fingerprint);
   const criteria = structuredClone(bundleOf('a', 'b')); criteria.cases[0]!.criteria = ['다른 기준']; const otherCriteria = await evaluate(saved, { repeat: 2 }, {}, sig(), undefined, criteria);
-  for (const [other, message] of [[otherPlan, /계획이 달라 비교할 수 없습니다: b$/], [otherMaterial, /자료가 달라 비교할 수 없습니다: b$/], [otherCriteria, /채점 기준이 달라 비교할 수 없습니다: a$/],
-    [copy(after, r => { r.judge.model = 'x'; }), /채점 모델이 달라/], [copy(after, r => { r.judge.rubric = 'x'; }), /공통 채점 기준이 달라/], [copy(after, r => { r.mode = 'demo'; }), /고정 응답/], [copy(after, r => { r.rows.pop(); r.planned--; }), /실행 횟수가 달라/],
+  for (const [other, message] of [[otherMaterial, /자료가 달라 비교할 수 없습니다: b$/], [otherCriteria, /채점 기준이 달라 비교할 수 없습니다: a$/], [copy(after, r => { r.rows[0]!.inputs_fingerprint = 'f'.repeat(64); }), /같은 계획에 넣은 자료가 달라 비교할 수 없습니다: a$/],
+    [copy(after, r => { r.judge.model = 'x'; }), /채점 모델이 달라/], [copy(after, r => { r.judge.rubric = 'x'; }), /공통 채점 기준이 달라/], [copy(after, r => { r.judge.prompt_version = 'x'; }), /채점 지시문/], [copy(after, r => { r.mode = 'demo'; }), /고정 응답/],
+    [copy(after, r => { r.rows.pop(); r.planned--; }), /실행 횟수가 달라/], [copy(after, r => { r.rows[1] = r.rows[0]!; }), /같은 실행이 두 번/],
     [copy(after, r => { Object.assign(r.rows[0]!, { status: 'stopped', content: null }); }), /끝나지 않은 실행/], [copy(after, r => { r.rows[0]!.content = { status: 'not_run', code: 'BUDGET_STOPPED', score: null, verdicts: [] }; }), /끝나지 않은 실행/], [{ scoring_version: '4' }, /계획 평가와는/]] as const) assert.throws(() => compareResults(after, other), message);
+});
+test('비교(다른 계획): 요청마다 평균을 내서 비교하고, 계획이 다르다는 것과 완료·채점 수, 한쪽만 채점된 요청을 적는다', async () => {
+  const asked: GenerationRecord = { ...plain, outcome: 'needs_clarification', response: { ...plain.response!, status: 'needs_clarification', workflow: null, questions: ['?'] } };
+  const plans = (of: (id: string, n: number) => GenerationRecord) => savedOf(['a', 'b', 'c', 'd'].flatMap(id => [1, 2].map((n): [string, GenerationRecord, number] => [id, of(id, n), n])));
+  // c는 이전에는 질문만 나와 못 돌렸고 이후에 돌게 된다. d는 이후에 모두 실패한다.
+  const before = copy(await evaluate(plans(id => id === 'c' ? asked : plain)), r => { scores(r, 'a', [0.2, 0.4]); scores(r, 'b', [1, null]); });
+  const after = copy(await evaluate(plans((id, n) => tuned(`${id} ${n}`))), r => { scores(r, 'a', [0.8, 0.6]); scores(r, 'b', [0.8, 0.8]); scores(r, 'd', [null, null]); });
+  assert.deepEqual(before.rows.filter(r => r.case_id === 'c').map(r => r.status), ['not_run', 'not_run']);
+  const c = compareResults(before, after), text = resultComparisonMarkdown(c), of = (id: string) => c.cases.find(x => x.case_id === id)!;
+  assert.deepEqual(c.plans_differ, ['a', 'b', 'c', 'd']); assert.match(text, /^# 결과물 평가 비교 \(live\)\n\n\*\*계획이 다릅니다\.\*\* .*: a, b, c, d\n/);
+  // a는 +0.4, b는 -0.2. 실행끼리 짝지으면 +0.2, 실행을 모두 모아 평균끼리 빼면 또 다른 값이다.
+  near(of('a').delta!, 0.4); near(of('b').delta!, -0.2); assert.deepEqual([of('c').delta, of('d').delta], [null, null]); near(c.all.delta!, 0.1); assert.equal(c.all.both, 2); near(c.kinds[0]!.delta!, 0.1);
+  assert.deepEqual(c.one_sided, { before: ['d'], after: ['c'] }); assert.match(text, /- 이전만 채점됨: d\n- 이후만 채점됨: c/);
+  assert.deepEqual([c.all.before, c.all.after].map(x => [x.runs, x.completed, x.scored]), [[8, 5, 5], [8, 6, 6]]);
+  assert.match(text, /\| \+10\.0 \| 2 \|.*\| 8 \| 5 → 6 \| 5 → 6 \|/); assert.match(text, /\| c \| 없음 → 100\.0 \| 없음 \| 0 \|.*\| 2 \| 0 → 2 \| 0 → 2 \|/);
+  // 하나만 달라도 다른 계획으로 보고 모두 요청마다 비교한다. a를 짝지었다면 변화가 0이다.
+  const two = (b: GenerationRecord) => savedOf([['a', plain, 1], ['a', plain, 2], ['b', b, 1], ['b', b, 2]]);
+  const part = compareResults(copy(await evaluate(two(plain)), r => scores(r, 'a', [0.2, 0.8])), copy(await evaluate(two(tuned('다름'))), r => scores(r, 'a', [null, 0.8])));
+  assert.deepEqual(part.plans_differ, ['b']); near(part.all.delta!, 0.15); assert.equal(part.all.both, 2);
+  // 계획 번호가 달라도 실행 수가 같으면 비교한다.
+  const numbered = savedOf([['a', plain, 1], ['a', tuned('둘째'), 2]]), pick = (n: number) => evaluate(numbered, { select: { cases: null, plans: [n] } }); assert.deepEqual(compareResults(await pick(1), await pick(2)).plans_differ, ['a']);
+});
+test('비교(다른 계획): 요청, 자료, 기준, 사례, 실행 수가 다르면 거부하고, 계획이 요청한 자료가 다른 것은 적는다', async () => {
+  const one = (record: GenerationRecord) => savedOf([['a', plain], ['b', record]]), before = await evaluate(one(plain)), other = tuned('다름');
+  const text = `${base.request} 짧게 써줘.`, asking = { ...other, request: { ...other.request, request: text } }, reworded = await evaluate(one(asking), {}, {}, sig(), [caseOf('a'), caseOf('b', { input: asking.request as EvaluationCase['input'] })]);
+  const material = structuredClone(bundleOf('a', 'b')); material.cases[1]!.materials[0]!.text = '바뀐 자료'; const criteria = structuredClone(bundleOf('a', 'b')); criteria.cases[1]!.criteria = ['다른 기준'];
+  for (const [after, message] of [[reworded, /^요청이 달라 비교할 수 없습니다: b$/], [await evaluate(one(other), {}, {}, sig(), undefined, material), /^자료가 달라 비교할 수 없습니다: b$/], [await evaluate(one(other), {}, {}, sig(), undefined, criteria), /채점 기준이 달라 비교할 수 없습니다: b$/],
+    [await evaluate(savedOf([['a', plain], ['c', other]])), /고른 사례나 사례마다의 실행 횟수가 달라/], [await evaluate(savedOf([['a', plain], ['b', other], ['b', other, 2]])), /고른 사례나 사례마다의 실행 횟수가 달라/]] as const) assert.throws(() => compareResults(before, after), (e: Error) => message.test(e.message), String(message));
+  const without = await recordOf(checkRequest(base), checkPlan(base, 'material')), c = compareResults(before, await evaluate(one(without)));
+  assert.deepEqual([c.plans_differ, c.materials_vary], [['b'], ['b']]); assert.match(resultComparisonMarkdown(c), /실행마다 넣은 자료가 다른 요청: b/);
 });
 
 test('자료 묶음: 계획이 나와야 하는 모든 시험 요청에 기준이 있고, 자료가 필요한 요청에는 새로 쓴 자료가 있다', () => {
@@ -327,7 +368,9 @@ test('CLI: 계획 만들기부터 결과물 평가, 비교, 점검까지 고정 
     const [a, b] = [first, second].map(x => /결과 폴더: (.+)/.exec(x.stdout)![1]!.trim()) as [string, string], report = JSON.parse(await readFile(resolve(a, 'report.json'), 'utf8')) as ResultSummary, done = report.rows.find(r => r.approvals)!;
     assert.ok(done && report.metrics.all.scored > 5 && report.usage.spent_usd === null); assert.ok(report.rows.every(r => r.status === 'completed' || r.status === 'not_run' && r.code && r.detail));
     assert.deepEqual((await readdir(resolve(a, `${done.case_id}-1-1`))).sort(), ['execution-1.json', 'execution-2.json', 'result.md']); assert.ok((await stat(resolve(a, 'materials.json'))).size > 1000); assert.match(await readFile(resolve(a, 'summary.md'), 'utf8'), /# 결과물 평가 \(demo\)/);
-    const compared = await run('compare-cli.ts', '--before', resolve(a, 'report.json'), '--after', resolve(b, 'report.json')); assert.equal(compared.status, 0, compared.stderr); assert.match(compared.stdout, /결과물 점수: 100\.0 → 100\.0/);
+    const compared = await run('compare-cli.ts', '--before', resolve(a, 'report.json'), '--after', resolve(b, 'report.json')); assert.equal(compared.status, 0, compared.stderr); assert.match(compared.stdout, /결과물 점수: 100\.0 → 100\.0 \/ 양쪽 다 채점한 실행 \d+개의 변화 0\.0 \/ 완료 (\d+) → \1/); assert.doesNotMatch(compared.stdout, /계획이 다릅니다/);
+    const tunedReport = copy(report, r => { r.rows.find(x => x.content)!.plan_fingerprint = '0'.repeat(64); }); await writeFile(resolve(work, 'tuned.json'), JSON.stringify(tunedReport));
+    const differ = await run('compare-cli.ts', '--before', resolve(a, 'report.json'), '--after', resolve(work, 'tuned.json')); assert.equal(differ.status, 0, differ.stderr); assert.match(differ.stdout, /^계획이 다릅니다: /);
     const mixed = await run('compare-cli.ts', '--before', resolve(folder, 'report.json'), '--after', resolve(a, 'report.json')); assert.equal(mixed.status, 1); assert.match(mixed.stderr, /계획 평가와는 비교할 수 없습니다/);
   } finally { await rm(work, { recursive: true, force: true }); }
 });
