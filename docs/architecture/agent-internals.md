@@ -53,6 +53,7 @@ Jira KAN-32 · GitHub #71. Runtime 실행 엔진은 "어떤 단계를 언제 실
 - **문맥:** `buildContext`(`src/generator/prompt.ts:73-82`), 시스템 지시문 `SYSTEM_PROMPT`(`:4-72`), 버전 `PROMPT_VERSION`(`:3`).
 - **Provider:** `GenerationProvider`(`src/generator/provider.ts:7-11`).
 - **반복:** 보정 반복과 API 재시도가 있습니다(`src/generator/generate.ts:55-100`).
+- **말로 고치기:** 저장된 계획이나 고치던 계획을 말로 고치는 요청·응답, 바뀐 곳의 계산, 글의 역할 구분은 [Runtime Sidecar 계약 3.13](runtime-sidecar-contract.md#313-taskrevise-kan-96)에 정했습니다(구현 KAN-101, 아직 코드에 없음).
 
 ## 2. 문맥 구성 (KAN-15)
 

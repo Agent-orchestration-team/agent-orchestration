@@ -41,7 +41,7 @@ Rust는 Node 자식 프로세스와 JSON 한 건을 주고받고, 응답 형식�
 | AI Runtime | Node.js 24, TypeScript, Agent Runtime 0.32.0, Zod 스키마 검증 |
 | AI Provider | OpenAI 직접 연결, FactChat Gateway를 통한 OpenAI·Gemini·Claude 연결 |
 | 문서 출력 | react-markdown, remark-gfm |
-| 테스트 | Vitest, React Testing Library, Node 테스트 러너, Cargo 및 Tauri IPC 테스트 |
+| 테스트 | Vitest, React Testing Library, Playwright, Node 테스트 러너, Cargo 및 Tauri IPC 테스트 |
 | 패키지 관리 | Frontend는 pnpm, Runtime은 npm, Rust는 Cargo. 각 lockfile을 독립적으로 사용합니다. |
 
 ## 프로젝트 구조
@@ -139,6 +139,17 @@ npm --prefix packages/agent-runtime test
 cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
 cargo clippy --locked --all-targets --manifest-path apps/desktop/src-tauri/Cargo.toml -- -D warnings
 ```
+
+핵심 흐름(요청 입력 → 계획 → 실행 승인 → 결과 → Runs·Artifacts에서 다시 열기)은 실제 브라우저로 끝까지 돌리는 E2E 테스트가 확인합니다. 첫 명령은 테스트용 Chromium을 받으며, 처음 한 번과 Playwright 버전이 바뀌었을 때만 필요합니다.
+
+```powershell
+pnpm test:e2e:install
+pnpm test:e2e
+```
+
+화면을 새로 빌드해 포트 4317에서 창 없이 돌립니다. 실패하면 `pnpm --dir apps/desktop exec playwright show-report`로 화면 사진과 단계별 기록(trace)을 봅니다. PR 검사에서 실패했을 때는 그 실행의 `e2e-report` 첨부 파일을 내려받아 압축을 풀고, 같은 명령 뒤에 그 폴더의 절대 경로를 붙여 엽니다.
+
+이 테스트는 브라우저 미리보기의 고정 자료(Demo)를 쓰므로 **Tauri 창, Rust, Runtime, 실제 모델 호출은 확인하지 않습니다.**
 
 최근 결과는 [통합 검증 기록](docs/validation/product-integration.md)에 있습니다. 이전 Windows 데모·Live 검증 기록은 [과거 통합 검증](docs/archive/integration/integration-test-results.md)에 보존되어 있습니다.
 
