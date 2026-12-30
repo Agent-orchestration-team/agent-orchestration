@@ -53,7 +53,6 @@
 .intervention,
 .approval-actions,
 .attempt-card,
-.recommend-card:hover,
 .model-picker-option.active,
 .model-picker-option:hover {
   --secondary-text: var(--on-tint);
@@ -507,33 +506,16 @@ code {
   overscroll-behavior: none;
   display: flex;
   flex-direction: column;
-  padding: 42px;
 }
 .home-content {
   flex-shrink: 0;
   width: 100%;
-  max-width: 816px;
+  max-width: 760px;
   margin: auto;
-  padding: 28px 0;
+  padding: 24px 28px;
 }
 .home-hero {
   text-align: center;
-}
-.brand-mark {
-  width: 49px;
-  height: 49px;
-  border-radius: 16px;
-  background: #ece8df;
-  display: grid;
-  place-items: center;
-  margin: 0 auto 16px;
-  color: #676052;
-  box-shadow: inset 0 0 0 1px #d7cfbf40;
-}
-.home-kicker {
-  font-size: var(--font-size-body);
-  color: var(--secondary-text);
-  margin-bottom: 6px;
 }
 .home-hero h1 {
   font-size: var(--font-size-home-title);
@@ -550,12 +532,6 @@ code {
 .composer-field {
   margin-top: 22px;
 }
-.composer-label {
-  display: block;
-  margin-bottom: 12px;
-  font-size: var(--font-size-body);
-  font-weight: 600;
-}
 .task-composer {
   container-type: inline-size;
   display: flex;
@@ -570,22 +546,11 @@ code {
   border-color: var(--focus);
   box-shadow: 0 0 0 3px #998b7110;
 }
-.composer-input-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-.composer-input-icon {
-  flex-shrink: 0;
-  margin-top: 9px;
-  color: #777872;
-}
 .task-composer textarea {
   width: 100%;
   min-width: 0;
-  height: 36px;
   max-height: 144px;
-  min-height: 36px;
+  min-height: 60px;
   border: 0;
   padding: 6px 0;
   background: transparent;
@@ -919,8 +884,16 @@ code {
   padding: 1px;
   color: #8d8070;
 }
-.home-recommended {
-  margin-top: 28px;
+.home-samples {
+  margin-top: 26px;
+}
+.home-samples h2 {
+  margin: 0 0 4px;
+  padding: 0 12px;
+  font-size: var(--font-size-body);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--secondary-text);
 }
 .section-heading {
   display: flex;
@@ -938,85 +911,12 @@ code {
   letter-spacing: 0.1em;
   color: var(--secondary-text);
 }
-.recommend-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 11px;
-}
-.recommend-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  text-align: left;
-  border: 1px solid #e1dcd3;
-  border-radius: 12px;
-  padding: 17px 15px 14px;
-  background: var(--surface);
-  color: var(--text);
-  min-height: 173px;
-}
-.recommend-card:hover {
-  transform: translateY(-3px);
-  background: #f8f6f1;
-  border-color: #beb49f;
-}
-.recommend-icon {
-  height: 33px;
-  width: 33px;
-  display: grid;
-  place-items: center;
-  background: #eae6dd;
-  border-radius: 10px;
-  color: #82745e;
-  margin-bottom: 18px;
-}
-.tint-1 {
-  background: #e4e8df;
-  color: #74806a;
-}
-.tint-2 {
-  background: #eae1d9;
-  color: #977860;
-}
-.card-arrow {
-  position: absolute;
-  top: 18px;
-  right: 15px;
-  color: #a29989;
-}
-.recommend-card h3 {
-  font-size: var(--font-size-item);
-  margin: 0 0 5px;
-}
-.recommend-card p {
-  margin: 0 0 10px;
-  color: var(--secondary-text);
-}
-.card-label {
-  font-size: var(--font-size-caption);
-  color: var(--secondary-text);
-  letter-spacing: 0.02em;
-}
-.concept-note {
-  font-size: var(--font-size-caption);
-  text-align: center;
-  margin: 19px 0 0;
-  color: var(--secondary-text);
-}
-.concept-note > span {
-  padding: 0 6px;
-}
 .home-bottom {
-  display: flex;
-  justify-content: space-between;
   flex-shrink: 0;
-  gap: 12px;
   padding: 8px 24px 12px;
-  background: var(--shell);
+  text-align: center;
   color: var(--secondary-text);
   font-size: var(--font-size-caption);
-  letter-spacing: 0.04em;
 }
 .row,
 .actions {
@@ -2211,13 +2111,6 @@ code {
 .result-overview > .subtle {
   display: block;
 }
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 21px 0;
-}
 .result-columns {
   display: grid;
   grid-template: 'document files' auto 'document info' 1fr / minmax(0, 720px) 232px;
@@ -2331,11 +2224,6 @@ code {
 .source-row p {
   margin: 5px 0 0;
 }
-.library-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 15px;
-}
 /* Artifacts: the saved results on the left, the picked document on the right. */
 .artifacts-page {
   container-type: inline-size;
@@ -2359,42 +2247,26 @@ code {
   width: 100%;
   border-right: 0;
 }
-.artifact-list > header {
-  flex: none;
+/* Next to a document the list is narrow: the search goes under the title. */
+.artifact-list:not(:only-child) > .list-head {
+  display: block;
   padding: 12px 16px 10px;
-  border-bottom: 1px solid var(--line);
-}
-.artifact-list:only-child > header {
-  padding: 16px 28px 12px;
-}
-.artifact-list h1 {
-  margin: 0;
-  letter-spacing: -0.02em;
-}
-.artifact-list h1 span {
-  margin-left: 3px;
-  font-size: var(--font-size-item);
-  font-weight: 400;
-  letter-spacing: 0;
-  color: var(--secondary-text);
 }
 .artifact-list .search-field {
+  width: 100%;
   margin-top: 9px;
 }
-.artifact-list .search-field input {
-  width: 100%;
-}
 /* Many warnings scroll inside their box, so the results below stay in view. The focused summary scrolls it by key. */
-.artifact-list > .query-warnings {
+:is(.artifact-list, .list-page) > .query-warnings {
   flex: none;
   max-height: 40%;
   overflow: auto;
   overscroll-behavior: contain;
 }
-.artifact-list .empty-symbol {
+:is(.artifact-list, .list-page) .empty-symbol {
   display: none;
 }
-.artifact-list .empty h2 {
+:is(.artifact-list, .list-page) .empty h2 {
   font-weight: 600;
   color: var(--text);
 }
@@ -2447,11 +2319,6 @@ code {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
-@container (max-width: 999px) {
-  .artifact-list:only-child > header {
-    padding: 14px 24px 10px;
-  }
-}
 /* Too narrow for both, for example the smallest window with the sidebar open: one at a time. */
 @container (max-width: 739px) {
   .artifact-list {
@@ -2466,6 +2333,48 @@ code {
     display: inline-grid;
   }
 }
+/* List screens: Workflows, Runs and Settings. Artifacts shares the head and the rows. */
+.list-page {
+  container-type: inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.list-head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 16px 28px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.list-head h1 {
+  margin: 0 auto 0 0;
+  letter-spacing: -0.02em;
+}
+.list-head h1 span {
+  margin-left: 3px;
+  font-size: var(--font-size-item);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--secondary-text);
+}
+.list-head .tabs {
+  flex-basis: 100%;
+  margin-left: -4px;
+}
+.list-page > .notice {
+  flex: none;
+  margin: 12px 28px 4px;
+}
+.list-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
 /* Saved records as rows under day titles, without boxes. */
 .record-list {
   flex: 1;
@@ -2473,6 +2382,9 @@ code {
   overflow: auto;
   overscroll-behavior: contain;
   padding: 0 8px 16px;
+}
+.list-page > .record-list {
+  padding: 0 16px 24px;
 }
 .record-day {
   padding: 16px 12px 6px;
@@ -2491,7 +2403,7 @@ code {
   background: none;
   text-align: left;
 }
-.record-row:hover {
+.record-row:hover:not(:disabled) {
   --secondary-text: var(--on-tint);
   background: var(--panel);
 }
@@ -2522,34 +2434,97 @@ code {
   margin-top: 1px;
   line-height: 1.5;
 }
-.artifact-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
+/* Rows with columns. The row itself is the button. */
+:is(.plan-row, .run-row, .todo-row, .sample-row, .search-row) {
   display: grid;
-  place-items: center;
-  color: #9e8762;
-  background: #ede6d8;
-  margin-bottom: 22px;
-}
-.workflow-card h2 {
-  font-size: var(--font-size-item);
-  line-height: 1.5;
-  margin: 0 0 8px;
-}
-.workflow-card p {
-  min-height: 45px;
-}
-.card-actions {
-  display: flex;
   align-items: center;
+  column-gap: 18px;
+}
+:is(.plan-row, .run-row, .todo-row, .search-row) > small {
+  margin: 0;
+  white-space: nowrap;
+}
+:is(.plan-row, .run-row, .todo-row) > small:last-child {
+  text-align: right;
+}
+.plan-row {
+  grid-template-columns: minmax(0, 1fr) auto minmax(124px, auto);
+}
+.run-row {
+  grid-template-columns: 104px minmax(0, 1fr) 84px;
+}
+/* The longest states take two lines in this column. */
+:is(.run-row, .todo-row) .status {
+  white-space: normal;
+}
+.todo-row {
+  grid-template-columns: 104px minmax(0, 1fr) auto minmax(124px, auto);
+}
+/* What a press on the row leads to. It is not a button of its own. */
+.run-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 600;
+}
+/* The two parts of the runs: to check, past. */
+.run-part > h2 {
+  margin: 0;
+  padding: 16px 12px 4px;
+  font-size: var(--font-size-item);
+}
+.run-part > h2 > span {
+  margin-left: 4px;
+  font-size: var(--font-size-caption);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--secondary-text);
+}
+.run-part + .run-part {
+  margin-top: 14px;
+}
+.run-part > h2 + div > .record-day {
+  padding-top: 6px;
+}
+.sample-row {
+  grid-template-columns: 20px 110px minmax(0, 1fr) 16px;
+  min-height: 46px;
+  color: var(--secondary-text);
+}
+.sample-row strong {
+  color: var(--text);
+}
+.search-row {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  column-gap: 12px;
+  min-height: 36px;
+  color: var(--secondary-text);
+}
+.search-row strong {
+  -webkit-line-clamp: 1;
+  color: var(--text);
+}
+.search-results .record-day {
+  display: flex;
   justify-content: space-between;
-  gap: 6px;
-  margin-top: 20px;
-  margin-bottom: 8px;
-  flex-wrap: wrap;
+}
+.search-results p {
+  margin: 0;
+  padding: 7px 12px;
+}
+@container (max-width: 999px) {
+  .list-head {
+    padding: 14px 24px 10px;
+  }
+  .list-page > .record-list {
+    padding-inline: 12px;
+  }
+  .list-page > .notice {
+    margin-inline: 24px;
+  }
 }
 .search-field {
+  width: 200px;
   display: flex;
   gap: 8px;
   align-items: center;
@@ -2564,7 +2539,10 @@ code {
   border: 0;
   box-shadow: none;
   padding: 0;
-  width: 150px;
+  width: 100%;
+}
+.dialog .search-field {
+  width: 100%;
 }
 .empty {
   padding: 50px 20px;
@@ -2584,60 +2562,10 @@ code {
 .empty > .button {
   margin-top: 12px;
 }
-.stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 15px;
-  margin: 24px 0;
-}
-.stats > div {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  padding: 21px;
-}
-.stats span {
-  color: var(--secondary-text);
-  font-size: var(--font-size-caption);
-}
-.stats strong {
-  display: block;
-  font-size: var(--font-size-title);
-  font-weight: 500;
-  margin-top: 12px;
-  color: #766247;
-}
-.table-scroll {
-  overflow: auto;
-}
 table {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
-}
-th {
-  padding: 13px;
-  white-space: nowrap;
-  font-size: var(--font-size-caption);
-  color: var(--secondary-text);
-  font-weight: 500;
-  border-bottom: 1px solid var(--line);
-}
-td {
-  padding: 18px 13px;
-  border-bottom: 1px solid var(--line);
-  font-size: var(--font-size-caption);
-  color: var(--secondary-text);
-}
-td strong {
-  font-size: var(--font-size-item);
-  font-weight: 500;
-  color: #6b593d;
-}
-td small {
-  color: var(--secondary-text);
-  max-width: 300px;
-  margin-top: 5px;
 }
 details {
   color: #8b7759;
@@ -2646,26 +2574,67 @@ details {
 summary {
   cursor: pointer;
 }
-.settings-card {
-  max-width: 950px;
+.settings {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
-.settings-card h2:not(:first-child) {
-  margin-top: 35px;
+.settings > div {
+  max-width: 900px;
+  padding: 4px 28px 32px;
+}
+.settings-group {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 0 28px;
+  padding: 6px 0;
+}
+.settings-group + .settings-group {
+  border-top: 1px solid var(--line);
+}
+.settings-group h2 {
+  margin: 0;
+  padding-top: 14px;
 }
 .settings-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 20px 0;
-  border-bottom: 1px solid var(--line);
+  gap: 4px 24px;
+  padding: 14px 0;
+}
+.settings-row + .settings-row {
+  border-top: 1px solid var(--line);
 }
 .settings-row h3 {
   font-size: var(--font-size-item);
-  margin: 0 0 5px;
+  margin: 0 0 2px;
 }
 .settings-row p {
+  max-width: 560px;
   margin: 0;
+}
+.settings-row > span {
+  color: var(--secondary-text);
+  white-space: nowrap;
+}
+.settings .connection-form {
+  max-width: 560px;
+  margin: 0 0 14px;
+}
+.settings .connection-form ~ p {
+  margin: 0 0 14px;
+}
+@container (max-width: 999px) {
+  .settings > div {
+    padding-inline: 24px;
+  }
+}
+@container (max-width: 739px) {
+  .settings-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .toast {
   position: absolute;
@@ -2718,29 +2687,12 @@ summary {
   margin: auto;
   color: var(--secondary-text);
 }
-@media (min-width: 1550px) {
-  .recommend-card {
-    min-height: 188px;
-  }
-}
 @media (max-width: 1100px) {
   .page {
     padding: 27px;
   }
-  .library-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .setup-grid {
     grid-template-columns: minmax(0, 1fr) 235px;
-  }
-  .home-scroll {
-    padding: 28px;
-  }
-  .main.with-sidebar .recommend-grid {
-    gap: 8px;
-  }
-  .main.with-sidebar .recommend-card {
-    padding: 13px;
   }
 }
 @media (max-width: 800px) {
@@ -2762,32 +2714,6 @@ summary {
   /* Keep the native shell's rail and outer insets fixed across this breakpoint. */
   .native-app .titlebar {
     padding-inline: 12px;
-  }
-  .home-scroll {
-    padding: 22px;
-  }
-  .home-content {
-    padding: 20px 0;
-  }
-  .recommend-grid {
-    grid-template-columns: 1fr;
-  }
-  .recommend-card,
-  .main.with-sidebar .recommend-card {
-    min-height: 100px;
-    padding: 15px 15px 15px 63px;
-  }
-  .recommend-icon {
-    position: absolute;
-    top: 17px;
-    left: 15px;
-    margin: 0;
-  }
-  .home-recommended {
-    margin-top: 24px;
-  }
-  .home-bottom {
-    padding: 8px 16px;
   }
   .resource-tools .subtle {
     display: none;
@@ -2817,22 +2743,6 @@ summary {
   .setup-note {
     padding-top: 0;
   }
-  .library-grid {
-    grid-template-columns: 1fr;
-  }
-  .toolbar {
-    flex-wrap: wrap;
-  }
-  .stats {
-    gap: 8px;
-  }
-  .stats > div {
-    padding: 14px;
-  }
-  .settings-row {
-    align-items: flex-start;
-    flex-wrap: wrap;
-  }
   .card {
     padding: 19px;
   }
@@ -2851,9 +2761,6 @@ summary {
     grid-template-columns: minmax(0, 1fr) minmax(0, 120px) minmax(0, 1fr);
     gap: 4px;
   }
-  .home-scroll {
-    padding: 18px;
-  }
   .task-composer {
     padding: 10px 12px;
   }
@@ -2863,9 +2770,6 @@ summary {
   }
   .page-head > .actions {
     gap: 5px;
-  }
-  .search-field input {
-    width: 130px;
   }
   .toast {
     max-width: calc(100% - 30px);
@@ -2945,9 +2849,6 @@ summary {
 }
 .clarification .markdown-content {
   margin-top: 10px;
-}
-.task-composer .chips {
-  padding: 0 14px 4px 40px;
 }
 .chip svg {
   flex-shrink: 0;
@@ -3057,21 +2958,6 @@ button.activity-item:hover strong {
 :is(.document, .artifact-document) .markdown-content :is(h2, h3) {
   font-size: var(--font-size-heading);
 }
-.connection-card {
-  margin-top: 18px;
-  max-width: 950px;
-}
-.connection-card > .row {
-  align-items: flex-start;
-  gap: 16px;
-}
-.connection-card > .row > svg {
-  color: #a08a68;
-  flex-shrink: 0;
-}
-.connection-card h2 {
-  margin: 4px 0;
-}
 .connection-form {
   display: flex;
   align-items: center;
@@ -3089,10 +2975,6 @@ button.activity-item:hover strong {
 }
 .connection-result.error {
   color: var(--error-text);
-}
-.settings-card + .settings-card,
-.connection-card + .settings-card {
-  margin-top: 18px;
 }
 .status.ready {
   background: #efe9dc;

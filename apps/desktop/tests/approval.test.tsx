@@ -558,16 +558,18 @@ describe("the runs a rejection made (spec 5.6.4~5.6.6)", () => {
 it("tells waiting, decided and partial runs apart in the Runs list", async () => {
   list = [...rows(), { ...rows()[0], runId: "00000000-0000-4000-8000-000000000035", approvalDecided: undefined, hasPartial: true, resumed: true }];
   delete list[4].approvalDecided;
+  // A task of its own for each, so that every one is the last run of its task.
+  list.forEach((run, n) => (run.taskId = `00000000-0000-4000-8000-00000000004${n}`));
   history.replaceState(null, "", "/runs");
   ipc.mockImplementation(async () => ({ items: list, warnings: [] }));
   render(<App />);
   await screen.findByRole("heading", { name: "Runs" });
-  await screen.findByRole("table");
-  expect(within(screen.getByRole("table")).getAllByRole("row").slice(1).map(row => row.querySelectorAll("td")[1].textContent)).toEqual(
-    ["승인 대기 · 결정함", "완료부분 결과", "승인 대기 · 결정함", "취소", "승인 대기"]);
-  expect(all("td small").map(small => small.textContent!.includes("이어한 실행"))).toEqual([false, true, false, true, true]);
-  // The cancelled run and the undecided waiting run; decided records need nothing more.
-  expect(screen.getByText("확인 필요").parentElement).toHaveTextContent("확인 필요2");
+  const shown = (part: HTMLElement) => all(".record-row", part).map(row => [
+    row.querySelector(".status")!.textContent, ...["이어한 실행", "부분 결과"].filter(mark => row.textContent!.includes(mark))]);
+  // Only the undecided run asks for something; decided records and the cancelled run need nothing more.
+  expect(shown(await screen.findByRole("region", { name: "확인할 실행 1" }))).toEqual([["승인 대기", "이어한 실행"]]);
+  expect(shown(screen.getByRole("region", { name: "지난 실행 4" }))).toEqual(
+    [["승인 대기 · 결정함"], ["완료", "이어한 실행", "부분 결과"], ["승인 대기 · 결정함"], ["취소", "이어한 실행"]]);
 });
 
 it("tells decided runs apart in the sidebar's recent runs", async () => {
