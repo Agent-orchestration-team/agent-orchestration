@@ -39,6 +39,8 @@ test("결과 화면의 상태 줄은 좁은 창에서도 한 줄이고 Demo 안�
   // 넓은 창에서는 문장 전체가 보인다.
   await page.setViewportSize({ width: 1440, height: 900 });
   const rest = notice.getByText("이며 실제 AI 답변이 아닙니다");
+  const gap = () => line.evaluate(element => getComputedStyle(element).columnGap);
+  const whole = () => notice.evaluate(element => element.scrollWidth <= element.clientWidth);
   expect((await box(rest)).width).toBeGreaterThan(100);
   const { height } = await lines();
 
@@ -46,7 +48,6 @@ test("결과 화면의 상태 줄은 좁은 창에서도 한 줄이고 Demo 안�
   await page.getByRole("button", { name: "사이드바 표시 또는 숨김" }).click();
   await expect(page.getByRole("region", { name: "최근 실행" })).toBeVisible();
   expect((await box(rest)).width).toBeLessThanOrEqual(1);
-  expect(await notice.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   // 미리보기에 없는 가장 긴 줄: 부분 결과 배지, 두 자리 단계 수, 뺀 단계.
   for (const longest of [false, true]) {
     if (longest)
@@ -59,6 +60,18 @@ test("결과 화면의 상태 줄은 좁은 창에서도 한 줄이고 Demo 안�
     const now = await lines();
     expect(now.apart).toBeLessThan(4);
     expect(now.height).toBeLessThanOrEqual(height + 1);
+    expect(await whole(), "Demo 안내의 끝이 잘림").toBe(true);
+  }
+
+  // 같은 창에서도 사이드바를 여닫으면 본문 폭이 1000px을 넘나든다.
+  await page.setViewportSize({ width: 1100, height: 700 });
+  for (const wide of [false, true, false]) {
+    if (wide) expect((await box(main(page))).width).toBeGreaterThanOrEqual(1000);
+    else expect((await box(main(page))).width).toBeLessThan(1000);
+    expect(await gap()).toBe(wide ? "16px" : "10px");
+    if (wide) expect((await box(rest)).width).toBeGreaterThan(100);
+    else expect((await box(rest)).width).toBeLessThanOrEqual(1);
+    await page.getByRole("button", { name: "사이드바 표시 또는 숨김" }).click();
   }
 });
 
@@ -87,6 +100,17 @@ test("검색에서 연 화면은 제목으로, 그냥 닫으면 검색 버튼으
   await expect(button).toBeFocused();
   await (await search(page)).getByRole("button", { name: "닫기" }).click();
   await expect(button).toBeFocused();
+
+  // 앱 창(WebKit)에서는 마우스로 누른 버튼에 포커스가 가지 않는다. Chromium에서도 같은 상태를 만든다.
+  await button.evaluate(element => element.addEventListener("mousedown", event => event.preventDefault()));
+  for (const close of ["Escape", "닫기"]) {
+    await heading(title).focus();
+    const dialog = await search(page);
+    if (close === "Escape") await page.keyboard.press("Escape");
+    else await dialog.getByRole("button", { name: close }).click();
+    await expect(dialog).toBeHidden();
+    await expect(button, close).toBeFocused();
+  }
 });
 
 test("키보드로 간 카드는 패널에 가리지 않고, 마우스로 고를 때는 흐름도가 그대로다", async ({ page }) => {
@@ -126,17 +150,45 @@ test("키보드로 간 카드는 패널에 가리지 않고, 마우스로 고를
   await expect(cards.nth(hidden[0])).toHaveClass(/selected/);
   expect(await place()).toBe(start);
 
+  // 첫 카드가 완전히 밖으로 나가게 빈 곳을 끌어 둔다. 흐름도의 시작 자리에서 왼쪽 위 모서리는 비어 있다.
+  const area = await box(canvas);
+  await page.mouse.move(area.x + 5, area.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(area.x + area.width - 5, area.y + area.height - 5, { steps: 5 });
+  await page.mouse.up();
+  expect((await box(cards.first())).x).toBeGreaterThan(area.x + area.width);
+
   const scale = await zoom();
   await main(page).getByRole("button", { name: "Canvas", exact: true }).focus();
   const reached = new Set<string>();
+  // 잘린 만큼만 움직인다: 움직인 쪽은 가장자리에서 12px, 움직이지 않은 쪽은 이미 12px 넘게 안에 있던 것이다.
+  const moves = { part: 0, whole: 0 };
+  const shift = async () => (await place()).match(/-?[\d.]+(?=px)/g)!.map(Number);
+  const settle = async (card: Locator, before: number[]) => {
+    const [area, item, after] = [await box(canvas), await box(card), await shift()];
+    const sides = [[item.x - area.x, item.width, area.width], [item.y - area.y, item.height, area.height]];
+    const outside = sides.map(([start, length, space], axis) => {
+      const [far, moved] = [space - start - length, after[axis] - before[axis]];
+      if (moved) expect(moved > 0 ? start : far, `${axis ? "세로" : "가로"} ${moved}px 뒤의 여백`).toBeCloseTo(12, 0);
+      else expect(Math.min(start, far)).toBeGreaterThan(11.5);
+      return start - moved >= space || start - moved + length <= 0;
+    });
+    if (after.some((value, axis) => value !== before[axis])) moves[outside.some(Boolean) ? "whole" : "part"]++;
+  };
   for (let i = 0; i < 40 && reached.size < count; i++) {
+    const before = await shift();
     await page.keyboard.press("Tab");
     const card = canvas.locator(".react-flow__node:focus");
     if (!(await card.count())) continue;
     reached.add((await card.getAttribute("data-id"))!);
+    // 멀리 있는 카드로 가면 브라우저가 흐름도 칸을 잠깐 스크롤하고, React Flow가 곧 되돌린다.
+    await expect.poll(() => canvas.evaluate(element => [element.scrollLeft, element.scrollTop])).toEqual([0, 0]);
     expect(await cut(card), `${await card.getAttribute("data-id")} 카드가 잘림`).toBe(false);
     expect(await zoom()).toBe(scale);
+    await settle(card, before);
   }
+  expect(moves.part).toBeGreaterThan(0);
+  expect(moves.whole).toBeGreaterThan(0);
   expect(reached.size).toBe(count);
   expect(await place()).not.toBe(start);
 });
