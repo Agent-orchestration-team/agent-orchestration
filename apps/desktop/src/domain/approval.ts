@@ -138,6 +138,33 @@ export function waitingRequests(run: Pick<Run, "node_runs">) {
   const waiting = waitingRuns(run).filter((item): item is NodeRun & { approval_request: ApprovalRequest } => !!item.approval_request);
   return waiting.length && waiting.length === waitingRuns(run).length ? waiting : undefined;
 }
+
+export type Choices = ReadonlyMap<string, "approve" | "reject">;
+export type ApprovalPayload = { taskId: string; runId: string; approve?: string[]; reject?: string[] };
+
+export function actionableRequests(run: Run) {
+  if (closedRequest(run) || run.mode === "unknown" || !run.hasWorkflow) return;
+  const waiting = waitingRequests(run);
+  if (!waiting || !waiting.every(({ node_id }) =>
+    /^[a-z][a-z0-9_-]{0,63}$/.test(node_id)
+    && run.node_runs?.filter(step => step.node_id === node_id).length === 1
+    && run.graph?.nodes.filter(node => node.id === node_id && node.type === "work_step").length === 1
+  )) return;
+  return waiting;
+}
+
+/** Only the current record's waiting steps may be sent. Empty arrays are invalid (contract 3.12). */
+export function approvalPayload(run: Run, choices: Choices): ApprovalPayload | undefined {
+  const waiting = actionableRequests(run);
+  if (!waiting || !choices.size) return;
+  const approve: string[] = [], reject: string[] = [];
+  for (const { node_id } of waiting) {
+    if (choices.get(node_id) === "approve") approve.push(node_id);
+    if (choices.get(node_id) === "reject") reject.push(node_id);
+  }
+  if (approve.length + reject.length !== choices.size || approve.length > 200 || reject.length > 200) return;
+  return { taskId: run.taskId, runId: run.runId, ...(approve.length && { approve }), ...(reject.length && { reject }) };
+}
 /** Names of the steps where a plan stops for approval, in plan order. */
 export const approvalPoints = (graph: Graph | null | undefined) =>
   (graph?.nodes ?? []).filter(isApprovalPoint).map(node => node.name);

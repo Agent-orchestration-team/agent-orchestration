@@ -38,6 +38,7 @@ export type RejectImpact = { blocked: string[]; partial: string[]; final_review_
 export type Approval = { node_id: string; decision: string; decided_at: string; asked_in: string };
 export type Resume = { kind: string; recovered_interrupted?: boolean; from?: string[]; excluded?: string[]; approved?: string[]; rejected?: string[] };
 export type Run = Summary & {
+  previewInterrupted?: boolean;
   kind: "run"; runId: string; hasWorkflow: boolean; files: FileName[]; steps?: Step[]; output?: Record<string, string>; graph?: Graph | null; error?: string | null;
   // approvalDecided (KAN-72): present only when true, on a waiting_approval run that already has its decision.
   resumed?: boolean; hasPartial?: boolean; approvalDecided?: boolean; resumed_from?: string; resume?: Resume; partial?: { excluded: string[]; rejected?: string[] }; node_runs?: NodeRun[];
@@ -85,6 +86,7 @@ function resumeFields(v: Record<string, unknown>) {
   return optional(v.resumed, b => typeof b === "boolean") && optional(v.hasPartial, b => typeof b === "boolean") && optional(v.approvalDecided, b => typeof b === "boolean") && optional(v.resumed_from, string)
     && optional(v.resume, r => object(r) && string(r.kind) && optional(r.recovered_interrupted, b => typeof b === "boolean")
       && optional(r.from, strings) && optional(r.excluded, strings) && optional(r.approved, strings) && optional(r.rejected, strings))
+    && optional(v.previewInterrupted, b => typeof b === "boolean")
     && optional(v.partial, p => object(p) && strings(p.excluded) && optional(p.rejected, strings))
     && optional(v.node_runs, n => Array.isArray(n) && n.every(r => object(r) && string(r.node_id) && string(r.status)
       && optional(r.blocked_by, strings) && optional(r.skip_reason, string)

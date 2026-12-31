@@ -30,7 +30,7 @@
 
 - **지금 Runtime이 하는 외부 전송은 Provider 호출뿐입니다.** 도구가 필요한 계획은 준비 검사에서 막히고(D8), Runtime은 자기 기록 폴더에만 씁니다. 화면의 Markdown 결과에 있는 웹 링크는 사용자가 눌렀을 때만 열립니다(1장).
 - **도구의 판정과 실행은 Rust Tool Gateway가 합니다(기획대로).** Runtime에서 Rust로 실행 도중 요청을 보낼 통로가 지금 없으므로, 앱에서 도구는 상주 sidecar(KAN-19) 뒤에 열립니다. 호스트가 `session.configure`로 지원을 알려야 Runtime이 도구를 씁니다(3장).
-- **정책은 Rust 안의 결정적 규칙입니다.** 모델이 한 번에 낸 도구 호출은 묶어서 판정하고, 모두 허락되어야 실행합니다(4장).
+- **정책은 Rust 안의 결정적 규칙입니다.** 모델이 한 번에 낸 도구 호출은 계산 도구를 빼고 묶어서 판정하고, 모두 허락되어야 실행합니다(4장).
 - **Gateway는 호스트가 시작한 실행·계획·단계와 맞는 요청만 받습니다.** 모르는 실행에서 온 요청은 판정하지 않고 거부합니다(5.3).
 - **도구 승인은 같은 실행이 기다렸다가 계속합니다(기획대로).** 대기 동안 실행 제한 시간을 세지 않습니다. 앱이 꺼졌을 때만 단계를 다시 실행하는 방식으로 잇습니다(6장).
 - **허가(1회·실행 동안·Workflow)의 기준은 Rust가 가집니다.** `execution.json`의 `approvals[]`는 이력과 표시용입니다(5장).
@@ -46,8 +46,8 @@
 
 | 항목 | 지금 코드 | 근거 |
 | --- | --- | --- |
-| 등록된 도구 | `text_stats` 하나. 문자열의 글자·단어·줄 수를 Runtime 안에서 계산하며 파일·네트워크에 닿지 않습니다 | `src/tools/registry.ts:1-5,10-24` |
-| 도구 실행 | `executeTool`이 이름을 비교해 바로 계산합니다. 다른 이름은 `TOOL_NOT_ALLOWED`, 잘못된 인수는 `INVALID_TOOL_INPUT`입니다. 정책 판정과 승인은 없습니다 | `src/tools/registry.ts:10-17` |
+| 등록된 도구 | 등록 항목은 `file`(4동작)과 `text_stats`입니다(KAN-83). 모델에 보여 주고 실행하는 것은 `text_stats` 하나이고, 문자열의 글자·단어·줄 수를 Runtime 안에서 계산하며 파일·네트워크에 닿지 않습니다. `file`은 정책이 읽을 값만 있고 실행하는 코드가 없습니다 | `registry/tools.json`, `src/tools/registry.ts`, `src/tools/calculators/` |
+| 도구 실행 | `effect: "none"`으로 등록된 동작만 Runtime이 계산합니다. 그 밖의 호출은 Gateway 자리(`ToolGateway`)로 넘기는데, 구현체가 없어 실행하지 않고 `TOOL_NOT_ALLOWED`로 막습니다. 잘못된 인수는 `INVALID_TOOL_INPUT`입니다. 정책 판정과 승인은 없습니다(KAN-83) | `src/tools/registry.ts`, `src/tools/contract.ts` |
 | 도구 루프 | 모델 호출(기본 4, 최대 10)과 도구 호출(기본 8, 최대 20)을 돕니다. 마지막 모델 호출의 도구 호출은 실행하지 않습니다 | `src/tool-loop.ts:8-36` |
 | 공급자별 대화 | `ToolSession`은 `next(results)` 하나만 밖에 보입니다. 대화 이력은 함수 안 변수에만 있습니다. 한 차례에 받은 호출마다 같은 ID의 결과를 순서대로 돌려줘야 합니다 | `src/providers/tool-session.ts:19-27,59-68`, `src/providers/factchat.ts:29-45` |
 | 결과 모양 | OpenAI는 `{ok, data}`·`{ok:false, code}`, Gemini는 `{result}`·`{error}`로 돌려줍니다 | `src/providers/tool-session.ts:23-27` |
@@ -138,7 +138,7 @@
 ### 3.2 계산 도구
 
 - **명시적으로 등록된 `effect: "none"` 도구만 Runtime이 직접 실행합니다.** `effect: "none"`은 파일·네트워크·프로세스·Secret에 닿지 않는다는 뜻입니다. 지금은 `text_stats`뿐입니다(`src/tools/registry.ts:18-23`).
-- 그 밖의 모든 호출은 Gateway로 보냅니다. **등록되지 않은 이름도 Runtime이 조용히 끝내지 않고 Gateway로 보내, 정책 DENY와 감사 기록 대상이 되게 합니다.** 지금 예전 경로에서는 `TOOL_NOT_ALLOWED`가 `toolTrace`에만 남고 보안 감사 기록은 없습니다(1.1).
+- 그 밖의 모든 호출은 Gateway로 보냅니다(같은 차례에 계산 도구의 인수 오류가 있을 때만 예외, 4.3). **등록되지 않은 이름도 Runtime이 조용히 끝내지 않고 Gateway로 보내, 정책 DENY와 감사 기록 대상이 되게 합니다.** 지금 예전 경로에서는 `TOOL_NOT_ALLOWED`가 `toolTrace`에만 남고 보안 감사 기록은 없습니다(1.1).
 - `effect: "none"` 도구 파일이 `node:fs`·`node:net`·`node:child_process`·`fetch`를 쓰지 않는다는 것을 테스트로 고정합니다. [제안]
 - **D8은 바뀌지 않습니다.** 앱 경로의 도구 루프는 Gateway 뒤에 넣습니다. 계산 도구만 먼저 여는 안은 D8에서 이미 고르지 않았습니다.
 
@@ -157,15 +157,21 @@ ToolRequest
 
 ToolResult
 ├─ success            true | false
-├─ output             동작별 JSON. 파일 읽기는 내용 문자열(크기 한도 안)
-├─ error              { code, message }
+├─ output             동작별 JSON. 파일 읽기는 내용 문자열(크기 한도 안). 실패면 null
+├─ error              { code, message }. 성공이면 null
 │                     code: POLICY_DENIED | APPROVAL_REQUIRED | DENIED_BY_USER | OUT_OF_SCOPE | CONTEXT_MISMATCH
 │                           | STATE_CHANGED | INVALID_TOOL_INPUT | TOOL_FAILED | NOT_EXECUTED
 ├─ artifacts[]        { path, bytes, sha256 }   도구가 만든 파일
-└─ metadata           { decision: ALLOW | ASK | DENY, risk, reason_code, duration_ms }
+└─ metadata           { decision: ALLOW | ASK | DENY | null, risk: LOW | MEDIUM | HIGH | null, reason_code | null, duration_ms }
 ```
 
 - `permission_context`에는 허가 목록을 넣지 않습니다. 허가는 Rust가 자기 저장소에서 찾습니다(5장).
+- `ToolResult`의 필드는 빼지 않고, 값이 없으면 `null`로 적습니다(KAN-83). `null`의 뜻은 다음과 같습니다.
+  - `error`: 성공. `success: true`면 반드시 `null`입니다.
+  - `output`: 실패. `success: false`면 반드시 `null`입니다.
+  - `metadata.decision`: 정책 판정을 거치지 않음. Runtime이 직접 계산한 도구(`text_stats`)와 판정 전에 끝난 오류(`INVALID_TOOL_INPUT`, `CONTEXT_MISMATCH`)입니다.
+  - `metadata.reason_code`: 4.3의 이유 코드가 없음. 직접 계산한 도구와 `INVALID_TOOL_INPUT`입니다. `CONTEXT_MISMATCH`는 판정은 없지만 이유 코드가 있습니다.
+  - `metadata.risk`: 등록되지 않은 동작이라 `base_risk`가 없음.
 - 모델에 돌려주는 것은 `success`·`output`·`error.code`뿐입니다. 지금의 공급자별 결과 모양(1.1)으로 바꿔 보냅니다.
 
 #### 등록 항목: 도구 ID와 동작 ID
@@ -231,7 +237,7 @@ Runtime → 호스트 (응답)
 
 | 메서드 | 뜻 | 장 |
 | --- | --- | --- |
-| `tool.check` | 한 차례의 호출 묶음을 판정만 함(실행 안 함) | 4.3 |
+| `tool.check` | 계산 도구를 뺀 한 차례의 호출 묶음을 판정만 함(실행 안 함) | 4.3 |
 | `tool.wait` | 묶음에 ASK가 있을 때 결정을 기다림 | 6 |
 | `tool.execute` | 판정과 결정이 끝난 묶음을 실행 | 4.3, 8.3 |
 | `secret.resolve` | Provider 호출 직전에 키를 받음 | 7 |
@@ -283,10 +289,10 @@ Runtime → 호스트 (응답)
 
 ### 4.3 한 차례의 여러 호출: 묶음 단위
 
-- 모델은 한 차례에 도구 호출을 여럿 낼 수 있고, 공급자는 그 호출마다 같은 ID의 결과를 받아야 다음으로 넘어갑니다(1.1). 그래서 **한 차례의 호출 전체를 "묶음" 하나로 판정·승인·실행합니다.** [제안]
+- 모델은 한 차례에 도구 호출을 여럿 낼 수 있고, 공급자는 그 호출마다 같은 ID의 결과를 받아야 다음으로 넘어갑니다(1.1). 그래서 **계산 도구를 뺀 한 차례의 호출 전체를 "묶음" 하나로 판정·승인·실행합니다.** [제안]
 - 순서:
   0. 순서의 앞 조건: 실행 등록(5.3, 첫 `step.status`·응답의 `runId`) → 시도 등록(`step.attempt`) → 그 시도의 첫 호스트 요청. Rust는 이 순서가 아닌 요청을 `CONTEXT_MISMATCH`로 거부합니다.
-  1. Runtime이 `effect: "none"`이 아닌 호출을 모두 `tool.check { permission_context, parent_batch_id?, items: [ToolRequest…] }`로 보냅니다. `batch_id`는 Rust가 만들어 응답 `{ batch_id, items: [{ item_id, decision, reason_code }] }`로 돌려주고, `tool.wait`·`tool.execute`는 그 값을 씁니다. 계산 도구 호출은 묶음에 넣지 않고, 묶음 실행이 끝난 뒤 Runtime이 실행합니다.
+  1. Runtime이 `effect: "none"`이 아닌 호출을 모두 `tool.check { permission_context, parent_batch_id?, items: [ToolRequest…] }`로 보냅니다. `batch_id`는 Rust가 만들어 응답 `{ batch_id, items: [{ item_id, decision, reason_code }] }`로 돌려주고, `tool.wait`·`tool.execute`는 그 값을 씁니다. 계산 도구 호출은 묶음에 넣지 않고, 묶음을 보내기 전에 Runtime이 계산합니다. 계산은 바깥에 영향을 주지 않아 먼저 해도 되고, 인수 오류를 판정 전에 찾을 수 있습니다. 계산 결과는 들고 있다가 6번에서 함께 돌려주며, 묶음이 실패해 단계가 끝나면 버립니다.
   2. Rust가 항목마다 판정합니다. 이 단계에서는 아무것도 실행하지 않습니다.
   3. 묶음의 결과:
      - 하나라도 DENY → 묶음 전체를 실행하지 않습니다. 단계를 실패로 끝냅니다.
@@ -311,7 +317,7 @@ Runtime → 호스트 (응답)
 | --- | --- | --- |
 | 한 번 끝난 항목은 다시 실행하지 않는다 | 같은 묶음에 두 번째 `tool.execute`가 오면 실행하지 않고 거부합니다(아래 상태 규칙). 끝난 항목의 결과는 Rust가 묶음 기록에 두고, 다시 판정할 때 그 결과를 씁니다 | S5: 같은 묶음에 `tool.execute`를 두 번 보냄 → 두 번째는 거부, 파일 효과는 한 번 |
 | 바뀐 항목과 그 뒤 항목만 다시 판정한다 | 항목 k에서 `STATE_CHANGED`가 나면, k와 그 뒤의 실행하지 않은 항목을 **같은 호출 ID 그대로** 새 묶음으로 판정합니다. Runtime은 `tool.check`에 `parent_batch_id`(원래 묶음)를 넣고, Rust는 그 묶음이 같은 문맥이고 `STATE_CHANGED`로 멈춘 묶음인지 확인합니다(아니면 `CONTEXT_MISMATCH`). k 앞의 `done` 항목은 새 묶음에 넣지 않고 원래 결과를 씁니다 | S5: 3개 중 2번째에서 상태가 바뀜 → 1번째는 한 번만 실행, 2·3번째만 다시 판정 |
-| 모델에는 호출 ID마다 최종 결과를 한 번만 돌려준다 | 새 묶음이 모두 ALLOW면 실행하고, ASK면 기다리고(6장), DENY·거부면 단계를 실패로 끝냅니다(이때 모델에 돌려주지 않음). `NOT_EXECUTED`는 중간 상태이고 모델에 보내지 않습니다. 원래 묶음의 `done` 결과와 새 묶음의 결과가 모두 모여야 4.3의 6번대로(원래 호출 순서·ID·이름) `next(results)`를 부릅니다 | S5·S6: 2번째 항목이 다시 ASK가 된 경우, 승인 뒤 모델이 받는 결과가 3개 ID 각각 하나 |
+| 모델에는 호출 ID마다 최종 결과를 한 번만 돌려준다 | 새 묶음이 모두 ALLOW면 실행하고, ASK면 기다리고(6장), DENY·거부면 단계를 실패로 끝냅니다(이때 모델에 돌려주지 않음). 상태가 바뀌어 실행하지 않은 항목의 `NOT_EXECUTED`는 중간 상태이고 모델에 보내지 않습니다(인수 오류 때의 `NOT_EXECUTED`와 다름). 원래 묶음의 `done` 결과와 새 묶음의 결과가 모두 모여야 4.3의 6번대로(원래 호출 순서·ID·이름) `next(results)`를 부릅니다 | S5·S6: 2번째 항목이 다시 ASK가 된 경우, 승인 뒤 모델이 받는 결과가 3개 ID 각각 하나 |
 | 다시 판정은 끝이 있다 | 한 차례에서 다시 판정은 2번까지입니다. 세 번째 `STATE_CHANGED`면 단계를 실패(`TOOL_FAILED`, phase `tool_execute`)로 끝냅니다 | S5: 대상을 계속 바꾸는 가짜 파일 시스템 |
 
 - 같은 차례의 호출 ID는 Runtime이 차례마다 하나씩만 씁니다. 공급자가 같은 ID를 두 번 내면 그 차례를 `INVALID_TOOL_INPUT`로 보고 실행하지 않습니다. [제안]
@@ -320,7 +326,9 @@ Runtime → 호스트 (응답)
 - **효과가 난 시도는 단계 전체를 자동 재시도하지 않습니다.** 지금 API 재시도는 `runStep` 전체를 새 시도로 다시 시작합니다(`src/execution/run.ts:275-292`, `src/execution/step.ts:39-46`). 그래서 한 시도에서 `effect: "none"`이 아닌 항목이 하나라도 실행된 뒤 모델 호출이 429·5xx로 실패하면, 그 시도는 재시도하지 않고 단계가 실패합니다(오류 코드는 그대로). 사용자가 이어하기로 다시 돌리면 도구는 정책대로 다시 판정합니다. [제안]
   - 더 나은 안(고르지 않음): 같은 도구 대화 안에서 실패한 모델 호출 하나만 다시 보내기. 효과를 반복하지 않고 단계를 살리지만, 재시도 자리를 `run.ts`에서 도구 세션으로 옮겨야 해서 S5 범위를 넘습니다. S5 뒤 개선으로 둡니다.
   - 확인(S5): 도구 효과 뒤 가짜 transport가 429를 냄 → 재시도 없음, 파일 효과 한 번. 효과 없는 시도의 429 → 지금처럼 재시도.
-- `INVALID_TOOL_INPUT`(인수 형식 오류)은 판정 전이라 그 항목만 모델에 돌려줍니다. 같은 차례의 다른 항목은 판정하지 않고 `NOT_EXECUTED`로 돌려줍니다. 감사 기록에는 남기지 않습니다.
+- `INVALID_TOOL_INPUT`(인수 형식 오류)은 판정 전 오류라 단계를 끝내지 않고 모델에 돌려줍니다. 같은 차례의 다른 호출은 계산 도구까지 모두 판정·실행하지 않은 것으로 보고 `NOT_EXECUTED`로 돌려줍니다. 순서와 개수는 6번과 같습니다. 감사 기록에는 남기지 않습니다.
+  - 계산 도구의 인수 오류도 같습니다. Runtime이 먼저 찾으므로 그 차례는 Gateway에 넘기지 않습니다. 미등록 이름이 섞여 있어도 그 차례에는 판정과 감사 기록이 없습니다.
+  - 계산 도구만 부른 차례는 묶음이 없으므로 호출마다 따로 결과를 돌려줍니다.
 - 이유 코드: `UNREGISTERED_ACTION` · `SYSTEM_POLICY` · `OUT_OF_SCOPE` · `USER_POLICY` · `STEP_POLICY` · `APPROVAL_REQUIRED` · `GRANT_ONCE` · `GRANT_RUN` · `GRANT_WORKFLOW` · `MEDIUM_AUTO` · `LOW_RISK` · `DENIED_BY_USER` · `CONTEXT_MISMATCH` · `STATE_CHANGED` · `SECRET_OUTBOUND` · `OUTBOUND_BLOCKED`
 - 기획의 `SECURITY_BLOCKED`는 단계 시도의 오류 코드로 쓰고, 왜 막혔는지는 이유 코드로 나눕니다. [기획]
 
@@ -347,13 +355,17 @@ Runtime → 호스트 (응답)
 | --- | --- | --- | --- |
 | 1회 | 승인한 그 항목 한 번 | 기다리는 경우: Rust가 붙잡은 묶음의 그 항목. 앱이 꺼진 뒤 잇는 경우: (사슬, node_id, action, target, `request_hash`) | 실행하면 바로 소모. 실행되지 않고 사슬이 끝나면 버림 |
 | 이번 실행 동안 | **이 실행 사슬 동안** 같은 (action, target) | (사슬, action, target) | 사슬이 끝나면 쓰이지 않음 |
-| 이 Workflow에서 | 이 계획의 모든 실행에서 같은 (action, target) | (task_id, 계획 해시, action, target) | 계획이 바뀌면, 사용자가 지우면, 앱 데이터 폴더가 지워지면 |
+| 이 Workflow에서 | 이 계획의 모든 실행에서 같은 (action, target) | (task_id, 계획 해시, action, target). 계획 해시는 지금 실행되는 계획의 것(아래) | 계획이 바뀌면(고쳐서 저장하거나 처음 계획으로 되돌림), 계획이 완전히 지워지면, 사용자가 지우면, 앱 데이터 폴더가 지워지면 |
 | 거부 | 이 항목을 실행하지 않음 | — | 저장하지 않음(결정과 감사 기록만) |
 
 - **"이번 실행 동안"은 실행 사슬로 읽습니다.** 승인 뒤 이어지는 실행(이어하기·재시도·승인으로 만든 새 실행)까지 포함합니다. 실행 중 승인 설계 Q6("같은 실행 사슬에서 한 단계는 한 번만")과 같은 단위입니다.
 - HIGH 동작은 "1회"와 "거부"만 고를 수 있습니다. 값으로는 `allowed_scopes: ["once"]`를 넘깁니다(6.5).
 - 허가는 승인할 때의 대상 상태(있음·없음, 종류, sha256)에 묶입니다. 실행 직전 상태가 다르면 허가가 맞지 않습니다(8.3).
 - target은 정규화한 상대 경로입니다. 폴더 전체 같은 패턴 허가는 첫 범위에 넣지 않습니다.
+- **계획 해시는 지금 실행되는 계획 파일의 해시입니다**(KAN-95, 2026-12-30). 고쳐서 저장한 계획은 `plan.json`에 있고 `record.json`은 바뀌지 않습니다([계획 관리](plan-management.md) 3장). 그래서 `plan.json`이 있으면 그 파일, 없으면 `record.json`으로 계산합니다. `plan.json`이 있는데 읽지 못하면 실행 자체를 막습니다.
+  - 고친 계획을 저장하면 해시가 달라져 앞의 「이 Workflow에서」 허가가 맞지 않습니다. Rust는 저장에 성공한 뒤 그 계획의 「이 Workflow에서」 허가를 지웁니다.
+  - 처음 계획으로 되돌리면 해시도 고치기 전으로 돌아갑니다. 옛 허가가 다시 살아나지 않도록, Rust가 그 계획의 「이 Workflow에서」 허가를 **먼저** 지우고 되돌립니다. 지우지 못하면 되돌리지 않습니다.
+  - 계획을 고친 뒤 지난 실행을 이어하거나 승인하면, 이어지는 것은 실행 당시의 계획입니다. 이때는 「이 Workflow에서」 허가를 찾지도 새로 만들지도 않습니다(5.3). 「1회」와 「이번 실행 동안」은 그대로입니다.
 
 ### 5.2 기준은 Rust가 가집니다
 
@@ -369,9 +381,9 @@ Runtime → 호스트 (응답)
 ```
 host_runs[host_request_id] = {
   task_id,               요청에 넣은 값
-  plan_sha256,           요청을 보낼 때 Rust가 record.json을 읽기 전용으로 열어 계산
+  plan_sha256,           요청을 보낼 때 Rust가 지금 실행되는 계획 파일(plan.json, 없으면 record.json)을 읽기 전용으로 열어 계산
   workspace,             desktop-tasks/<task_id>/workspace (Rust가 고정한 폴더 핸들)
-  nodes,                 그 계획의 작업 단계 ID 목록
+  nodes,                 그 계획의 작업 단계 ID 목록. 잇는 요청이면 이어받는 실행에 남은 실행 당시 계획의 것
   chain_root,            새 task.run이면 비어 있음. 잇는 요청이면 이어받는 실행의 사슬
   run_id: null,          Runtime이 알려 준 뒤 채움
   running_nodes: {}      step.status 이벤트로 갱신
@@ -381,13 +393,14 @@ host_runs[host_request_id] = {
 - 등록:
   1. 그 요청의 첫 `step.status` 이벤트나 응답에 실린 `runId`를 `run_id`로 적습니다. 이미 적힌 뒤 다른 `runId`가 오면 그 요청을 취소하고 감사 기록에 남깁니다.
   2. 사슬: 새 `task.run`이면 `chains[runId] = runId`, 잇는 요청이면 `chains[runId] = chains[이어받은 runId]`입니다. 앱이 꺼진 뒤의 결정을 이어받은 실행이 등록되기 전에 멈췄으면 그 실행은 아직 `chains`에 없습니다. 이때는 `task.resume`을 보내기 전에 6.3의 4번을 확인하고, 맞을 때만 `chains[멈춘 실행] = chains[대기 실행]`을 먼저 적습니다. 새 `runId`는 그 뒤 위 규칙대로 잇습니다. 맞지 않으면 적지 않고, 앞의 허가도 이어지지 않습니다.
+     - 사슬에는 처음 `task.run`의 `plan_sha256`도 함께 적습니다(`chain_plan[사슬]`). 잇는 요청의 `plan_sha256`이 이것과 다르거나 적힌 값이 없으면, 계획을 고친 뒤 옛 계획을 잇는 것이므로 「이 Workflow에서」 허가를 쓰지 않습니다(5.1).
   3. `step.status`의 `Running`·끝 상태와 `step.attempt`(아래)로 `running_nodes[node_id] = 현재 시도 번호`를 갱신합니다.
 - **`tool.check`·`tool.execute`를 받으면 판정 전에 모두 확인합니다.** 하나라도 다르면 판정하지 않고 거부합니다(`CONTEXT_MISMATCH`, 감사 기록).
   - `permission_context.host_request_id`가 지금 처리 중인 Rust의 실행 요청이다
   - `task_id`·`run_id`가 그 요청의 문맥과 같다. **`run_id`가 아직 등록되지 않았으면 거부합니다.** LOW 동작도 같습니다
   - `node_id`가 그 계획의 작업 단계이고, 지금 `running_nodes`에 있다
   - `attempt`가 그 단계의 현재 시도 번호다(`running_nodes`의 값)
-  - 판정·실행 직전에 `record.json`의 해시가 `plan_sha256`과 같다. 다르면 계획이 바뀐 것으로 보고 거부합니다
+  - 판정·실행 직전에 지금 실행되는 계획 파일(`plan.json`이 있으면 그것, 없으면 `record.json`)의 해시가 `plan_sha256`과 같다. 다르면 계획이 바뀐 것으로 보고 거부합니다
 #### 시도 번호를 호스트가 아는 방법 [제안, 더하기만]
 
 - **지금 코드:** `step.status` 이벤트에는 시도 번호가 없습니다(`src/ipc/protocol.ts:40-43`). API 자동 재시도는 새 시도를 기록에 남기지만 `Running`을 다시 보내지 않습니다(`src/execution/run.ts:275-286`, 계약 3장 "API 재시도"). 그래서 지금 이벤트만으로는 호스트가 시도를 구분할 수 없습니다.
@@ -845,6 +858,7 @@ SecurityEvent
 - 실행 기록(`desktop-tasks/`)과 작업 폴더에서 떨어진 자리에 둡니다(8.5).
 - 고르지 않은 것: KAN-21을 기다림(감사 기록이 그 일정에 묶임), 실행 기록 `execution.json` 안에 둠(Runtime이 쓰는 파일이고 기획은 실행 기록과 분리).
 - 보존 기간과 회전은 설정값으로 두고 정하지 않습니다(기획 06과 같음).
+- 추후 결정 사항: 계산 도구의 인수 오류로 Gateway에 넘기지 않은 차례(4.3)에 섞인 미등록 이름을 감사 기록에 남길지는 S10에서 코어가 정합니다.
 - 감사 기록을 화면에 넘기는 조회는 이 문서 범위 밖입니다.
 
 ## 11. 구현 순서
@@ -856,13 +870,13 @@ SecurityEvent
   - 프런트: 화면
   - 총괄 쪽: Runtime 실행 엔진, Runtime Contract, Integration
 - 분량은 모두 추정입니다.
-- 구현 작업의 Jira·GitHub 이슈는 아직 없습니다. 매니저가 만들어 이 표의 번호와 잇습니다.
+- 구현 작업의 Jira·GitHub 이슈: S1은 KAN-83(#174)입니다. 나머지는 매니저가 만들어 이 표의 번호와 잇습니다.
 
 ### 11.1 작업
 
 | # | 작업 | 영역 | 앞 작업 | 분량 [추정] | 검증 (실제 모델 호출 없음) |
 | --- | --- | --- | --- | --- | --- |
-| S1 | Tool 계약과 등록 항목(3.2·3.3). 도구 ID·동작 ID 대응, `text_stats`를 계약으로 옮김, 미등록 이름을 Gateway로 보내는 자리 | AI + 코어(공동 설계) | 없음 | 1~2일 | 형식 테스트, 도구·동작 짝 검사, `effect: "none"` import 검사, 기존 도구 루프 테스트 |
+| S1 | Tool 계약과 등록 항목(3.2·3.3). 도구 ID·동작 ID 대응, `text_stats`를 계약으로 옮김, 미등록 이름을 Gateway로 보내는 자리. **구현됨(KAN-83):** 등록 항목 `registry/tools.json`, 계약 `src/tools/contract.ts` | AI + 코어(공동 설계) | 없음 | 1~2일 | 형식 테스트, 도구·동작 짝 검사, `effect: "none"` import 검사, 기존 도구 루프 테스트 |
 | S2 | 정책 엔진(4장). Rust 순수 함수, 이유 코드, 계층, 단계 정책, 문맥 보정 두 개 | 코어 | S1 | 2~3일 | 전체 조합 테스트(Rust). 실험 2에 없던 단계 정책·문맥 보정·허가 소모를 포함하고, 합성 입력과 재현 방법을 `docs/validation/`에 남김 |
 | S3 | 기능 협상과 Runtime → 호스트 요청(3.4). `session.configure`, `host_request`·`host_response`, 시도 이벤트 `step.attempt`(5.3) | 총괄 쪽 + 코어 | KAN-19 | 1~2일 | 구·신 다섯 조합, 모르는 메시지 종류, 기다리지 않는 `hostRequestId`, 실행 뒤 `session.configure`. API 재시도·검토 수정·이어하기마다 `step.attempt`가 오고 옛 시도의 묶음이 `cancelled`, 끝난 단계의 묶음 거부 |
 | S4 | Gateway와 파일 도구(8장). 소유 확인(5.3), 작업 폴더, 실행 직전 다시 확인, 기존 항목을 덮지 않는 새로 만들기, 덮어쓰기·삭제, 크기 한도 | 코어 | S1, S2, S3 | 3~5일 | 8.3의 S4 테스트 기준(macOS, Windows CI). 덮어쓰기·삭제의 격리 이동·확인·커밋 각 사이에 대상이 바뀌는 경우, 지원하지 않는 파일 시스템 거부. 소유 불일치·미등록 실행 거부, 다른 단계·끝난 시도의 `batch_id` 거부 |
@@ -956,7 +970,7 @@ SecurityEvent
 | # | 정한 것 | 이유 | 고르지 않은 것 |
 | --- | --- | --- | --- |
 | Q1 | **도구의 판정과 실행은 Rust Tool Gateway가 합니다.** 앱에서 도구는 상주 sidecar(KAN-19) 뒤에 열립니다 | 기획과 같고, 판정에 쓴 상태를 실행할 때 같은 쪽이 다시 확인할 수 있습니다(3.1) | Runtime(TS)에 먼저, 판정만 Rust |
-| Q2 | **명시적으로 등록된 `effect: "none"` 도구만 Runtime이 직접 실행합니다.** 미등록 이름은 Gateway로 보내 DENY와 감사 기록 대상으로 둡니다. D8은 그대로입니다 | 순수 계산은 Gateway의 대상("로컬에 영향")이 아닙니다. 금지된 시도는 기록에 남아야 합니다(3.2) | 모두 Gateway로 |
+| Q2 | **명시적으로 등록된 `effect: "none"` 도구만 Runtime이 직접 실행합니다.** 미등록 이름은 Gateway로 보내 DENY와 감사 기록 대상으로 둡니다. 예외로, 계산 도구의 인수 오류가 있는 차례는 미등록 이름이 섞여 있어도 Gateway에 넘기지 않습니다(4.3). D8은 그대로입니다 | 순수 계산은 Gateway의 대상("로컬에 영향")이 아닙니다. 금지된 시도는 기록에 남아야 합니다(3.2). 예외인 차례에서는 로컬에 영향을 주는 호출이 하나도 실행되지 않고, Gateway가 찾은 인수 오류도 판정·감사 없이 모델에 돌려줍니다. 모델이 다시 부르면 그때 판정과 기록을 받습니다 | 모두 Gateway로 |
 | Q3 | **금지된 도구 요청은 단계를 실패로 끝냅니다** | 기획("DENY → 즉시 차단")과 같고, 금지된 시도가 결과에 묻히지 않습니다(4.3) | 모델에 알리고 계속 |
 | Q4 | **중간 위험은 처음엔 매번 묻고, 자동 허용은 사용자가 켭니다.** 파일 도구에 문맥 보정 규칙 두 개를 둡니다 | 처음 도구가 열릴 때는 묻는 쪽이 안전합니다. 보정 규칙이 없으면 첫 범위에서 보정이 비어 있습니다(4.4) | 처음부터 자동 허용 |
 | Q5 | **"이번 실행 동안"은 실행 사슬입니다. 모든 허가의 기준은 Rust가 가지고, `approvals[]`는 이력·표시용입니다**(총괄 결정) | 승인을 받는 쪽과 판정하는 쪽이 모두 Rust입니다. Runtime이 보낸 허가를 믿으면 경계가 Runtime으로 옵니다(5.2) | 기록 하나 단위, Runtime이 허가를 알려 주고 서명은 나중 |
@@ -975,7 +989,7 @@ SecurityEvent
 리뷰를 반영하며 이 문서가 정한 세부(모두 [제안]):
 
 - 호스트 지원은 `session.configure` 요청으로 알리고, 이것이 도구를 켜는 단 하나의 스위치입니다(3.4).
-- 한 차례의 호출은 묶음으로 판정·승인·실행합니다(4.3).
+- 계산 도구를 뺀 한 차례의 호출은 묶음으로 판정·승인·실행합니다(4.3).
 - Gateway는 호스트가 시작한 실행 문맥과 맞는 요청만 받고, 모르는 실행은 거부합니다(5.3).
 - 승인 뒤에도 실행 직전에 대상 상태를 다시 확인하고, 새로 만들기는 기존 항목을 덮지 않습니다(8.3).
 - 외부 전송에서 막을 값은 앱 경로에서 디스크에 쓰기 전에 검사해 원문으로 저장하지 않고, 가린 기록은 이어하기·`from`을 받지 않습니다(9.4).

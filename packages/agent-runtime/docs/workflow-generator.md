@@ -85,14 +85,25 @@ npm.cmd run generate -- --resume ".local/generations/앞서_출력된_ID/record.
 | Port | `name`, `type`, `description`, `required`, `fields` |
 | 내부 필드 | object는 평탄한 객체, table은 행 구조. 필드는 `name`, `type(text/number/boolean)`, `required` |
 | 출력 required | 해당 출력이 항상 제공됨을 선언. 필수 입력에 선택적 출력을 연결할 수 없음 |
-| task | `kind`, `purpose`, `instructions`, `completion_criteria`, `rationale`, `prerequisites`, `required_tools`, `missing_capabilities`, `requirement_refs`, `partial_input` |
+| task | `kind`, `purpose`, `instructions`, `completion_criteria`, `rationale`, `prerequisites`, `required_tools`, `missing_capabilities`, `requirement_refs`, `partial_input`, `hitl_policy`, `hitl_reason` |
 | task.partial_input | 일부 입력 허용 표시(KAN-48). 앞 갈래 일부가 실패해도 확보된 결과만으로 의미 있는 단계면 `true`, 기본 `false`. 앞 작업 단계가 둘 이상인 단계(최종 검토 포함)에만 둘 수 있고, 어긋나면 `PARTIAL_INPUT_NOT_FAN_IN`. 표시가 없는 옛 계획은 `false`로 읽는다. 실행은 아직 이 표시를 쓰지 않는다(KAN-49) |
+| task.hitl_policy | 실행 전 확인 표시(KAN-63, KAN-75). `before_run`이면 그 단계를 실행하기 전에 멈추고 사용자의 확인을 받는다. `none`이면 묻지 않는다. 한 계획에 `before_run`은 3개까지이고, 넘으면 `APPROVAL_POINT_LIMIT` |
+| task.hitl_reason | 무엇을 확인하는지 적는 한 줄, 1~400자. `before_run` 단계에만 두고, 어긋나면 `APPROVAL_REASON_WITHOUT_POINT`. 안에 줄바꿈이 있으면 `SCHEMA_INVALID` |
 | task.kind | `work` 또는 `final_review`. Input/Output의 task는 null |
 | 설계 근거 | `kind`, `reference_id`, `location`, `reason`. 모델 제안은 ID·위치 null |
 | 조건 추적 | `requirement_refs`에서 intent.requirements 원문 참조. 실제 작업과 최종 검토에 모든 조건 연결 |
 | 결과 전달 | Output은 최종 검토 단계의 출력만 수신 |
 
 Schema 원본은 `src/generator/schema.ts`, 자동 생성 JSON은 `schemas/workflow-generator-response.schema.json`이다. Schema 변경 후 `npm run generate:assets`로 예시와 Schema JSON을 다시 만든다. 테스트에서 둘의 일치를 검사한다.
+
+### 승인 표시의 전송 형식과 저장 형식
+
+| 자리 | `hitl_policy` | `hitl_reason` |
+|---|---|---|
+| 모델에 보내는 응답 Schema | 필수. `none` 또는 `before_run` | 필수. 이유가 없으면 `null` |
+| 저장하는 계획(`response`) | 선택. 없으면 `none`과 같다 | 선택. `null`은 저장하지 않고 필드를 뺀다 |
+
+두 필드가 없는 옛 계획은 그대로 읽히며 묻지 않는 계획이다. 모델 응답은 다르다. `hitl_policy`가 빠지면 `none`으로 읽지 않고 `SCHEMA_INVALID`로 거부해 보정한다. 형식을 강제하지 않는 연결(학교 Gateway의 Claude)에서 사용자가 요청한 확인이 조용히 사라지지 않게 하려는 것이다. `hitl_reason`만 빠진 응답은 이유가 없는 것으로 읽는다.
 
 ## 호출과 보정 한도
 
@@ -108,7 +119,11 @@ Schema 원본은 `src/generator/schema.ts`, 자동 생성 JSON은 `schemas/workf
 | 문맥 길이 | Context JSON 60000자 | 라이브러리 `maxContextChars` |
 | HTTP 응답 크기 | 1MB | Provider 코드 설정 |
 
-기본값의 최대 API 시도 수는 최초 1 + 구조 보정 2 + API 재시도 1 = 4다. 408·429·일부 5xx·연결 오류 등만 재시도한다. 400·401·403·거절·불완전 응답은 재시도 또는 보정으로 감추지 않는다. JSON/Schema/그래프 오류는 구조 보정으로 처리한다. 전체 기한은 재시도 대기에도 적용된다.
+기본값의 최대 API 시도 수는 최초 1 + 구조 보정 2 + API 재시도 1 = 4다. 408·429·5xx·연결 오류 등과, 출력 한도 등으로 끊긴 답(`INCOMPLETE_RESPONSE`)만 재시도한다(KAN-104). 둘은 같은 한도를 함께 쓴다. 연결 오류로 이미 재시도했으면 끊긴 답 때문에 더 부르지 않고, 구조 보정 중에 끊겨도 같다. 끊긴 답은 같은 요청을 그대로 다시 보내고 출력 한도는 늘리지 않는다. 다시 받은 답도 끊기면 `INCOMPLETE_RESPONSE`로 끝난다. 400·401·403·거절·안전 차단·빈 답은 재시도 또는 보정으로 감추지 않는다. JSON/Schema/그래프 오류는 구조 보정으로 처리한다. 전체 기한은 재시도 대기에도 적용된다.
+
+`record.json`의 `stats.api_retries`는 두 재시도를 합한 횟수다. 끊긴 답이 쓴 토큰도 `stats.usage`에 더한다. 끊긴 답의 내용은 저장하지 않는다. 다시 시도해서 실제로 성공하는 비율은 아직 모른다(Live 사용에서 확인 예정).
+
+보정 요청은 직전 후보(`repair.previous_candidate`)와 검증 오류를 함께 보낸다. 직전 후보는 `record.json`의 `attempts[].candidate`에 남기는 것과 같은, 모델이 돌려준 그대로의 응답이다. 예외로 빠진 Output 입력 포트를 시스템이 복원한 경우(`attempts[].normalization`)에는 복원한 계획을 저장 형식으로 보낸다. 이때 `null`인 `hitl_reason`은 빠져 있다.
 
 ```powershell
 npm.cmd run generate -- --input examples/generator/request.json --max-repairs 1 --max-api-retries 0 --timeout-ms 120000 --max-output-tokens 10000
@@ -142,7 +157,7 @@ npm.cmd run generate -- --input examples/generator/request.json --max-repairs 1 
 | `src/generator/cli.ts` | 자연어/JSON 입력, 질문 답변 재개, 결과 저장 |
 | `src/generator/demo.ts` | 실제 모델을 쓰지 않는 고정 예시 |
 | `tests/generator.test.ts` | 실패 경로 포함 회귀 테스트 |
-| `examples/generator/evaluation-cases.json` | 실모델 확인용 5개 대표 과제. 자동 점수 산정은 없음 |
+| `examples/generator/evaluation-cases.json` | 계획 생성 평가의 시험 요청 31개(튜닝 21개, 마지막 확인 10개). 사용법과 점수는 `generator-evaluation.md` |
 
 ## 검증 명령과 모델 평가
 

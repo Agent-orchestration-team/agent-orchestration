@@ -1,0 +1,30 @@
+[
+  {
+    "tool_id": "file",
+    "effect": "local",
+    "actions": [
+      { "action": "file.read", "capability": "file_read", "base_risk": "LOW" },
+      { "action": "file.create", "capability": "file_write", "base_risk": "MEDIUM" },
+      { "action": "file.overwrite", "capability": "file_write", "base_risk": "HIGH" },
+      { "action": "file.delete", "capability": "file_write", "base_risk": "HIGH" }
+    ]
+  },
+  {
+    "tool_id": "text_stats",
+    "effect": "none",
+    "actions": [
+      {
+        "action": "text_stats",
+        "capability": "other",
+        "base_risk": "LOW",
+        "description": "문자열의 Unicode 코드 포인트 수, 공백으로 구분한 단어 수, 줄 수를 정확히 계산합니다. 원문을 그대로 전달하세요.",
+        "parameters": {
+          "type": "object",
+          "properties": { "text": { "type": "string" } },
+          "required": ["text"],
+          "additionalProperties": false
+        }
+      }
+    ]
+  }
+]

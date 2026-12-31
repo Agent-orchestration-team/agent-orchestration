@@ -1,7 +1,8 @@
 import type { PlanMode } from "../domain/plan";
-import type { FileName, Graph, Query, Step } from "../domain/workspace";
+import type { FileName, Graph, Query, Run, Step } from "../domain/workspace";
 import type { UserInputRequest } from "../domain/userInputRequest";
 import fixture from "./browserDemo.fixture.json";
+import { previewProgress } from "./previewProgress";
 
 // Browser preview only. The fixture is copied from the agent-runtime desktop demo output,
 // so the screens show the same plan shape the desktop app receives. Nothing is written to disk.
@@ -13,6 +14,25 @@ const root = "browser-preview";
 const graph = fixture.graph as Graph;
 const steps = fixture.steps as Step[];
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+// Query-only example. Never put this run into a saved task or the artifact collection.
+const interrupted: Run = {
+  kind: "run", title: "중단된 실행 예시", mode: "demo", status: "running", previewInterrupted: true,
+  taskId: "00000053-0000-4000-8000-000000000001", runId: "00000053-0000-4000-8000-000000000002",
+  time: "2026-12-01T00:00:00Z", hasWorkflow: false, files: [],
+};
+
+function interruptedRecord(): Run {
+  return {
+    ...interrupted, graph, output: {}, error: null, steps: steps.slice(0, 1),
+    node_runs: graph.nodes.filter(node => node.type === "work_step").map(({ id }) => ({
+      node_id: id,
+      status: id === steps[0].node_id ? "completed" : id === steps[1].node_id ? "running" : "pending",
+      attempts: id === steps[0].node_id ? [{ sequence: 1, cause: "initial", status: "completed", step_index: 0 }]
+        : id === steps[1].node_id ? [{ sequence: 1, cause: "initial", status: "running" }] : [],
+    })),
+  };
+}
 
 function load(): Task[] {
   try {
@@ -58,12 +78,14 @@ export const browserDemo = {
       error: null, recordPath: `${root}/${task.taskId}/record.json`,
     };
   },
-  async run(taskId: string, inputs: Record<string, string>) {
-    await delay(1200);
+  async run(taskId: string, inputs: Record<string, string>, requestId: string, publish: (message: unknown) => void) {
+    if (!load().some(task => task.taskId === taskId)) return { status: "failed", error: "RUNTIME_ERROR" };
+    const runId = crypto.randomUUID();
+    await previewProgress(graph, requestId, runId, publish);
     const tasks = load();
     const task = tasks.find(item => item.taskId === taskId);
     if (!task) return { status: "failed", error: "RUNTIME_ERROR" };
-    const run: RunRecord = { runId: crypto.randomUUID(), time: new Date().toISOString(), inputs };
+    const run: RunRecord = { runId, time: new Date().toISOString(), inputs };
     task.runs.push(run);
     save(tasks);
     const folder = `${root}/${taskId}/runs/${run.runId}/`;
@@ -89,9 +111,14 @@ export const browserDemo = {
         break;
       }
       case "list_runs":
+        items.push(interrupted);
         for (const task of tasks) items.push(...runs(task));
         break;
       case "get_run": {
+        if (request.taskId === interrupted.taskId && request.runId === interrupted.runId) {
+          items.push(interruptedRecord());
+          break;
+        }
         const task = find(request.taskId);
         const run = task.runs.find(item => item.runId === request.runId);
         if (!run) throw "MISSING";

@@ -19,6 +19,8 @@ target/
 
 # Test outputs
 coverage/
+/apps/desktop/test-results/
+/apps/desktop/playwright-report/
 
 # Environment variables and secrets
 .env

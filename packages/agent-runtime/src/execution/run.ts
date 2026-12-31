@@ -11,6 +11,8 @@ import { ReadyQueue, runSlots, saveQueue } from './scheduler.js';
 import { writerIds, type Attempt, type NodeRun } from './node-runs.js';
 import { exclusionPlan, rejectImpact } from './partial.js';
 import { outputLengthTargets } from './context.js';
+import { finalOutput, type OutputFrom } from './final-output.js';
+import { IntentChangesSchema, type IntentChanges } from './request-updates.js';
 
 export { STEP_CONTEXT_CHARS, type StepCall } from './step.js';
 export { nodeRunsOf, type NodeRun, type Attempt } from './node-runs.js';
@@ -49,6 +51,8 @@ export interface ExecutionRecord {
   updated_at: string;
   steps: { attempt: number; node_id: string; outputs: Record<string, string>; verdict: string | null; issues: string[] }[];
   output: Record<string, string>; error: string | null;
+  /** Only when the result is not the final review's answer as is (KAN-105, final-output.ts). */
+  output_from?: OutputFrom;
   diagnostic?: { node_id: string | null; phase: string; message: string; fields: string[] };
   // Run · NodeRun · Attempt (KAN-29). Present on records that reached the running state; older records lack them.
   record_version?: 2;
@@ -67,8 +71,19 @@ export function envConcurrency(env: NodeJS.ProcessEnv = process.env): number {
   const parsed = raw && /^\d+$/.test(raw) ? ConcurrencyOption.safeParse(Number(raw)) : null;
   return parsed?.success ? parsed.data : DEFAULT_CONCURRENCY;
 }
-/** Retryable API failures (KAN-32): rate limit and server errors, retried once. Output contract failures are not. */
-const RETRIES = 1;
+/** Retryable API failures (KAN-32, KAN-54): rate limit and server errors, retried up to twice after the first attempt. Output contract failures are not. */
+const RETRIES = 2;
+/** The longest wait before a retry; also the upper bound of the retryDelayMs option. */
+const MAX_RETRY_WAIT_MS = 60_000;
+/**
+ * The wait before the next attempt (KAN-54): the server's Retry-After, or else exponential backoff (1x, 2x the base delay).
+ * Null means do not retry: the server asked for longer than the limit. Calling earlier would ignore the server, and waiting
+ * would hold a run slot until the whole-run time limit and hide the API error behind RUN_TIMEOUT.
+ */
+function retryWait(serverMs: number | null, baseMs: number, retry: number): number | null {
+  if (serverMs !== null) return serverMs <= MAX_RETRY_WAIT_MS ? serverMs : null;
+  return Math.min(MAX_RETRY_WAIT_MS, baseMs * 2 ** retry);
+}
 /** exclude (KAN-49): work steps left out of the run (they do not run); see partial.ts for what can still run. */
 /** approved (KAN-64): approval points (`hitl_policy: before_run`) that run without asking; any other one waits. */
 /** rejected (KAN-72): approval points the person rejected; left out like exclude. When the final review cannot run because of
@@ -114,17 +129,19 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
   try {
     const { maxRevisions } = RevisionOptions.parse({ ...(options.maxRevisions !== undefined ? { maxRevisions: options.maxRevisions } : {}) });
     const concurrency = options.concurrency === undefined ? envConcurrency() : ConcurrencyOption.parse(options.concurrency);
-    const retryDelay = z.number().int().min(0).max(60_000).parse(options.retryDelayMs ?? 1000);
+    const retryDelay = z.number().int().min(0).max(MAX_RETRY_WAIT_MS).parse(options.retryDelayMs ?? 1000);
     const envelope = z.object({ outcome: z.literal('draft'), request: GeneratorRequestSchema, response: z.unknown() }).parse(saved);
     const checked = check(envelope.response, envelope.request);
     if (!checked.validation.passed || !checked.response?.workflow) throw new Error('INVALID_WORKFLOW');
     const workflow = checked.response.workflow;
+    // An edited plan's changes since the first one (KAN-103): kept in the snapshot, so resuming and approving send the same.
+    const edited = z.object({ request_updates: IntentChangesSchema.optional() }).parse(saved);
     const exclude = z.array(z.string()).max(200).parse(options.exclude ?? []);
     if (exclude.some(id => !workflow.nodes.some(n => n.id === id && n.type === 'work_step'))) throw new Error('INVALID_EXCLUDE');
     const approved = new Set(z.array(z.string()).max(200).parse(options.approved ?? []));
     const rejected = z.array(z.string()).max(200).parse(options.rejected ?? []);
     if (rejected.some(id => exclude.includes(id) || !workflow.nodes.some(n => n.id === id && n.type === 'work_step'))) throw new Error('INVALID_REJECT');
-    return await runGraph(workflow, checked.response.intent, envelope, maxRevisions, concurrency, retryDelay, [...new Set(exclude)], approved, [...new Set(rejected)], new Set(options.saved ?? []));
+    return await runGraph(workflow, checked.response.intent, { ...envelope, ...edited }, maxRevisions, concurrency, retryDelay, [...new Set(exclude)], approved, [...new Set(rejected)], new Set(options.saved ?? []));
   } catch (e) {
     if (e instanceof ExecutionSaveError) throw e;
     // needs_review was saved and reported where it happened.
@@ -174,7 +191,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
     open.delete(id);
   }
 
-  async function runGraph(workflow: Workflow, intent: unknown, envelope: unknown, maxRevisions: number, concurrency: number, retryDelay: number, exclude: string[], approved: Set<string>, rejected: string[], saved: Set<string>): Promise<ExecutionRecord> {
+  async function runGraph(workflow: Workflow, intent: unknown, envelope: { request_updates?: IntentChanges | undefined }, maxRevisions: number, concurrency: number, retryDelay: number, exclude: string[], approved: Set<string>, rejected: string[], saved: Set<string>): Promise<ExecutionRecord> {
     const inputNode = workflow.nodes.find(n => n.type === 'input')!;
     const values = ExecutionInput.parse(rawInputs);
     if (Object.keys(values).some(k => !inputNode.output_ports.some(p => p.name === k))) throw new Error('UNKNOWN_INPUT');
@@ -317,7 +334,7 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
         // fit the context limit (built here without a model call, as the step would build it; PR #128 review).
         const fits = () => {
           try {
-            stepPrompt({ node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, ...cut,
+            stepPrompt({ node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, requestUpdates: envelope.request_updates, ...cut,
               limits: { contextChars: STEP_CONTEXT_CHARS, outputChars: outputLengthTargets(workflow, n) } });
             return true;
           } catch { return false; }
@@ -335,15 +352,16 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
         const { inputs, sources, missing, cut } = route(n);
         // Only a step that accepts partial input may leave out the ports of a missing source; any other empty port fails.
         for (const p of n.input_ports) if (p.required && !inputs[p.name]?.trim() && !missing.some(m => m.port === p.name)) throw new Error('MISSING_STEP_INPUT');
-        if (n.type === 'output') { record.output = inputs; return true; }
+        if (n.type === 'output') { Object.assign(record, finalOutput(workflow, inputs, results, missingOutput)); return true; }
         const isReview = n.task!.kind === 'final_review';
         // A work product may feed several consumers: the Context Builder budgets for the tightest downstream fan-in.
         const outputChars = outputLengthTargets(workflow, n);
         let result: Awaited<ReturnType<typeof runStep>>;
         for (let retry = 0; ; retry++) {
           result = await runStep({
-            node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, ...cut,
+            node: n, intent, inputs, revision: revisions.get(n.id) ?? null, reviewRound: record.revisions, requestUpdates: envelope.request_updates, ...cut,
             limits: { contextChars: STEP_CONTEXT_CHARS, outputChars }, sources: { inputs: sources, inputNode: inputNode.id }, signal,
+            onUsage: usage => { open.get(n.id)!.attempt.usage = usage; },
             beforeCall: async () => {
               await persist();
               // A retry keeps the step Running; only the first call of an attempt chain reports it.
@@ -351,11 +369,13 @@ async function execute(saved: unknown, rawInputs: unknown, call: StepCall, signa
             },
           }, call);
           if (result.ok || !result.retryable || retry >= RETRIES || signal.aborted) break;
-          // Retryable API failure: this attempt failed, a new one starts after a short wait.
+          const wait = retryWait(result.retryAfterMs, retryDelay, retry);
+          if (wait === null) break;
+          // Retryable API failure: this attempt failed, a new one starts after the wait.
           closeAttempt(n.id, 'failed', { code: result.code, phase: result.phase });
           begin('retry');
           await persist();
-          await delay(retryDelay, signal);
+          await delay(wait, signal);
           // Cancelled while saving or waiting: no further call.
           if (signal.aborted) break;
         }

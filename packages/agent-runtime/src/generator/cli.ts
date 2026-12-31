@@ -69,7 +69,7 @@ async function main() {
   const cancellation = new AbortController(); const onInterrupt = () => cancellation.abort();
   process.once('SIGINT', onInterrupt);
   try {
-    console.log(v.demo ? '[DEMO] 고정 예시 응답으로 생성 파이프라인을 검사합니다. LLM 호출 없음.' : `[LIVE] Workflow 초안을 생성합니다. 실제 작업은 실행하지 않습니다.`);
+    console.log(v.demo ? '[DEMO] 고정 예시 응답으로 생성 파이프라인을 검사합니다. LLM 호출 없음.' : `[LIVE] Workflow 초안을 생성합니다. 실제 작업은 실행하지 않습니다.${provider.structuredMode === 'prompt' ? ' (출력 형식: 프롬프트 지정 + 로컬 검증)' : ''}`);
     const result = await generateWorkflow(request, provider, options, cancellation.signal);
     const directory = resolve('.local', 'generations', result.run_id);
     await mkdir(directory, { recursive: true });

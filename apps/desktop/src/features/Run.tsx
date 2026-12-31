@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 import {
   ArrowLeft,
   List,
@@ -13,22 +13,25 @@ import { useWorkspace } from "../app/store";
 import { useShallow } from "zustand/react/shallow";
 import { useGraphLayout } from "../app/useGraphLayout";
 import { Graph } from "../components/Graph";
-import { Dialog, Download, Empty, PageHead, Status } from "../components/ui";
+import { runStatus, savedSteps, resumeDescription, resultDetails } from "../domain/resumeDisplay";
+import { StepBadge, Dialog, Download, Empty, PageHead, Status } from "../components/ui";
 import MarkdownContent from "../components/markdown/MarkdownContent";
 import { runErrorMessage } from "../domain/run";
+import { isDesktop } from "../platform/desktop";
 import {
-  approvalMetrics, closedRequest, decidedNotice, decisionLine, decisionRun, isPartialResult, leftOutNotices, noReason, primaryFile, rejectedToEnd,
-  rejectImpactLines, rejectionEnd, requestInputs, runHeading, runStatus, unreadableRequests, waitingRequests,
+  actionableRequests, type Choices,
+  closedRequest, decidedNotice, decisionLine, decisionRun, noReason, primaryFile, rejectedToEnd,
+  rejectImpactLines, rejectionEnd, requestInputs, runHeading, unreadableRequests, waitingRequests,
 } from "../domain/approval";
 import { nodeRun, nodeStatuses, stepName, stepNotes } from "../domain/stepStatus";
-import { formatTime, queryErrorMessage, useQuery, type FileName, type Run } from "../domain/workspace";
+import { formatTime, queryErrorMessage, useQuery, type FileName, type Step, type Run } from "../domain/workspace";
 import { QueryWarnings } from "./Library";
 import { PlanLink, StepDetail } from "./Workflow";
 
-const fileLabels: Record<FileName, string> = { "answer.md": "최종 답변", "draft.md": "미완료 초안", "review.md": "검토 의견" };
+export const fileLabels: Record<FileName, string> = { "answer.md": "최종 답변", "draft.md": "미완료 초안", "review.md": "검토 의견" };
 
 /** The steps that wait for approval, or one line when their decision is made or the record does not say. */
-function ApprovalSummary({ run }: { run: Run }) {
+function ApprovalSummary({ run, choices, inspect }: { run: Run; choices: Choices; inspect(id: string): void }) {
   if (run.status !== "waiting_approval") return null;
   if (run.approvalDecided)
     return (
@@ -44,10 +47,16 @@ function ApprovalSummary({ run }: { run: Run }) {
           <h3>승인을 기다리는 단계 {waiting.length}개</h3>
           {waiting.map(item => (
             <div key={item.node_id}>
-              <strong>{stepName(run.graph, item.node_id)}</strong>
+              <button className="approval-link" onClick={() => inspect(item.node_id)}
+                aria-label={`${stepName(run.graph, item.node_id)} 승인 요청 보기`}>
+                <strong>{stepName(run.graph, item.node_id)}</strong>
+              </button>
+              {choices.has(item.node_id) && <span className="pill">{choices.get(item.node_id) === "approve" ? "승인 선택" : "거절 선택"}</span>}
               <p className="verbatim">{item.approval_request.reason?.trim() ? item.approval_request.reason : noReason}</p>
             </div>
           ))}
+          {!actionableRequests(run) ? <p>실행 모드, 계획 또는 대기 단계를 확인할 수 없어 결정할 수 없습니다.</p>
+            : !isDesktop() && <p>데스크톱 앱에서 결정할 수 있습니다.</p>}
         </>
       ) : (
         <p>{unreadableRequests}</p>
@@ -56,13 +65,73 @@ function ApprovalSummary({ run }: { run: Run }) {
   );
 }
 
-/** What one waiting step asks to be approved: its reason, the values it would receive and what rejecting it would do. */
-export function ApprovalRequestBox({ run, nodeId }: { run: Run; nodeId: string }) {
-  // A new box for each request: values opened in one must not start open in the next, whose ports may have the same names.
-  return <ApprovalRequest key={`${run.runId}/${nodeId}`} run={run} nodeId={nodeId} />;
+function ApprovalActions({ run, nodeId, choices, change }: {
+  run: Run; nodeId: string; choices: Choices; change(next: Choices): void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const job = useWorkspace(state => state.job);
+  const submit = useWorkspace(state => state.submitApproval);
+  const waiting = actionableRequests(run);
+  if (!waiting?.some(step => step.node_id === nodeId) || !isDesktop()) return null;
+  const selected = waiting.filter(step => choices.has(step.node_id));
+  const rejecting = selected.some(step => choices.get(step.node_id) === "reject");
+  const send = () => {
+    setConfirming(false);
+    void submit(run, choices);
+    change(new Map());
+  };
+  const mode = run.mode === "live" ? "Live · 이어 실행하면 모델 사용량이 발생할 수 있습니다." : "Demo · 고정 응답";
+  return (
+    <div className="approval-actions">
+      <fieldset disabled={!!job}>
+        <legend>{stepName(run.graph, nodeId)} 단계 결정</legend>
+        {(["none", "approve", "reject"] as const).map(value => (
+          <label key={value}>
+            <input type="radio" name="approval-choice" value={value} checked={(choices.get(nodeId) ?? "none") === value}
+              onChange={() => {
+                const next = new Map(choices);
+                if (value === "none") next.delete(nodeId);
+                else next.set(nodeId, value);
+                change(next);
+              }} />
+            {value === "none" ? "미선택" : value === "approve" ? "승인" : "거절"}
+          </label>
+        ))}
+      </fieldset>
+      <p className="subtle">{mode} 원래 기록은 보존하고 새 실행으로 이어갑니다.</p>
+      {waiting.length > 1 && <p>선택한 단계만 함께 제출합니다. 실행이 계속되면 미선택 단계는 다시 승인을 기다립니다.</p>}
+      <div role="status">
+        {selected.map(({ node_id }) => <div key={node_id}>{stepName(run.graph, node_id)} · {choices.get(node_id) === "approve" ? "승인" : "거절"}</div>)}
+      </div>
+      <button className="button primary wide" disabled={!!job || !selected.length} onClick={() => rejecting ? setConfirming(true) : send()}>
+        {rejecting ? "거절 포함 결정 확인" : "승인 제출"} · {selected.length}개
+      </button>
+      {confirming && rejecting && <Dialog title="거절을 포함해 제출할까요?" onClose={() => setConfirming(false)}>
+        <p>{run.title} · Run {run.runId.slice(0, 8)}</p>
+        <p>{mode}</p>
+        {selected.map(({ node_id, approval_request }) => (
+          <section key={node_id}>
+            <h3>{stepName(run.graph, node_id)} · {choices.get(node_id) === "reject" ? "거절" : "승인"}</h3>
+            {choices.get(node_id) === "reject" && rejectImpactLines(run, approval_request).map(line => <p key={line.text}>{line.text}</p>)}
+          </section>
+        ))}
+        <div className="actions end">
+          <button className="button secondary" onClick={() => setConfirming(false)}>돌아가기</button>
+          <button className="button primary" disabled={!!job} onClick={send}>거절 포함 제출</button>
+        </div>
+      </Dialog>}
+    </div>
+  );
 }
 
-function ApprovalRequest({ run, nodeId }: { run: Run; nodeId: string }) {
+/** What one waiting step asks to be approved: its reason, the values it would receive and what rejecting it would do. */
+type RequestProps = { run: Run; nodeId: string; focusRef?: Ref<HTMLHeadingElement> };
+export function ApprovalRequestBox({ run, nodeId, focusRef }: RequestProps) {
+  // A new box for each request: values opened in one must not start open in the next, whose ports may have the same names.
+  return <ApprovalRequest key={`${run.runId}/${nodeId}`} run={run} nodeId={nodeId} focusRef={focusRef} />;
+}
+
+function ApprovalRequest({ run, nodeId, focusRef }: RequestProps) {
   const step = nodeRun(run, nodeId);
   const request = step?.status === "waiting_approval" ? step.approval_request : undefined;
   if (!request) return null;
@@ -73,7 +142,7 @@ function ApprovalRequest({ run, nodeId }: { run: Run; nodeId: string }) {
   return (
     <section className="intervention">
       <div className="eyebrow">승인 요청</div>
-      <h3>{closed ? `‘${name}’ 단계는 실행 전 승인을 기다리고 있었습니다.` : `‘${name}’ 단계를 실행하기 전에 승인이 필요합니다.`}</h3>
+      <h3 ref={focusRef} tabIndex={-1}>{closed ? `‘${name}’ 단계는 실행 전 승인을 기다리고 있었습니다.` : `‘${name}’ 단계를 실행하기 전에 승인이 필요합니다.`}</h3>
       {purpose?.trim() && <p className="verbatim">목적: {purpose}</p>}
       <p className="verbatim">{request.reason?.trim() ? `확인 이유: ${request.reason}` : noReason}</p>
       <span className="subtle">{formatTime(request.requested_at)}에 요청</span>
@@ -116,6 +185,34 @@ function ApprovalRequest({ run, nodeId }: { run: Run; nodeId: string }) {
   );
 }
 
+/** Reads one saved document. The preview dialog and the Artifacts page share it. */
+export function useArtifact(taskId: string, runId: string, name: FileName, retry = 0) {
+  const revision = useWorkspace(s => s.revision);
+  const { page, error } = useQuery({ action: "get_artifact", taskId, runId, name }, revision + retry);
+  const artifact = page?.items[0];
+  return { error, title: artifact?.title, markdown: artifact?.kind === "artifact" ? artifact.markdown : undefined };
+}
+
+export function ArtifactContent({ error, markdown, className }: { error?: string; markdown?: string; className: string }) {
+  if (error) return <p role="alert">{queryErrorMessage(error)} ({error})</p>;
+  if (markdown === undefined) return <p role="status">결과물을 불러오고 있습니다…</p>;
+  return (
+    <article className={className}>
+      <MarkdownContent content={markdown} />
+    </article>
+  );
+}
+
+/** An empty file is a valid result; only a document still loading (or failed) has nothing to save. */
+export function ArtifactDownload({ name, markdown, children }: { name: FileName; markdown?: string; children: string }) {
+  return (
+    <Download name={name} content={markdown ?? ""} mime="text/markdown" disabled={markdown === undefined}>
+      <DownloadIcon size={14} />
+      {children}
+    </Download>
+  );
+}
+
 export function ArtifactPreview({
   taskId,
   runId,
@@ -127,36 +224,23 @@ export function ArtifactPreview({
   name: FileName;
   onClose(): void;
 }) {
-  const revision = useWorkspace(s => s.revision);
-  const { page, error } = useQuery({ action: "get_artifact", taskId, runId, name }, revision);
-  const artifact = page?.items[0];
-  const markdown = artifact?.kind === "artifact" ? artifact.markdown : undefined;
+  const { error, title, markdown } = useArtifact(taskId, runId, name);
   return (
     <Dialog title={name} onClose={onClose}>
       <p className="subtle">
-        {fileLabels[name]} · Markdown{artifact ? ` · ${artifact.title}` : ""}
+        {fileLabels[name]} · Markdown{title === undefined ? "" : ` · ${title}`}
       </p>
-      {error ? (
-        <p role="alert">{queryErrorMessage(error)} ({error})</p>
-      ) : markdown === undefined ? (
-        <p role="status">결과물을 불러오고 있습니다…</p>
-      ) : (
-        <article className="document compact">
-          <MarkdownContent content={markdown} />
-        </article>
-      )}
+      <ArtifactContent error={error} markdown={markdown} className="document compact" />
       <div className="actions end">
-        {/* An empty file is a valid result; only a document still loading (or failed) has nothing to save. */}
-        <Download name={name} content={markdown ?? ""} mime="text/markdown" disabled={markdown === undefined}>
-          <DownloadIcon size={14} />
+        <ArtifactDownload name={name} markdown={markdown}>
           파일 다운로드
-        </Download>
+        </ArtifactDownload>
       </div>
     </Dialog>
   );
 }
 
-function ResultDocument({ run, taskId, runId }: { run: Run; taskId: string; runId: string }) {
+function ResultDocument({ run, taskId, runId, partial }: { partial: boolean; run: Run; taskId: string; runId: string }) {
   const revision = useWorkspace(s => s.revision);
   const primary = primaryFile(run);
   const end = rejectedToEnd(run) ? rejectionEnd(run) : undefined;
@@ -169,7 +253,7 @@ function ResultDocument({ run, taskId, runId }: { run: Run; taskId: string; runI
   const reviewText = text(review.page);
   return (
     <article className="document">
-      <div className="eyebrow">{primary ? `${primary} · ${fileLabels[primary]}${isPartialResult(run) ? " · 부분 결과" : ""}` : "RUN OUTPUT"}</div>
+      <div className="eyebrow">{primary ? `${primary} · ${fileLabels[primary]}${partial ? " · 부분 결과" : ""}` : "RUN OUTPUT"}</div>
       {end ? (
         // The person chose this end, so it is not shown as an error.
         <div className="notice" role="note">
@@ -216,8 +300,21 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
   const [artifact, setArtifact] = useState<FileName>();
   const steps = useMemo(() => run?.steps ?? [], [run]);
   const statuses = useMemo(() => (graph && run ? nodeStatuses(graph, run, steps) : {}), [graph, run, steps]);
+  const recorded = useMemo(() => graph && run ? savedSteps(graph, run) : [], [graph, run]);
   const notes = useMemo(() => (graph && run ? stepNotes(graph, run) : {}), [graph, run]);
   const session = s.runResults;
+  const [draft, setDraft] = useState<{ run: Run; choices: Choices }>();
+  const requestTitle = useRef<HTMLHeadingElement>(null);
+  const failure = useWorkspace(state => state.approvalFailure);
+  const failedHere = failure?.taskId === taskId && failure.runId === runId;
+  // useQuery keeps the old page visible while refreshing. Only a newly decoded page can unlock decisions.
+  const [retryPage, setRetryPage] = useState<typeof page>();
+  useEffect(() => {
+    if (!retryPage || !run || page === retryPage) return;
+    setRetryPage(undefined);
+    if (failedHere) useWorkspace.setState({ approvalFailure: undefined });
+  }, [retryPage, run, page, failedHere]);
+  const submitting = useWorkspace(state => state.job?.kind === "approve" && state.job.taskId === taskId && state.job.runId === runId);
   if (!page || !run)
     return (
       <div className="page">
@@ -240,12 +337,45 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
     );
   const workSteps = graph?.nodes.filter(node => node.type === "work_step") ?? [];
   const done = workSteps.filter(node => statuses[node.id] === "completed").length;
+  const selectedStep = recorded.find(item => item.id === s.selected);
+  const status = runStatus(run);
+  const reused = new Map<Step, string>();
+  for (const node of run.node_runs ?? []) {
+    for (const attempt of node.attempts) {
+      if (attempt.cause !== "reused" || attempt.status !== "completed" || attempt.step_index === undefined) continue;
+      const step = steps[attempt.step_index];
+      if (step?.node_id === node.node_id) reused.set(step, node.reused_from?.run_id.slice(0, 8) ?? "");
+    }
+  }
   const selectedNode = graph?.nodes.find(node => node.id === s.selected);
   const selectedSteps = steps.filter(step => step.node_id === s.selected);
-  const decision = decisionRun(run);
+  const decision = decisionRun(run) ?? resumeDescription(run, id => stepName(graph, id));
   const kicker = `${run.mode === "live" ? "LIVE" : run.mode === "demo" ? "DEMO" : "MODE UNKNOWN"}${decision ? ` · ${decision.label}` : ""}`;
   const decided = selectedNode && decisionLine(run, selectedNode.id);
   const time = formatTime(run.time);
+  const { metrics, notices, partial } = resultDetails(run);
+  const choices = draft?.run === run ? draft.choices : new Map<string, "approve" | "reject">();
+  const summary = (
+    <>
+      {submitting && <p role="status">결정을 제출하고 새 실행을 기다리고 있습니다…</p>}
+      {failedHere && (
+        <div className="notice error-notice" role="alert">
+          <p>{failure.message}</p>
+          <button className="button secondary" disabled={!!retryPage} onClick={() => {
+            setDraft(undefined);
+            setRetryPage(page);
+            s.select(undefined);
+            setRetry(n => n + 1);
+          }}>{retryPage ? "조회 중…" : "다시 조회"}</button>
+        </div>
+      )}
+      <ApprovalSummary run={run} choices={choices} inspect={id => {
+        s.select(id);
+        setView("flow");
+        requestAnimationFrame(() => requestTitle.current?.focus());
+      }} />
+    </>
+  );
   if (view === "result")
     return (
       <div className="page result-page">
@@ -260,14 +390,15 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
         <div className="result-overview">
           <div className="row">
             <div className="step-marks">
-              <Status value={runStatus(run)} />
-              {isPartialResult(run) && <span className="pill">부분 결과</span>}
+              <Status value={status} />
+              {partial && <span className="pill">부분 결과</span>}
             </div>
             <span className="subtle">갱신 {time}</span>
           </div>
           {decision?.summary && <span className="subtle">{decision.summary}</span>}
-          <h2>{runHeading(run, session?.message)}</h2>
-          {leftOutNotices(run).map(notice => (
+          <h2>{status === "paused" ? "앱이 종료되어 실행이 끝나지 못했습니다." : runHeading(run, session?.message)}</h2>
+          {status === "paused" && <p className="notice small">끝난 단계 {done}개의 결과는 이 기록에 남아 있습니다.</p>}
+          {notices.map(notice => (
             <div className="notice small" role="note" key={notice}>
               {notice}
             </div>
@@ -279,7 +410,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
               </b>{" "}
               완료 단계
             </span>
-            {approvalMetrics(run).map(([label, count]) => (
+            {metrics.map(([label, count]) => (
               <span key={label}>
                 <b>{count}</b> {label}
               </span>
@@ -291,10 +422,10 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
               <b>{steps.length}</b> Attempts
             </span>
           </div>
-          <ApprovalSummary run={run} />
+          {summary}
         </div>
         <div className="result-columns">
-          <ResultDocument run={run} taskId={taskId} runId={runId} />
+          <ResultDocument partial={partial} run={run} taskId={taskId} runId={runId} />
           <aside>
             <div className="card">
               <h3>결과물</h3>
@@ -351,7 +482,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
             <div className="eyebrow">WORKFLOW RUN · {kicker} · 읽기 전용 기록</div>
             <h1>{run.title}</h1>
           </div>
-          <Status value={runStatus(run)} />
+          <Status value={status} />
         </div>
         <div className="actions">
           <button className="button primary" onClick={() => setView("result")}>
@@ -382,7 +513,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
           </div>
           <div className="graph-container">
             {graph ? (
-              <Graph graph={graph} positions={layout.positions} statuses={statuses} notes={notes} list={list} selected={s.selected} onSelect={s.select} />
+              <Graph graph={graph} positions={layout.positions} statuses={statuses} notes={notes} steps={recorded} list={list} selected={s.selected} onSelect={s.select} />
             ) : (
               <Empty title="실행 당시 그래프가 저장되지 않았습니다">
                 <p>오른쪽 Activity에서 단계 결과를 확인하세요.</p>
@@ -391,7 +522,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
           </div>
           <div className="run-footer-note">
             <CircleCheck size={14} />
-            <span>실행이 끝난 뒤 저장된 단계 결과를 표시합니다. 실시간 진행·중단·재개는 아직 지원하지 않습니다.</span>
+            <span>실행이 끝난 뒤 저장된 단계 결과를 표시합니다.</span>
           </div>
         </section>
         <aside className="inspector run-inspector">
@@ -416,7 +547,7 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
             </button>
           </div>
           <div className="inspector-content">
-            <ApprovalSummary run={run} />
+            {summary}
             {rejectedToEnd(run) ? (
               <section className="intervention">
                 <h3>{runErrorMessage(run.error!)}</h3>
@@ -434,17 +565,24 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
             )}
             {selectedNode && graph ? (
               <>
-                <Status value={statuses[selectedNode.id] ?? "pending"} />
+                {selectedStep ? <StepBadge step={selectedStep} /> : <Status value={statuses[selectedNode.id] ?? "pending"} />}
+                {selectedStep?.detail && <p className="subtle">{selectedStep.detail}</p>}
+                {!!selectedStep?.missing?.length && <p className="notice small">일부 입력으로 실행했습니다. 빠진 갈래의 내용은 이 단계 결과에 들어 있지 않습니다.</p>}
                 {decided && <p className="subtle">{decided}</p>}
-                <ApprovalRequestBox run={run} nodeId={selectedNode.id} />
-                <StepDetail graph={graph} node={selectedNode} />
+                <ApprovalRequestBox run={run} nodeId={selectedNode.id} focusRef={requestTitle} />
+                {!failedHere && !retryPage && (
+                  <ApprovalActions run={run} nodeId={selectedNode.id} choices={choices} change={next => setDraft({ run, choices: next })} />
+                )}
+                <StepDetail graph={graph} node={selectedNode} missing={selectedStep?.missing} />
                 <h3>Attempts</h3>
                 {selectedSteps.map(step => (
                   <div className="attempt-card" key={step.attempt}>
                     <div className="row">
                       <strong>Attempt #{step.attempt}</strong>
+                      {reused.has(step) && <span className="pill">재사용</span>}
                       {step.verdict && <Status value={step.verdict} />}
                     </div>
+                    {reused.get(step) && <p className="subtle">Run {reused.get(step)}의 결과</p>}
                     {step.issues.map((issue, i) => (
                       <p className="error-text" key={i}>
                         {issue}
@@ -486,11 +624,11 @@ export function RunPage({ taskId, runId }: { taskId: string; runId: string }) {
                 <div className="activity-list">
                   {steps.map(step => (
                     <button className="activity-item" key={`${step.node_id}:${step.attempt}`} onClick={() => s.select(step.node_id)}>
-                      <span className={`activity-dot ${step.verdict === "needs_revision" || step.issues.length ? "error" : "done"}`} />
+                      <span className={`activity-dot ${!reused.has(step) && (step.verdict === "needs_revision" || step.issues.length) ? "error" : "done"}`} />
                       <div>
                         <strong>{stepName(graph, step.node_id)}</strong>
                         <p>
-                          시도 {step.attempt}
+                          시도 {step.attempt}{reused.has(step) && " · 재사용"}
                           {step.verdict ? ` · 검토 ${step.verdict === "pass" ? "통과" : "수정 필요"}` : ""}
                           {step.issues.length ? ` · 확인 항목 ${step.issues.length}` : ""}
                         </p>

@@ -58,13 +58,19 @@ for (const provider of PROVIDERS) {
     assert.equal(result.status, 'Completed'); assert.equal(calls, 2);
     assert.equal(result.tools[0]?.ok, true); assert.ok(!JSON.stringify(result).includes('opaque-carried-only'));
   });
-  test(`${provider}: Workflow 생성 모델 선택과 strict Schema·사용량 정규화`, async () => {
+  test(`${provider}: Workflow 생성 모델 선택과 Schema 요청(Claude는 프롬프트 지정)·사용량 정규화`, async () => {
     const p = createGenerationProvider({ ...env, WORKFLOW_PROVIDER: provider }, async (url, init) => {
       assert.equal(String(url), DEFAULT_FACTCHAT_URL + '/chat/completions/');
       const body = JSON.parse(String(init?.body));
       assert.equal(body.model, resolveSettings(provider, env).model);
-      assert.equal(body.response_format.json_schema.strict, true);
-      assert.deepEqual(body.response_format.json_schema.schema, responseJsonSchema());
+      if (provider === 'claude') {
+        // Claude's grammar limit rejected the plan schema: it goes into the system instruction and is checked locally.
+        assert.equal(body.response_format, undefined);
+        assert.ok(body.messages[0].content.endsWith(JSON.stringify(responseJsonSchema())));
+      } else {
+        assert.equal(body.response_format.json_schema.strict, true);
+        assert.deepEqual(body.response_format.json_schema.schema, responseJsonSchema());
+      }
       assert.equal(body.instructions, undefined); assert.equal(body.text, undefined);
       return Response.json(completion(JSON.stringify(sampleDraft())));
     });
@@ -103,14 +109,14 @@ test('학교 응답 length·refusal·빈 텍스트·비정상 도구 호출 차�
     { choices: [{ finish_reason: 'stop', message: { content: '도구', tool_calls: [{}] } }] },
   ]) await assert.rejects(runModel('claude', '작업', env, async () => Response.json(payload)));
 });
-test('학교 JSON 생성 거절과 잘림은 보정 없이 실패, 400은 자동 형식 강등 안 함', async () => {
-  for (const [payload, code] of [
-    [{ choices: [{ finish_reason: 'stop', message: { refusal: 'SECRET' } }] }, 'MODEL_REFUSAL'],
-    [{ choices: [{ finish_reason: 'length', message: { content: '{}' } }] }, 'INCOMPLETE_RESPONSE'],
-    [completion(''), 'EMPTY_RESPONSE'],
+test('학교 JSON 생성 거절·잘림·빈 답은 보정 없이 실패하고 잘림만 한 번 다시 시도, 400은 자동 형식 강등 안 함', async () => {
+  for (const [payload, code, calls] of [
+    [{ choices: [{ finish_reason: 'stop', message: { refusal: 'SECRET' } }] }, 'MODEL_REFUSAL', 1],
+    [{ choices: [{ finish_reason: 'length', message: { content: '{}' } }] }, 'INCOMPLETE_RESPONSE', 2],
+    [completion(''), 'EMPTY_RESPONSE', 1],
   ] as const) {
-    const result = await generateWorkflow(DEMO_REQUEST, createGenerationProvider(env, async () => Response.json(payload)));
-    assert.equal(result.error?.code, code); assert.equal(result.stats.model_calls, 1); assert.equal(result.stats.repairs, 0);
+    const result = await generateWorkflow(DEMO_REQUEST, createGenerationProvider(env, async () => Response.json(payload)), { retryDelayMs: 0 });
+    assert.equal(result.error?.code, code); assert.equal(result.stats.model_calls, calls); assert.equal(result.stats.repairs, 0);
   }
   const result = await generateWorkflow(DEMO_REQUEST, createGenerationProvider(env, async () => new Response('RAW-SECRET', { status: 400 })));
   assert.equal(result.error?.code, 'HTTP_400'); assert.equal(result.stats.model_calls, 1);

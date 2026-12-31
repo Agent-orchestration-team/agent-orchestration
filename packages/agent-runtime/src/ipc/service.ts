@@ -9,9 +9,10 @@ import type { WorkflowEvent } from '../workflow/schema.js';
 import { desktopTask, desktopResumePlan, RunNotFoundError, ResumeStateError, ApprovalDecidedError } from '../task/desktop.js';
 import { ResumeError, ResumeFromError, ResumeExcludeError, ApprovalError } from '../execution/resume.js';
 import { ExecutionSaveError } from '../execution/store.js';
+import { PlanUnreadableError } from '../task/saved-plan.js';
 
 // task.run-only error codes (KAN-28). Other failures keep the existing codes.
-class TaskRunError extends Error { constructor(readonly code: 'TASK_NOT_FOUND' | 'RUN_NOT_FOUND' | 'SAVE_ERROR', message: string) { super(message); } }
+class TaskRunError extends Error { constructor(readonly code: 'TASK_NOT_FOUND' | 'RUN_NOT_FOUND' | 'SAVE_ERROR' | 'PLAN_UNREADABLE', message: string) { super(message); } }
 // task.run and task.resume failures: a missing plan, a failed save, or a plan or input that cannot run (OPERATION_FAILED).
 function taskFailure(e: unknown): unknown {
   if (e instanceof AgentError) return e;
@@ -20,6 +21,7 @@ function taskFailure(e: unknown): unknown {
   if (e instanceof ResumeStateError || e instanceof ResumeError || e instanceof ResumeFromError || e instanceof ResumeExcludeError
     || e instanceof ApprovalError || e instanceof ApprovalDecidedError) return new AgentError(e.message);
   if (e instanceof ExecutionSaveError) return new TaskRunError('SAVE_ERROR', e.message);
+  if (e instanceof PlanUnreadableError) return new TaskRunError('PLAN_UNREADABLE', e.message);
   if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') return new TaskRunError('TASK_NOT_FOUND', '계획 ID를 찾을 수 없습니다.');
   if (e instanceof z.ZodError || (e instanceof Error && ['TASK_RECORD_REQUIRED', 'REQUEST_INPUT_OVERRIDE', 'RECORD_LIMIT'].includes(e.message)))
     return new AgentError('저장된 계획 또는 입력을 실행할 수 없습니다. 계획 기록과 입력 이름을 확인하세요.');

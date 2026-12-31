@@ -36,6 +36,31 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+  # 핵심 흐름(요청 → 계획 → 승인 → 결과)을 빌드한 화면과 실제 브라우저로 끝까지 돌린다.
+  # 브라우저 미리보기(Demo)만 쓰므로 Tauri 창·Rust·Runtime·실제 모델 호출은 확인하지 않는다.
+  e2e:
+    name: E2E (핵심 흐름·Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4 # 버전은 package.json의 packageManager를 따른다.
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm test:e2e:install --with-deps
+      - run: pnpm test:e2e
+      # 보고서 안에 화면 사진과 trace가 함께 들어 있다. 실패했을 때만 올린다.
+      - name: 실패한 화면 사진과 trace 올리기
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report
+          path: apps/desktop/playwright-report/
+          retention-days: 7
+
   runtime:
     name: Runtime (타입·테스트)
     runs-on: ubuntu-latest

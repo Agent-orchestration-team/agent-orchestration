@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runModel } from '../src/run.js';
-import { MAX_RESPONSE_BYTES, type Transport } from '../src/providers/http.js';
+import { MAX_RESPONSE_BYTES, retryAfterMs, type Transport } from '../src/providers/http.js';
 import { modelFailure } from '../src/execution/errors.js';
 import { isRetryable } from '../src/execution/step.js';
 import { stepResponseSchema } from '../src/execution/schema.js';
 import { responseJsonSchema } from '../src/generator/schema.js';
-import { anthropic, anthropicSchema } from '../src/providers/anthropic.js';
+import { anthropic } from '../src/providers/anthropic.js';
+import { relaxedSchema } from '../src/providers/structured.js';
 import { openai } from '../src/providers/openai.js';
 import { createToolSession } from '../src/providers/tool-session.js';
 import { assertWorkflowConfig } from '../src/workflow/executors.js';
@@ -95,6 +96,26 @@ test('계획 생성: 본문 취소가 실패해도 HTTP 상태 오류 유지',as
  await assert.rejects(provider.generate({system:'s',context:'c',maxOutputTokens:10,signal:new AbortController().signal}),
   e=>e instanceof GenerationError && e.code==='HTTP_401' && e.retryable===false);
 });
+// --- KAN-54: the server's wait time ---
+test('Retry-After: 초 단위와 HTTP-date만 읽고, 지난 시각은 0, 그 밖의 값은 없음으로 본다',()=>{
+ const now=Date.parse('Wed, 23 Dec 2026 10:00:00 GMT');
+ for(const [value,expected] of [['0',0],['7',7000],[' 7 ',7000],['Wed, 23 Dec 2026 10:00:30 GMT',30_000],['Wed, 23 Dec 2026 09:59:00 GMT',0],
+  [null,null],['',null],['-5',null],['1.5',null],['soon',null],['2026-12-23',null],['Wed, 99 Dec 2026 10:00:00 GMT',null]] as const)
+  assert.equal(retryAfterMs(value,now),expected,String(value));
+});
+test('HTTP 오류는 서버 대기 시간을 담고 기존 분류를 유지한다',async()=>{
+ const fail=(status:number,headers:Record<string,string>)=>providerError(runModel('openai','hi',env,async()=>new Response('SECRET RAW',{status,headers})));
+ for(const [status,retryable] of [[429,true],[503,true],[400,false]] as const){
+  const error=await fail(status,{'retry-after':'12'});
+  assert.deepEqual([error.code,error.status,error.retryable,error.retryAfterMs],['http',status,retryable,12_000]);
+  assert.equal(modelFailure(error).code,`API_HTTP_${status}`);assert.ok(!error.message.includes('SECRET'));
+ }
+ const dated=await fail(429,{'retry-after':new Date(Date.now()+3_600_000).toUTCString()});
+ assert.ok(dated.retryAfterMs!>3_500_000&&dated.retryAfterMs!<=3_600_000,String(dated.retryAfterMs));
+ assert.equal((await fail(429,{})).retryAfterMs,null);
+ assert.equal((await fail(429,{'retry-after':'SECRET'})).retryAfterMs,null);
+ assert.equal((await providerError(runModel('openai','hi',env,async()=>{throw new Error('x');}))).retryAfterMs,null);
+});
 // --- KAN-17: common contract and coded errors ---
 const providerError=async(p:Promise<unknown>)=>{try{await p;}catch(e){assert.ok(e instanceof ProviderError,String(e));return e;} assert.fail('오류가 나야 합니다');};
 const never:Transport=async()=>{throw new Error('must not call');};
@@ -179,9 +200,10 @@ test('claude 직접 연결: 요청 형식·인증 분리·답변 추출',async()
 test('claude 직접 연결: 단계 스키마를 output_config로 보내고 개수·길이 제한은 설명으로 옮긴다',async()=>{
  const schema=stepResponseSchema([{name:'report',required:true},{name:'note',required:false}],true),before=structuredClone(schema);
  let body:any;
- await runModel('claude','작업',claudeEnv,async(_u,init)=>{body=JSON.parse(String(init?.body));return Response.json(message({content:[{type:'text',text:'{}'}]}));},{responseSchema:schema});
+ await runModel('claude','작업',claudeEnv,async(_u,init)=>{body=JSON.parse(String(init?.body));return Response.json(message({content:[{type:'text',text:'{}'}]}));},{output:{name:'workflow_step',schema}});
  assert.deepEqual(body.output_config,{format:{type:'json_schema',schema:{
-  type:'object',additionalProperties:false,required:['outputs','verdict','issues'],properties:{
+  type:'object',additionalProperties:false,required:['review_notes','outputs','verdict','issues'],properties:{
+   review_notes:{type:'array',items:{type:'string',description:'{minLength: 1}'},description:'{maxItems: 30}'},
    outputs:{type:'object',additionalProperties:false,required:['report','note'],properties:{
     report:{type:'string',description:'{minLength: 1, maxLength: 20000}'},note:{type:'string',description:'{maxLength: 20000}'}}},
    verdict:{type:'string',enum:['pass','needs_revision']},
@@ -191,10 +213,10 @@ test('claude 직접 연결: 단계 스키마를 output_config로 보내고 개�
 test('claude 직접 연결: 옮길 수 없는 스키마는 호출 전에 STRUCTURED_OUTPUT_UNSUPPORTED',async()=>{
  for(const schema of [{type:'object',additionalProperties:true},{type:'object',properties:{a:{oneOf:[{type:'string'}]}}},{$ref:'https://example.com/x'},
   {type:'string',nullable:true},{type:'string',anyOf:[{type:'null'}]},{enum:[{a:1}]},{type:'array',items:[{type:'string'}]}]){
-  assert.throws(()=>anthropicSchema(schema),{code:'unsupported_output'},JSON.stringify(schema));
-  assert.equal(await failureCode(runModel('claude','작업',claudeEnv,never,{responseSchema:schema})),'STRUCTURED_OUTPUT_UNSUPPORTED');
+  assert.throws(()=>relaxedSchema(schema),{code:'unsupported_output'},JSON.stringify(schema));
+  assert.equal(await failureCode(runModel('claude','작업',claudeEnv,never,{output:{name:'workflow_step',schema}})),'STRUCTURED_OUTPUT_UNSUPPORTED');
  }
- assert.deepEqual(anthropicSchema({type:'object',description:'설명',properties:{when:{type:'string',format:'date'},code:{type:'string',format:'custom'}},$defs:{a:{type:'null'}}}),
+ assert.deepEqual(relaxedSchema({type:'object',description:'설명',properties:{when:{type:'string',format:'date'},code:{type:'string',format:'custom'}},$defs:{a:{type:'null'}}}),
   {type:'object',description:'설명',additionalProperties:false,properties:{when:{type:'string',format:'date'},code:{type:'string',description:'{format: "custom"}'}},$defs:{a:{type:'null'}}});
 });
 test('claude 직접 연결: 거절·미완료·빈 답변·깨진 응답 분류',async()=>{

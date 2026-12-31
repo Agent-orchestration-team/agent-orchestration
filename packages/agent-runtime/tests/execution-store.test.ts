@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, readdir, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { executeDraft, type ExecutionRecord, type StepCall } from '../src/execution/run.js';
+import { executeDraft, type ExecutionRecord } from '../src/execution/run.js';
 import { atomicWrite, ExecutionSaveError } from '../src/execution/store.js';
 import { pendingArtifacts } from '../src/execution/report.js';
 import { sampleDraft, DEMO_REQUEST } from '../src/generator/demo.js';
 const saved = () => ({ outcome: 'draft', request: DEMO_REQUEST, response: sampleDraft() });
 const inputs = { proposals: 'A/B/C 자료', requirements: '자료만 사용' };
-const call: StepCall = async raw => {
+const call = async (raw: string, ..._rest: unknown[]): Promise<string> => {
   const p = JSON.parse(raw); return JSON.stringify({ outputs: Object.fromEntries(p.output_ports.map((x: any) => [x.name, p.node.id+' 결과'])), verdict: p.task.kind === 'final_review' ? 'pass' : null, issues: [] });
 };
 test('호출 전 running 기록, 단계별 결과와 최종 상태를 순서대로 저장', async () => {

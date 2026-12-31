@@ -1,5 +1,6 @@
 import type { FinishReason, ModelRequest, Provider, Settings } from "../types.js";
 import { array, object, post, requireFinish, requireText, text, usageOf, type Transport } from "./http.js";
+import { outputFields } from "./structured.js";
 const SAFETY_FINISH = ["SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"];
 export function geminiFinish(data: Record<string, unknown>): FinishReason {
   // A blocked prompt comes back without candidates.
@@ -14,6 +15,8 @@ export function geminiUsage(data: Record<string, unknown>) {
 }
 export function gemini(settings: Settings, transport: Transport = fetch): Provider {
   return { async generate(r: ModelRequest) {
+    // Not supported yet: throws before the call, never downgrades to plain text (KAN-18 adds the request fields).
+    if (r.output) outputFields({ backend: "direct", provider: "gemini" }, r.output);
     const data = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(settings.model)}:generateContent`,
       { "x-goog-api-key": settings.key }, {
         systemInstruction: { parts: [{ text: r.system }] },

@@ -2,7 +2,7 @@ export type ProviderId = "openai" | "gemini" | "claude";
 /** Structured output request: the name and JSON Schema come from the caller; each adapter wraps them in its own wire format. */
 export interface OutputFormat { name: string; schema: Record<string, unknown> }
 export interface Usage { input_tokens: number; output_tokens: number; total_tokens: number }
-/** One contract for step execution and plan generation (agent-internals 4.2, D1). KAN-16 moves plan generation onto it. */
+/** One contract for step execution and plan generation (agent-internals 4.2, D1). */
 export interface ModelRequest { prompt: string; system: string; maxOutputTokens: number; signal?: AbortSignal; output?: OutputFormat }
 /** Why the model stopped. `blocked` is a provider safety filter, `refused` is the model's own refusal. */
 export type FinishReason = "completed" | "incomplete" | "refused" | "blocked" | "tool_calls";
@@ -22,10 +22,13 @@ export class ProviderError extends AgentError {
   /** HTTP status, only for `http`. */
   readonly status: number | null;
   readonly usage: Usage | null;
-  constructor(readonly code: ProviderErrorCode, message: string, detail: { retryable?: boolean; status?: number; usage?: Usage | null } = {}) {
+  /** How long the server asked to wait before another try (`Retry-After`), only for `http`. Null when absent or unreadable. */
+  readonly retryAfterMs: number | null;
+  constructor(readonly code: ProviderErrorCode, message: string, detail: { retryable?: boolean; status?: number; usage?: Usage | null; retryAfterMs?: number | null } = {}) {
     super(message);
     this.retryable = detail.retryable ?? false;
     this.status = detail.status ?? null;
     this.usage = detail.usage ?? null;
+    this.retryAfterMs = detail.retryAfterMs ?? null;
   }
 }

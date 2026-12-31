@@ -1,27 +1,30 @@
 import { useCallback, useMemo, useState } from "react";
-import { defaultPositions } from "../components/Graph";
+import { cardGap, cardHeight, defaultPositions } from "../components/Graph";
 import { connectionProblem, edgeId, newStep, withoutStep } from "../domain/graphEdit";
 import type { Graph, GraphEdge, GraphNode, Workflow } from "../domain/workspace";
 import type { Positions } from "./store";
 import { useGraphHistory } from "./useGraphHistory";
 
-function freePosition(positions: Positions, preferred?: Positions[string]) {
-  const points = Object.values(positions);
+/** A place for `node` that keeps clear of the cards already placed, above and below it. */
+function freePosition(node: GraphNode, graph: Graph, positions: Positions, preferred?: Positions[string]) {
+  const room = cardHeight(node) + cardGap;
+  const cards = graph.nodes.flatMap(other => positions[other.id] ? [{ ...positions[other.id], room: cardHeight(other) + cardGap }] : []);
   const available = (x: number, y: number) =>
-    !points.some(point => Math.abs(point.x - x) < 205 && Math.abs(point.y - y) < 155);
+    !cards.some(card => Math.abs(card.x - x) < 205 && card.y - y < room && y - card.y < card.room);
   if (preferred && available(preferred.x, preferred.y)) return preferred;
   for (let i = 0; ; i++) {
     const x = 30 + (i % 3) * 235;
-    const y = 25 + Math.floor(i / 3) * 172;
+    const y = 25 + Math.floor(i / 3) * 180;
     if (available(x, y)) return { x, y };
   }
 }
 
 // Disconnected additions can extend one folded band into the next.
 function resetDraftPositions(graph: Graph) {
-  const preferred = defaultPositions(graph);
   const positions: Positions = {};
-  for (const { id } of graph.nodes) positions[id] = freePosition(positions, preferred[id]);
+  // Connected cards come first, so an addition never takes their place.
+  for (const [id, preferred] of Object.entries(defaultPositions(graph)))
+    positions[id] = freePosition(graph.nodes.find(node => node.id === id)!, graph, positions, preferred);
   return positions;
 }
 
@@ -34,9 +37,12 @@ export function useGraphEditor(taskId: string, workflow: Workflow | undefined, p
   const [dialog, setDialog] = useState<"add" | "connect" | "replace" | "discard">();
   const edgeIndex = draft?.graph.edges.findIndex((edge, i) => `edge:${edgeId(edge, i)}` === draft.selected) ?? -1;
 
-  function open() {
+  function open(selected?: string) {
     if (!original) return;
-    setDraft(draft ?? structuredClone({ graph: original, positions }));
+    if (!draft) setDraft(structuredClone({ graph: original, positions, selected }));
+    else if (selected && draft.graph.nodes.some(node => node.id === selected)) {
+      setDraft({ ...draft, selected });
+    }
     setEditing(true);
   }
 
@@ -54,13 +60,26 @@ export function useGraphEditor(taskId: string, workflow: Workflow | undefined, p
     }
     commit({
       graph: { ...graph, nodes: [...graph.nodes, node], edges },
-      positions: { ...positions, [node.id]: freePosition(positions) },
+      positions: { ...positions, [node.id]: freePosition(node, graph, positions) },
       selected: node.id,
     });
     setDialog(undefined);
   }, [draft]);
 
-  const connect = useCallback((edge: GraphEdge, replacing?: number) => {
+  function updateStep(field: "name" | "purpose" | "instructions", value: string, group: symbol) {
+    if (!draft) return;
+    const step = draft.graph.nodes.find(node => node.id === draft.selected);
+    if (!step || (field !== "name" && step.type !== "work_step")) return;
+    const previous = field === "name" ? step.name : step.task?.[field] ?? "";
+    if (value === previous) return;
+    const updated: GraphNode = field === "name"
+      ? { ...step, name: value }
+      : { ...step, task: { kind: "work", ...step.task, [field]: value } };
+    const nodes = draft.graph.nodes.map(node => node === step ? updated : node);
+    commit({ ...draft, graph: { ...draft.graph, nodes } }, { id: group, previous, value });
+  }
+
+  const connect = useCallback((edge: GraphEdge, replacing?: number, keepStep = false) => {
     if (!draft) return;
     const problem = connectionProblem(draft.graph, edge, replacing);
     if (problem) return problem;
@@ -68,7 +87,7 @@ export function useGraphEditor(taskId: string, workflow: Workflow | undefined, p
     const index = replacing ?? edges.length;
     edges[index] = edge;
     if (replacing === undefined || edgeId(edges[index], index) !== edgeId(draft.graph.edges[index], index))
-      commit({ ...draft, graph: { ...draft.graph, edges }, selected: `edge:${edgeId(edge, index)}` });
+      commit({ ...draft, graph: { ...draft.graph, edges }, selected: keepStep ? draft.selected : `edge:${edgeId(edge, index)}` });
     setDialog(undefined);
   }, [draft]);
 
@@ -97,7 +116,8 @@ export function useGraphEditor(taskId: string, workflow: Workflow | undefined, p
 
   return {
     draft: draft && preview ? { ...draft, positions: preview } : draft,
-    editing, dialog, setDialog, edgeIndex, open, add, remove, connect,
+    editing, dialog, setDialog, edgeIndex, open, add, remove, connect, updateStep,
+    changeSource: (edge: GraphEdge, index?: number) => connect(edge, index, true),
     state: history.state, retry: history.flush,
     undo: history.undo, redo: history.redo,
     canUndo: !preview && history.canUndo, canRedo: !preview && history.canRedo,
