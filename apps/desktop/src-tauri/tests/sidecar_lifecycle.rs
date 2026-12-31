@@ -1,6 +1,6 @@
 use agent_orchestration_lib::sidecar::{
-    DEFAULT_MAX_REQUESTS_PER_SESSION, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, SidecarConfig,
-    SidecarError, SidecarManager, StepStatusEvent,
+    AUTO_REQUEST_ID_PREFIX, DEFAULT_MAX_REQUESTS_PER_SESSION, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES,
+    SidecarConfig, SidecarError, SidecarManager, StepStatusEvent,
 };
 use serde_json::{Map, Value, json};
 use std::{
@@ -569,5 +569,599 @@ fn real_sidecar_demo_run_start_roundtrip() {
         ]
     );
 
+    manager.shutdown();
+}
+
+#[test]
+fn idle_cancel_rejects_without_spawning_and_validates_id() {
+    let manager = SidecarManager::with_config(mock_node_config("process.exit(1)"));
+    assert_eq!(manager.cancel_run(None), Err(SidecarError::NotRunning));
+    assert_eq!(
+        manager.cancel_run(Some("missing-run".into())),
+        Err(SidecarError::NotRunning)
+    );
+    assert!(matches!(
+        manager.cancel_run(Some("bad id!".into())),
+        Err(SidecarError::InvalidRequest(_))
+    ));
+    assert_eq!(manager.spawn_count(), 0);
+    assert_eq!(manager.active_request_id(), None);
+}
+
+fn create_real_demo_plan(tasks_dir: &Path, request: &str) -> String {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(node_bin())
+        .args(["--env-file-if-exists=.env", "--import", "tsx", "src/task/desktop-cli.ts"])
+        .current_dir(project_root().join("packages/agent-runtime"))
+        .env("AGENT_DESKTOP_TASKS_DIR", tasks_dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn desktop-cli to create demo plan");
+    let body = serde_json::to_vec(&json!({
+        "action": "plan",
+        "request": request,
+        "mode": "demo",
+    }))
+    .unwrap();
+    child.stdin.take().unwrap().write_all(&body).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "desktop-cli plan failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(reply["mode"], "demo");
+    assert_eq!(reply["status"], "draft");
+    reply["taskId"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn cancel_active_run_transitions_state_blocks_busy_and_allows_next_run() {
+    let task_id = "550e8400-e29b-41d4-a716-446655440001";
+    let script = format!(
+        r#"
+      const readline = require('readline');
+      const rl = readline.createInterface({{ input: process.stdin }});
+      const taskId = '{task_id}';
+      let activeId = null;
+      const seen = new Set();
+      process.stdout.write(JSON.stringify({{ protocolVersion: 1, type: 'ready', methods: ['task.run', 'run.cancel'] }}) + '\n');
+      const emit = (requestId, stepId, status, extra = {{}}) =>
+        process.stdout.write(JSON.stringify({{ protocolVersion: 1, type: 'event', requestId, event: 'step.status', stepId, status, ...extra }}) + '\n');
+      const reply = (requestId, data) =>
+        process.stdout.write(JSON.stringify({{ protocolVersion: 1, type: 'response', requestId, ok: true, data }}) + '\n');
+      const fail = (requestId, code, message) =>
+        process.stdout.write(JSON.stringify({{ protocolVersion: 1, type: 'response', requestId, ok: false, error: {{ code, message }} }}) + '\n');
+      rl.on('line', (line) => {{
+        const msg = JSON.parse(line);
+        if (seen.has(msg.requestId)) {{
+          fail(msg.requestId, 'DUPLICATE_REQUEST', 'duplicate requestId');
+          return;
+        }}
+        seen.add(msg.requestId);
+        if (msg.method === 'task.run' && msg.requestId === 'run-1') {{
+          activeId = msg.requestId;
+          emit(activeId, 'summarize', 'Running');
+        }} else if (msg.method === 'run.cancel') {{
+          if (activeId && msg.params.targetRequestId === activeId) {{
+            const target = activeId;
+            activeId = null;
+            reply(msg.requestId, {{ targetRequestId: target, accepted: true }});
+            emit(target, 'summarize', 'Cancelled');
+            emit(target, 'compare', 'Skipped', {{ reason: 'cancelled' }});
+            reply(target, {{
+              artifacts: [],
+              taskId,
+              runId: '00000000-0000-4000-8000-000000000001',
+              mode: 'demo',
+              status: 'cancelled',
+              markdown: '',
+              draft: null,
+              review: null,
+              error: 'CANCELLED',
+              issues: [],
+              recordPath: '/tmp/desktop-tasks/' + taskId + '/runs/00000000-0000-4000-8000-000000000001/execution.json',
+            }});
+          }} else {{
+            fail(msg.requestId, 'NOT_RUNNING', 'not running');
+          }}
+        }} else if (msg.method === 'task.run' && msg.requestId === 'run-2') {{
+          emit(msg.requestId, 'summarize', 'Running');
+          emit(msg.requestId, 'summarize', 'Completed');
+          reply(msg.requestId, {{
+            artifacts: [],
+            taskId,
+            runId: '00000000-0000-4000-8000-000000000002',
+            mode: 'demo',
+            status: 'completed',
+            markdown: '# done',
+            draft: null,
+            review: null,
+            error: null,
+            issues: [],
+            recordPath: '/tmp/desktop-tasks/' + taskId + '/runs/00000000-0000-4000-8000-000000000002/execution.json',
+          }});
+        }}
+      }});
+    "#
+    );
+    let manager = Arc::new(SidecarManager::with_config(mock_node_config(&script)));
+    let events = Arc::new(Mutex::new(Vec::<StepStatusEvent>::new()));
+    let events_ref = Arc::clone(&events);
+    let (started_tx, started_rx) = mpsc::channel();
+    manager.set_event_sink(Some(Arc::new(move |ev| {
+        if ev.request_id == "run-1" && ev.step_id == "summarize" && ev.status == "Running" {
+            let _ = started_tx.send(());
+        }
+        events_ref.lock().unwrap().push(ev);
+    })));
+
+    let run1_mgr = Arc::clone(&manager);
+    let t_run1 = thread::spawn(move || {
+        run1_mgr.start_run(Some("run-1".into()), task_id, json!({}))
+    });
+
+    started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("run-1 should emit summarize Running");
+    assert_eq!(manager.active_request_id().as_deref(), Some("run-1"));
+    assert_eq!(
+        manager.start_run(Some("run-busy".into()), task_id, json!({})),
+        Err(SidecarError::Busy)
+    );
+    assert_eq!(
+        manager.cancel_run(Some("other-run".into())).unwrap_err().code(),
+        "NOT_RUNNING"
+    );
+
+    let cancel_res = manager.cancel_run(Some("run-1".into())).unwrap();
+    assert_eq!(
+        cancel_res,
+        json!({ "targetRequestId": "run-1", "accepted": true })
+    );
+
+    let (id1, data1) = t_run1.join().unwrap().unwrap();
+    assert_eq!(id1, "run-1");
+    assert_eq!(data1["status"], "cancelled");
+    assert_eq!(data1["error"], "CANCELLED");
+    assert_eq!(manager.active_request_id(), None);
+    assert_eq!(
+        manager.cancel_run(Some("run-1".into())).unwrap_err().code(),
+        "NOT_RUNNING"
+    );
+
+    let (id2, data2) = manager
+        .start_run(Some("run-2".into()), task_id, json!({}))
+        .unwrap();
+    assert_eq!(id2, "run-2");
+    assert_eq!(data2["status"], "completed");
+    assert_eq!(manager.active_request_id(), None);
+    assert_eq!(manager.spawn_count(), 1);
+
+    let captured = events.lock().unwrap();
+    let sequence: Vec<(&str, &str, &str)> = captured
+        .iter()
+        .map(|e| (e.request_id.as_str(), e.step_id.as_str(), e.status.as_str()))
+        .collect();
+    assert_eq!(
+        sequence,
+        vec![
+            ("run-1", "summarize", "Running"),
+            ("run-1", "summarize", "Cancelled"),
+            ("run-1", "compare", "Skipped"),
+            ("run-2", "summarize", "Running"),
+            ("run-2", "summarize", "Completed"),
+        ]
+    );
+    manager.shutdown();
+}
+
+#[test]
+fn auto_request_id_avoids_caller_collision_and_rejects_reserved_prefix() {
+    let task_id = "550e8400-e29b-41d4-a716-446655440002";
+    let script = format!(
+        r#"
+      const readline = require('readline');
+      const rl = readline.createInterface({{ input: process.stdin }});
+      const taskId = '{task_id}';
+      const seen = new Set();
+      let heldId = null;
+      process.stdout.write(JSON.stringify({{ protocolVersion: 1, type: 'ready', methods: ['task.run', 'run.cancel'] }}) + '\n');
+      const emit = (requestId, stepId, status) =>
+        process.stdout.write(JSON.stringify({{ protocolVersion: 1, type: 'event', requestId, event: 'step.status', stepId, status }}) + '\n');
+      const reply = (requestId, data) =>
+        process.stdout.write(JSON.stringify({{ protocolVersion: 1, type: 'response', requestId, ok: true, data }}) + '\n');
+      const fail = (requestId, code, message) =>
+        process.stdout.write(JSON.stringify({{ protocolVersion: 1, type: 'response', requestId, ok: false, error: {{ code, message }} }}) + '\n');
+      rl.on('line', (line) => {{
+        const msg = JSON.parse(line);
+        if (seen.has(msg.requestId)) {{
+          fail(msg.requestId, 'DUPLICATE_REQUEST', 'duplicate requestId');
+          return;
+        }}
+        seen.add(msg.requestId);
+        if (msg.method === 'task.run' && msg.requestId === 'req-1') {{
+          heldId = msg.requestId;
+          emit(heldId, 'summarize', 'Running');
+        }} else if (msg.method === 'run.cancel') {{
+          if (heldId && msg.params.targetRequestId === heldId) {{
+            const target = heldId;
+            heldId = null;
+            reply(msg.requestId, {{ targetRequestId: target, accepted: true }});
+            reply(target, {{
+              artifacts: [],
+              taskId,
+              runId: '00000000-0000-4000-8000-000000000021',
+              mode: 'demo',
+              status: 'cancelled',
+              markdown: '',
+              draft: null,
+              review: null,
+              error: 'CANCELLED',
+              issues: [],
+              recordPath: '/tmp/execution.json',
+            }});
+          }} else {{
+            fail(msg.requestId, 'NOT_RUNNING', 'not running');
+          }}
+        }} else if (msg.method === 'task.run') {{
+          reply(msg.requestId, {{
+            artifacts: [],
+            taskId,
+            runId: '00000000-0000-4000-8000-000000000022',
+            mode: 'demo',
+            status: 'completed',
+            markdown: '# ok',
+            draft: null,
+            review: null,
+            error: null,
+            issues: [],
+            recordPath: '/tmp/execution.json',
+          }});
+        }}
+      }});
+    "#
+    );
+    let manager = Arc::new(SidecarManager::with_config(mock_node_config(&script)));
+    assert!(matches!(
+        manager.start_run(Some(format!("{AUTO_REQUEST_ID_PREFIX}1")), task_id, json!({})),
+        Err(SidecarError::InvalidRequest(_))
+    ));
+    assert_eq!(manager.spawn_count(), 0);
+
+    let (started_tx, started_rx) = mpsc::channel();
+    manager.set_event_sink(Some(Arc::new(move |ev| {
+        if ev.request_id == "req-1" && ev.status == "Running" {
+            let _ = started_tx.send(());
+        }
+    })));
+    let mgr_clone = Arc::clone(&manager);
+    let t = thread::spawn(move || mgr_clone.start_run(Some("req-1".into()), task_id, json!({})));
+    started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    // Auto-generated ID for run.cancel uses AUTO_REQUEST_ID_PREFIX and must not collide with req-1.
+    let ack = manager.cancel_run(Some("req-1".into())).unwrap();
+    assert_eq!(ack, json!({ "targetRequestId": "req-1", "accepted": true }));
+    let (id1, res1) = t.join().unwrap().unwrap();
+    assert_eq!(id1, "req-1");
+    assert_eq!(res1["status"], "cancelled");
+
+    // Subsequent ID-less start_run must not collide with req-1 (no DUPLICATE_REQUEST).
+    let (id2, res2) = manager.start_run(None, task_id, json!({})).unwrap();
+    assert!(id2.starts_with(AUTO_REQUEST_ID_PREFIX), "unexpected auto id: {id2}");
+    assert_eq!(res2["status"], "completed");
+    manager.shutdown();
+}
+
+#[test]
+fn cancel_after_timeout_forwards_to_runtime_and_follows_response() {
+    let task_id = "550e8400-e29b-41d4-a716-446655440003";
+    let script = r#"
+      const readline = require('readline');
+      const rl = readline.createInterface({ input: process.stdin });
+      let heldId = null;
+      process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'ready', methods: ['run.list', 'task.run', 'run.cancel'] }) + '\n');
+      rl.on('line', (line) => {
+        const msg = JSON.parse(line);
+        if (msg.method === 'run.list') {
+          process.stdout.write(JSON.stringify({
+            protocolVersion: 1, type: 'response', requestId: msg.requestId,
+            ok: true, data: { runs: [] }
+          }) + '\n');
+        } else if (msg.method === 'task.run') {
+          heldId = msg.requestId;
+          // Intentionally stay silent past client request_timeout.
+        } else if (msg.method === 'run.cancel') {
+          if (heldId && msg.params.targetRequestId === heldId) {
+            const target = heldId;
+            heldId = null;
+            process.stdout.write(JSON.stringify({
+              protocolVersion: 1, type: 'response', requestId: msg.requestId,
+              ok: true, data: { targetRequestId: target, accepted: true }
+            }) + '\n');
+          } else {
+            process.stdout.write(JSON.stringify({
+              protocolVersion: 1, type: 'response', requestId: msg.requestId,
+              ok: false, error: { code: 'NOT_RUNNING', message: 'runtime says not running' }
+            }) + '\n');
+          }
+        }
+      });
+    "#;
+    let mut cfg = mock_node_config(script);
+    // Spawning Node on Windows can exceed 200ms under parallel load; warm up the session first
+    // so `request_timeout` expires after `task.run` is actually sent to Runtime.
+    cfg.request_timeout = Duration::from_millis(800);
+    let manager = SidecarManager::with_config(cfg);
+    assert_eq!(manager.request("run.list", json!({})).unwrap(), json!({ "runs": [] }));
+
+    assert_eq!(
+        manager.start_run(Some("to-1".into()), task_id, json!({})),
+        Err(SidecarError::Timeout)
+    );
+    assert_eq!(manager.active_request_id(), None);
+
+    // Explicit cancel after TIMEOUT must forward to Runtime instead of returning local NOT_RUNNING.
+    let ack = manager.cancel_run(Some("to-1".into())).unwrap();
+    assert_eq!(ack, json!({ "targetRequestId": "to-1", "accepted": true }));
+
+    // Subsequent cancel forwards to Runtime and follows Runtime's NOT_RUNNING response.
+    let err = manager.cancel_run(Some("to-1".into())).unwrap_err();
+    assert_eq!(
+        err,
+        SidecarError::Remote {
+            code: "NOT_RUNNING".into(),
+            message: "runtime says not running".into(),
+        }
+    );
+
+    // ID-less cancel after a second TIMEOUT also forwards the timed-out request ID.
+    assert_eq!(
+        manager.start_run(Some("to-2".into()), task_id, json!({})),
+        Err(SidecarError::Timeout)
+    );
+    let ack2 = manager.cancel_run(None).unwrap();
+    assert_eq!(ack2, json!({ "targetRequestId": "to-2", "accepted": true }));
+    manager.shutdown();
+}
+
+#[test]
+fn cancel_during_sidecar_startup_returns_not_running_and_allows_retry() {
+    let task_id = "550e8400-e29b-41d4-a716-446655440004";
+    let script = format!(
+        r#"
+      const readline = require('readline');
+      const taskId = '{task_id}';
+      let heldId = null;
+      setTimeout(() => {{
+        process.stdout.write(JSON.stringify({{ protocolVersion: 1, type: 'ready', methods: ['task.run', 'run.cancel'] }}) + '\n');
+        readline.createInterface({{ input: process.stdin }}).on('line', (line) => {{
+          const msg = JSON.parse(line);
+          if (msg.method === 'task.run') {{
+            heldId = msg.requestId;
+            process.stdout.write(JSON.stringify({{
+              protocolVersion: 1, type: 'event', requestId: heldId, event: 'step.status', stepId: 'summarize', status: 'Running'
+            }}) + '\n');
+          }} else if (msg.method === 'run.cancel' && heldId === msg.params.targetRequestId) {{
+            const target = heldId;
+            heldId = null;
+            process.stdout.write(JSON.stringify({{
+              protocolVersion: 1, type: 'response', requestId: msg.requestId,
+              ok: true, data: {{ targetRequestId: target, accepted: true }}
+            }}) + '\n');
+            process.stdout.write(JSON.stringify({{
+              protocolVersion: 1, type: 'response', requestId: target,
+              ok: true, data: {{
+                artifacts: [],
+                taskId,
+                runId: '00000000-0000-4000-8000-000000000041',
+                mode: 'demo',
+                status: 'cancelled',
+                markdown: '',
+                draft: null,
+                review: null,
+                error: 'CANCELLED',
+                issues: [],
+                recordPath: '/tmp/execution.json',
+              }}
+            }}) + '\n');
+          }}
+        }});
+      }}, 400);
+    "#
+    );
+    let manager = Arc::new(SidecarManager::with_config(mock_node_config(&script)));
+    let (started_tx, started_rx) = mpsc::channel();
+    manager.set_event_sink(Some(Arc::new(move |ev| {
+        if ev.request_id == "startup-1" && ev.status == "Running" {
+            let _ = started_tx.send(());
+        }
+    })));
+    let mgr_clone = Arc::clone(&manager);
+    let t = thread::spawn(move || mgr_clone.start_run(Some("startup-1".into()), task_id, json!({})));
+
+    // Cancel while sidecar has not yet emitted `ready`: must return NOT_RUNNING promptly.
+    thread::sleep(Duration::from_millis(80));
+    let start = Instant::now();
+    assert_eq!(
+        manager.cancel_run(Some("startup-1".into())),
+        Err(SidecarError::NotRunning)
+    );
+    assert!(start.elapsed() < Duration::from_millis(250));
+
+    // Retrying once ready and running succeeds.
+    started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    let ack = manager.cancel_run(Some("startup-1".into())).unwrap();
+    assert_eq!(ack, json!({ "targetRequestId": "startup-1", "accepted": true }));
+    let (_, data) = t.join().unwrap().unwrap();
+    assert_eq!(data["status"], "cancelled");
+    manager.shutdown();
+}
+
+#[test]
+fn real_sidecar_demo_start_run_emits_ordered_events_and_clears_active_state() {
+    let dir = TempDir::new("sidecar-real-start-run");
+    let db_path = dir.path().join("runtime/agent-runtime.sqlite");
+    let tasks_dir = dir.path().join("desktop-tasks");
+    let task_id = create_real_demo_plan(&tasks_dir, "KAN-20 Demo 순서 검증");
+
+    let config = SidecarConfig {
+        command: node_bin(),
+        args: vec![
+            "--env-file-if-exists=.env".into(),
+            "--import".into(),
+            "tsx".into(),
+            "src/ipc/sidecar.ts".into(),
+        ],
+        cwd: Some(project_root().join("packages/agent-runtime")),
+        runtime_db: Some(db_path),
+        desktop_tasks_dir: Some(tasks_dir),
+        ready_timeout: Duration::from_secs(20),
+        request_timeout: Duration::from_secs(30),
+        max_requests_per_session: DEFAULT_MAX_REQUESTS_PER_SESSION,
+    };
+
+    let events = Arc::new(Mutex::new(Vec::<StepStatusEvent>::new()));
+    let events_ref = Arc::clone(&events);
+    let manager = SidecarManager::with_config(config);
+    manager.set_event_sink(Some(Arc::new(move |ev| {
+        events_ref.lock().unwrap().push(ev);
+    })));
+
+    let (req_id, data) = manager
+        .start_run(None, &task_id, json!({}))
+        .expect("start_run (task.run mode: demo) should succeed");
+    assert!(req_id.starts_with(AUTO_REQUEST_ID_PREFIX));
+    assert_eq!(data["taskId"], task_id);
+    assert_eq!(data["mode"], "demo");
+    assert_eq!(data["status"], "completed");
+    assert!(!data["markdown"].as_str().unwrap().is_empty());
+    assert!(data.get("requestId").is_none());
+    assert!(data["recordPath"].as_str().unwrap().ends_with("execution.json"));
+    let run_id = data["runId"].as_str().unwrap().to_owned();
+    assert_eq!(manager.active_request_id(), None);
+    assert_eq!(
+        manager.cancel_run(Some(req_id.clone())).unwrap_err().code(),
+        "NOT_RUNNING"
+    );
+
+    let captured = events.lock().unwrap();
+    let sequence: Vec<(&str, &str)> = captured
+        .iter()
+        .map(|e| (e.step_id.as_str(), e.status.as_str()))
+        .collect();
+    assert!(captured.iter().all(|e| e.request_id == req_id));
+    assert!(captured.iter().all(|e| e.run_id.as_deref() == Some(run_id.as_str())));
+    let seqs: Vec<Option<u64>> = captured.iter().map(|e| e.sequence).collect();
+    assert_eq!(seqs, (1..=10).map(Some).collect::<Vec<_>>());
+    assert_eq!(
+        sequence,
+        vec![
+            ("summarize", "Running"),
+            ("summarize", "Completed"),
+            ("compare", "Running"),
+            ("compare", "Completed"),
+            ("recommend", "Running"),
+            ("recommend", "Completed"),
+            ("write", "Running"),
+            ("write", "Completed"),
+            ("review", "Running"),
+            ("review", "Completed"),
+        ]
+    );
+    manager.shutdown();
+}
+
+#[test]
+fn real_sidecar_demo_cancel_run_stops_and_records_cancelled_status() {
+    let dir = TempDir::new("sidecar-real-cancel-run");
+    let db_path = dir.path().join("runtime/agent-runtime.sqlite");
+    let tasks_dir = dir.path().join("desktop-tasks");
+    let task_id = create_real_demo_plan(&tasks_dir, "KAN-20 Demo 취소 검증");
+
+    let config = SidecarConfig {
+        command: node_bin(),
+        args: vec![
+            "--env-file-if-exists=.env".into(),
+            "--import".into(),
+            "tsx".into(),
+            "src/ipc/sidecar.ts".into(),
+        ],
+        cwd: Some(project_root().join("packages/agent-runtime")),
+        runtime_db: Some(db_path),
+        desktop_tasks_dir: Some(tasks_dir),
+        ready_timeout: Duration::from_secs(20),
+        request_timeout: Duration::from_secs(30),
+        max_requests_per_session: DEFAULT_MAX_REQUESTS_PER_SESSION,
+    };
+
+    let events = Arc::new(Mutex::new(Vec::<StepStatusEvent>::new()));
+    let events_ref = Arc::clone(&events);
+    let (running_tx, running_rx) = mpsc::channel();
+    let manager = Arc::new(SidecarManager::with_config(config));
+    manager.set_event_sink(Some(Arc::new(move |ev| {
+        if ev.request_id == "real-cancel-1" && ev.status == "Running" {
+            let _ = running_tx.send(());
+        }
+        events_ref.lock().unwrap().push(ev);
+    })));
+
+    let run_mgr = Arc::clone(&manager);
+    let run_task_id = task_id.clone();
+    let t_run = thread::spawn(move || {
+        run_mgr.start_run(Some("real-cancel-1".into()), &run_task_id, json!({}))
+    });
+
+    running_rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("real Demo task.run should emit first Running event");
+    let ack = manager.cancel_run(Some("real-cancel-1".into())).unwrap();
+    assert_eq!(
+        ack,
+        json!({ "targetRequestId": "real-cancel-1", "accepted": true })
+    );
+
+    let (req_id, data) = t_run.join().unwrap().unwrap();
+    assert_eq!(req_id, "real-cancel-1");
+    assert_eq!(data["taskId"], task_id);
+    assert_eq!(data["status"], "cancelled");
+    assert_eq!(data["error"], "CANCELLED");
+    assert_eq!(data["markdown"], "");
+    assert_eq!(manager.active_request_id(), None);
+    let record: Value =
+        serde_json::from_str(&std::fs::read_to_string(data["recordPath"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(record["status"], "cancelled");
+    assert_eq!(
+        manager.cancel_run(Some("real-cancel-1".into())).unwrap_err().code(),
+        "NOT_RUNNING"
+    );
+
+    let captured = events.lock().unwrap();
+    assert!(captured.iter().all(|e| e.request_id == "real-cancel-1"));
+    assert!(captured.iter().any(|e| e.status == "Cancelled"));
+    manager.shutdown();
+}
+
+#[test]
+fn abnormal_exit_during_start_run_clears_active_request_id() {
+    let task_id = "550e8400-e29b-41d4-a716-446655440005";
+    let script = r#"
+      const readline = require('readline');
+      process.stdout.write(JSON.stringify({ protocolVersion: 1, type: 'ready', methods: ['task.run'] }) + '\n');
+      readline.createInterface({ input: process.stdin }).on('line', () => {
+        setTimeout(() => process.exit(1), 50);
+      });
+    "#;
+    let manager = SidecarManager::with_config(mock_node_config(script));
+    assert_eq!(
+        manager.start_run(Some("crash-1".into()), task_id, json!({})),
+        Err(SidecarError::ProcessExited)
+    );
+    assert_eq!(manager.active_request_id(), None);
     manager.shutdown();
 }

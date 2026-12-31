@@ -39,6 +39,9 @@ const READY_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const DEFAULT_DB_RELATIVE_PATH: &str = "runtime/agent-runtime.sqlite";
 const DEFAULT_TASKS_DIR_NAME: &str = "desktop-tasks";
 const SIDECAR_SCRIPT: &str = "src/ipc/sidecar.ts";
+pub const AUTO_REQUEST_ID_PREFIX: &str = "sc-auto-";
+const MAX_INPUT_KEY_CHARS: usize = 100;
+const MAX_INPUT_VALUE_CHARS: usize = 20_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -63,6 +66,8 @@ pub type EventSink = Arc<dyn Fn(StepStatusEvent) + Send + Sync>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SidecarError {
     InvalidRequest(String),
+    Busy,
+    NotRunning,
     FrameTooLarge,
     InvalidUtf8,
     InvalidJson,
@@ -80,6 +85,8 @@ impl SidecarError {
     pub fn code(&self) -> &str {
         match self {
             Self::InvalidRequest(_) => "INVALID_REQUEST",
+            Self::Busy => "BUSY",
+            Self::NotRunning => "NOT_RUNNING",
             Self::FrameTooLarge => "FRAME_TOO_LARGE",
             Self::InvalidUtf8 => "INVALID_UTF8",
             Self::InvalidJson => "INVALID_JSON",
@@ -99,6 +106,8 @@ impl fmt::Display for SidecarError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidRequest(msg) => write!(f, "잘못된 Sidecar 요청: {msg}"),
+            Self::Busy => write!(f, "이미 실행 중인 Sidecar 작업이 있습니다."),
+            Self::NotRunning => write!(f, "해당 요청은 현재 실행 중이 아닙니다."),
             Self::FrameTooLarge => write!(
                 f,
                 "Sidecar 메시지 크기가 한도(요청 {MAX_REQUEST_BYTES}바이트 / 응답 {MAX_RESPONSE_BYTES}바이트)를 초과했습니다."
@@ -195,6 +204,43 @@ fn is_valid_request_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn is_reserved_auto_request_id(id: &str) -> bool {
+    id.starts_with(AUTO_REQUEST_ID_PREFIX)
+}
+
+fn is_valid_uuid(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() != 36 {
+        return false;
+    }
+    bytes.iter().enumerate().all(|(idx, &b)| match idx {
+        8 | 13 | 18 | 23 => b == b'-',
+        _ => b.is_ascii_hexdigit(),
+    })
+}
+
+fn validate_task_inputs(inputs: &Value) -> Result<(), SidecarError> {
+    let obj = inputs
+        .as_object()
+        .ok_or_else(|| SidecarError::InvalidRequest("inputs는 객체여야 합니다.".into()))?;
+    for (key, value) in obj {
+        if key.encode_utf16().count() > MAX_INPUT_KEY_CHARS {
+            return Err(SidecarError::InvalidRequest(format!(
+                "inputs 키 길이는 {MAX_INPUT_KEY_CHARS}자 이하여야 합니다."
+            )));
+        }
+        let text = value.as_str().ok_or_else(|| {
+            SidecarError::InvalidRequest(format!("inputs.{key} 값은 문자열이어야 합니다."))
+        })?;
+        if text.encode_utf16().count() > MAX_INPUT_VALUE_CHARS {
+            return Err(SidecarError::InvalidRequest(format!(
+                "inputs.{key} 길이는 {MAX_INPUT_VALUE_CHARS}자 이하여야 합니다."
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn encode_frame(value: &Value, max_bytes: usize) -> Result<Vec<u8>, SidecarError> {
@@ -899,10 +945,26 @@ pub struct SidecarManager {
     config: ConfigSource,
     session: Mutex<Option<Arc<Session>>>,
     lifecycle: Mutex<()>,
+    active_request_id: Mutex<Option<String>>,
+    last_timed_out_request_id: Mutex<Option<String>>,
     next_request_id: AtomicU64,
     spawn_count: AtomicU64,
     shutting_down: AtomicBool,
     event_sink: RwLock<Option<EventSink>>,
+}
+
+struct ActiveRunGuard<'a> {
+    slot: &'a Mutex<Option<String>>,
+    request_id: String,
+}
+
+impl Drop for ActiveRunGuard<'_> {
+    fn drop(&mut self) {
+        let mut active = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+        if active.as_deref() == Some(self.request_id.as_str()) {
+            *active = None;
+        }
+    }
 }
 
 impl SidecarManager {
@@ -911,6 +973,8 @@ impl SidecarManager {
             config: ConfigSource::Static(config),
             session: Mutex::new(None),
             lifecycle: Mutex::new(()),
+            active_request_id: Mutex::new(None),
+            last_timed_out_request_id: Mutex::new(None),
             next_request_id: AtomicU64::new(1),
             spawn_count: AtomicU64::new(0),
             shutting_down: AtomicBool::new(false),
@@ -925,6 +989,8 @@ impl SidecarManager {
             },
             session: Mutex::new(None),
             lifecycle: Mutex::new(()),
+            active_request_id: Mutex::new(None),
+            last_timed_out_request_id: Mutex::new(None),
             next_request_id: AtomicU64::new(1),
             spawn_count: AtomicU64::new(0),
             shutting_down: AtomicBool::new(false),
@@ -941,9 +1007,129 @@ impl SidecarManager {
         self.spawn_count.load(Ordering::SeqCst)
     }
 
+    pub fn active_request_id(&self) -> Option<String> {
+        self.active_request_id
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
     fn next_id(&self) -> String {
         let seq = self.next_request_id.fetch_add(1, Ordering::SeqCst);
-        format!("req-{seq}")
+        format!("{AUTO_REQUEST_ID_PREFIX}{seq}")
+    }
+
+    /// Starts a `task.run` execution (Contract 3.9) while tracking the active `requestId` so
+    /// concurrent `cancel_run` calls can target it and overlapping starts are rejected with `BUSY`.
+    /// Caller-supplied `request_id` values must not start with `AUTO_REQUEST_ID_PREFIX` so they
+    /// never collide with internally generated IDs. Returns `(request_id, response_data)`.
+    pub fn start_run(
+        &self,
+        request_id: Option<String>,
+        task_id: &str,
+        inputs: Value,
+    ) -> Result<(String, Value), SidecarError> {
+        if self.shutting_down.load(Ordering::SeqCst) {
+            return Err(SidecarError::Shutdown);
+        }
+        if !is_valid_uuid(task_id) {
+            return Err(SidecarError::InvalidRequest(format!(
+                "유효하지 않은 taskId(UUID 필요): {task_id}"
+            )));
+        }
+        validate_task_inputs(&inputs)?;
+        let req_id = match request_id {
+            Some(id) if !is_valid_request_id(&id) => {
+                return Err(SidecarError::InvalidRequest(format!(
+                    "유효하지 않은 requestId: {id}"
+                )));
+            }
+            Some(id) if is_reserved_auto_request_id(&id) => {
+                return Err(SidecarError::InvalidRequest(format!(
+                    "예약된 접두사({AUTO_REQUEST_ID_PREFIX})를 사용하는 requestId는 지정할 수 없습니다: {id}"
+                )));
+            }
+            Some(id) => id,
+            None => self.next_id(),
+        };
+        {
+            let mut active = self
+                .active_request_id
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if active.is_some() {
+                return Err(SidecarError::Busy);
+            }
+            *active = Some(req_id.clone());
+        }
+        {
+            let mut timed_out = self
+                .last_timed_out_request_id
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *timed_out = None;
+        }
+        let _guard = ActiveRunGuard {
+            slot: &self.active_request_id,
+            request_id: req_id.clone(),
+        };
+        let params = json!({
+            "taskId": task_id,
+            "inputs": inputs,
+        });
+        match self.request_with_id(&req_id, "task.run", params) {
+            Ok(data) => Ok((req_id, data)),
+            Err(SidecarError::Timeout) => {
+                let mut timed_out = self
+                    .last_timed_out_request_id
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                *timed_out = Some(req_id);
+                Err(SidecarError::Timeout)
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Sends `run.cancel` for the specified `target_request_id` (or the currently active /
+    /// last timed-out run when `None`). Returns `NOT_RUNNING` immediately when no sidecar
+    /// session is ready so idle or mid-startup cancel calls never spawn or block on startup.
+    /// Once a session is usable, cancellation is forwarded to Runtime—even after a local
+    /// `TIMEOUT`—and Runtime's response is returned verbatim.
+    pub fn cancel_run(&self, target_request_id: Option<String>) -> Result<Value, SidecarError> {
+        if self.shutting_down.load(Ordering::SeqCst) {
+            return Err(SidecarError::Shutdown);
+        }
+        let target = match target_request_id {
+            Some(id) if is_valid_request_id(&id) => id,
+            Some(id) => {
+                return Err(SidecarError::InvalidRequest(format!(
+                    "유효하지 않은 targetRequestId: {id}"
+                )));
+            }
+            None => self
+                .active_request_id()
+                .or_else(|| {
+                    self.last_timed_out_request_id
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone()
+                })
+                .ok_or(SidecarError::NotRunning)?,
+        };
+        let session = {
+            let guard = self.session.lock().unwrap_or_else(|e| e.into_inner());
+            match guard.as_ref() {
+                Some(existing) if existing.shared.is_usable() => Arc::clone(existing),
+                _ => return Err(SidecarError::NotRunning),
+            }
+        };
+        self.request_on_session(
+            &session,
+            &self.next_id(),
+            "run.cancel",
+            json!({ "targetRequestId": target }),
+        )
     }
 
     fn resolved_config(&self) -> Result<SidecarConfig, SidecarError> {
@@ -1105,6 +1291,87 @@ impl SidecarManager {
             }
         };
 
+        self.send_and_await(&session, request_id, frame, deadline, rx)
+    }
+
+    pub fn shutdown(&self) {
+        self.shutting_down.store(true, Ordering::SeqCst);
+        let _life = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+        let session = {
+            let mut guard = self.session.lock().unwrap_or_else(|e| e.into_inner());
+            guard.take()
+        };
+        if let Some(session) = session {
+            session.terminate(SidecarError::Shutdown, true);
+        }
+        let mut active = self
+            .active_request_id
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *active = None;
+        let mut timed_out = self
+            .last_timed_out_request_id
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *timed_out = None;
+    }
+
+    /// Sends a request on an already-ready session without spawning or recycling.
+    /// Used by `cancel_run` so it never blocks on startup or creates an idle sidecar.
+    fn request_on_session(
+        &self,
+        session: &Arc<Session>,
+        request_id: &str,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, SidecarError> {
+        let envelope = json!({
+            "protocolVersion": PROTOCOL_VERSION,
+            "requestId": request_id,
+            "method": method,
+            "params": params,
+        });
+        let frame = encode_frame(&envelope, MAX_REQUEST_BYTES)?;
+        let deadline = Instant::now() + self.request_timeout();
+        let rx = {
+            let mut state = session.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+            if state.failed.is_some() || !state.ready {
+                return Err(SidecarError::NotRunning);
+            }
+            if !state.ready_methods.iter().any(|m| m == method) {
+                return Err(SidecarError::InvalidRequest(format!(
+                    "Sidecar가 지원하지 않는 메서드: {method}"
+                )));
+            }
+            if state.pending.contains_key(request_id) {
+                return Err(SidecarError::InvalidRequest(format!(
+                    "이미 대기 중인 requestId입니다: {request_id}"
+                )));
+            }
+            let can_use_cancel_reserve =
+                method == "run.cancel" && state.requests_sent < HARD_SESSION_LIMIT;
+            if state.requests_sent >= session.max_requests_per_session && !can_use_cancel_reserve {
+                return Err(SidecarError::Remote {
+                    code: "SESSION_LIMIT".into(),
+                    message: "처리한 요청이 1,000개입니다. 프로세스를 새로 시작하세요.".into(),
+                });
+            }
+            let (tx, rx) = mpsc::channel();
+            state.pending.insert(request_id.to_owned(), tx);
+            state.requests_sent += 1;
+            rx
+        };
+        self.send_and_await(session, request_id, frame, deadline, rx)
+    }
+
+    fn send_and_await(
+        &self,
+        session: &Arc<Session>,
+        request_id: &str,
+        frame: Vec<u8>,
+        deadline: Instant,
+        rx: mpsc::Receiver<Result<Value, SidecarError>>,
+    ) -> Result<Value, SidecarError> {
         if let Err(err) = session.send_bytes_with_deadline(frame, deadline) {
             {
                 let mut state = session.shared.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -1115,7 +1382,7 @@ impl SidecarManager {
             }
             let effective = session.shared.failure().unwrap_or(err);
             // Force-kill immediately on write timeout or broken pipe so wedged writers unblock.
-            self.invalidate_if_same(&session, effective.clone(), false);
+            self.invalidate_if_same(session, effective.clone(), false);
             return Err(effective);
         }
 
@@ -1134,18 +1401,6 @@ impl SidecarManager {
                 }
                 Err(SidecarError::Timeout)
             }
-        }
-    }
-
-    pub fn shutdown(&self) {
-        self.shutting_down.store(true, Ordering::SeqCst);
-        let _life = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
-        let session = {
-            let mut guard = self.session.lock().unwrap_or_else(|e| e.into_inner());
-            guard.take()
-        };
-        if let Some(session) = session {
-            session.terminate(SidecarError::Shutdown, true);
         }
     }
 }

@@ -3,6 +3,7 @@ mod agent_task;
 mod macos_chrome;
 mod reception;
 pub mod sidecar;
+pub mod sidecar_commands;
 mod workspace;
 
 fn project_root() -> &'static std::path::Path {
@@ -39,7 +40,9 @@ pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
     builder.invoke_handler(tauri::generate_handler![
         reception::receive_user_input,
         agent_task::agent_task,
-        workspace::workspace_query
+        workspace::workspace_query,
+        sidecar_commands::sidecar_run_start,
+        sidecar_commands::sidecar_run_cancel
     ])
 }
 
@@ -48,7 +51,9 @@ pub fn run() {
     register_commands(tauri::Builder::default())
         .setup(|app| {
             use tauri::Manager;
-            app.manage(sidecar::SidecarManager::for_app(app.handle()));
+            let manager = sidecar::SidecarManager::for_app(app.handle());
+            sidecar_commands::install_step_event_emitter(&manager, app.handle().clone());
+            app.manage(manager);
             // macOS keeps AppKit's traffic lights, re-centred in the web titlebar.
             #[cfg(target_os = "macos")]
             {
